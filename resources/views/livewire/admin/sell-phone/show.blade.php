@@ -46,15 +46,25 @@
                     'OFFERED' => 'bg-blue-100 text-blue-800',
                     'WAITING_FOR_DEVICE' => 'bg-purple-100 text-purple-800',
                     'INSPECTING' => 'bg-indigo-100 text-indigo-800',
+                    'TRADE_IN_READY' => 'bg-indigo-600 text-white',
                     'PAYING' => 'bg-teal-100 text-teal-800',
                     'COMPLETED' => 'bg-emerald-100 text-emerald-800',
                     'CANCELLED' => 'bg-rose-100 text-rose-800',
                 ];
 
                 $statusLabels = [
-                    'PAYING' => 'MENUNGGU DIBAYAR',
+                    'TRADE_IN_READY' => 'SIAP DITARIK POS (TRADE-IN)',
+                    'PAYING' => $sellPhone->is_trade_in && $sellPhone->trade_in_type === 'downgrade'
+                        ? 'MENUNGGU TRANSFER SELISIH TRADE-IN'
+                        : 'MENUNGGU DIBAYAR',
                 ];
             @endphp
+            @if ($sellPhone->is_trade_in)
+                <span
+                    class="px-3.5 py-2 font-black uppercase rounded-lg text-xs tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    TRADE-IN{{ $sellPhone->trade_in_type ? ' • ' . strtoupper($sellPhone->trade_in_type) : '' }}
+                </span>
+            @endif
             <span
                 class="px-4 py-2 font-bold uppercase rounded-lg text-sm tracking-wider {{ $statusColors[$sellPhone->status] ?? 'bg-gray-100 text-gray-800' }}">
                 Status: {{ $statusLabels[$sellPhone->status] ?? str_replace('_', ' ', $sellPhone->status) }}
@@ -774,6 +784,68 @@
                 @endif
             </div>
 
+            {{-- Info Trade-In Terintegrasi --}}
+            @if ($sellPhone->is_trade_in)
+                <div class="bg-indigo-50/80 backdrop-blur-xl rounded-2xl shadow-sm border-2 border-indigo-200 p-6 space-y-3">
+                    <div class="flex items-center justify-between border-b border-indigo-200/70 pb-3">
+                        <h3 class="font-black text-base text-indigo-950 flex items-center gap-2">
+                            <svg class="w-5 h-5 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                            </svg>
+                            Ringkasan Trade-In (GSK)
+                        </h3>
+                        @if ($sellPhone->trade_in_type)
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase {{ $sellPhone->trade_in_type === 'downgrade' ? 'bg-amber-500 text-white' : ($sellPhone->trade_in_type === 'even' ? 'bg-emerald-600 text-white' : 'bg-blue-600 text-white') }}">
+                                {{ strtoupper($sellPhone->trade_in_type) }}
+                            </span>
+                        @endif
+                    </div>
+
+                    @if ($sellPhone->status === 'TRADE_IN_READY')
+                        <div class="p-3 bg-white rounded-xl border border-indigo-100 text-xs text-indigo-800 font-medium">
+                            Unit ini sudah disetujui untuk <strong>Tukar Tambah (Trade-In)</strong> dan <strong>siap ditarik oleh kasir di menu POS (GSK)</strong>. Tim Finance tidak perlu mentransfer dana sebelum transaksi POS selesai.
+                        </div>
+                    @endif
+
+                    <div class="space-y-2 text-xs">
+                        @if ($sellPhone->linkedOrder)
+                            <div class="flex justify-between items-center py-1 border-b border-indigo-100">
+                                <span class="text-indigo-700 font-semibold">Order POS Terkait</span>
+                                <span class="font-mono font-black text-indigo-950">{{ $sellPhone->linkedOrder->order_number }}</span>
+                            </div>
+                        @endif
+                        <div class="flex justify-between items-center py-1">
+                            <span class="text-gray-600">Harga Beli HP Lama</span>
+                            <span class="font-bold text-gray-900">Rp {{ number_format((float) $sellPhone->appraised_value, 0, ',', '.') }}</span>
+                        </div>
+                        @if ((float) $sellPhone->trade_in_applied_amount > 0)
+                            <div class="flex justify-between items-center py-1">
+                                <span class="text-gray-600">Offset Penjualan POS (Kliring)</span>
+                                <span class="font-bold text-indigo-700">- Rp {{ number_format((float) $sellPhone->trade_in_applied_amount, 0, ',', '.') }}</span>
+                            </div>
+                        @endif
+                        @if ((float) $sellPhone->trade_in_refund_amount > 0)
+                            <div class="flex justify-between items-center pt-2 border-t border-indigo-200 text-sm">
+                                <span class="font-black text-amber-900">Selisih Ditransfer Finance</span>
+                                <span class="font-black text-amber-700 text-base">Rp {{ number_format((float) $sellPhone->trade_in_refund_amount, 0, ',', '.') }}</span>
+                            </div>
+                        @endif
+                        @if ($sellPhone->accurate_pp_clearing_no)
+                            <div class="flex justify-between items-center pt-1 text-[11px] text-gray-500">
+                                <span>PP Kliring Trade-In</span>
+                                <span class="font-mono font-bold text-gray-700">{{ $sellPhone->accurate_pp_clearing_no }}</span>
+                            </div>
+                        @endif
+                        @if ($sellPhone->accurate_pp_cash_no)
+                            <div class="flex justify-between items-center text-[11px] text-gray-500">
+                                <span>PP Transfer Selisih</span>
+                                <span class="font-mono font-bold text-emerald-700">{{ $sellPhone->accurate_pp_cash_no }}</span>
+                            </div>
+                        @endif
+                    </div>
+                </div>
+            @endif
+
             {{-- Aksi Lainnya --}}
             @if (in_array($sellPhone->status, ['PENDING', 'OFFERED', 'PAYING', 'WAITING_FOR_DEVICE', 'INSPECTING']))
                 <div class="bg-white/70 backdrop-blur-xl rounded-2xl shadow-sm border border-white/50 p-6">
@@ -871,6 +943,22 @@
                         </div>
                     @elseif($sellPhone->status === 'PAYING')
                         <div class="space-y-4">
+                            @if ($sellPhone->is_trade_in && $sellPhone->trade_in_type === 'downgrade')
+                                <div class="p-4 bg-amber-50 border-2 border-amber-300 rounded-xl space-y-2">
+                                    <p class="text-[11px] font-black uppercase tracking-wider text-amber-800">
+                                        Perhatian Finance — Trade-In Downgrade
+                                    </p>
+                                    <p class="text-xs text-amber-900 leading-relaxed">
+                                        Sebesar <strong>Rp {{ number_format((float) $sellPhone->trade_in_applied_amount, 0, ',', '.') }}</strong> sudah dikliring otomatis ke Order POS <strong>{{ $sellPhone->linkedOrder->order_number ?? '-' }}</strong>. Transfer ke customer <strong>HANYA NOMINAL SELISIH BERSIH</strong> di bawah ini:
+                                    </p>
+                                    <div class="bg-white rounded-lg p-3 border border-amber-200 text-center">
+                                        <p class="text-[10px] font-bold text-amber-600 uppercase tracking-widest">Nominal Wajib Ditransfer</p>
+                                        <p class="text-2xl font-black text-rose-600 mt-0.5">
+                                            Rp {{ number_format((float) $sellPhone->trade_in_refund_amount, 0, ',', '.') }}
+                                        </p>
+                                    </div>
+                                </div>
+                            @endif
                             <div class="p-4 bg-blue-50 border border-blue-100 rounded-xl space-y-4">
                                 <div>
                                     <label class="block text-sm font-bold text-blue-900 mb-1">Rekening Bank Toko (Asal
@@ -983,7 +1071,7 @@
 
                             <button type="button" wire:click="markAsPaid" wire:loading.attr="disabled"
                                 @if (!$paymentReceipt || !$storeBankNo) disabled @endif
-                                wire:confirm="Anda akan menandai ini Lunas dan akan dibuatkan Purchase Payment otomatis ke Accurate. Lanjutkan?"
+                                wire:confirm="{{ $sellPhone->is_trade_in && $sellPhone->trade_in_type === 'downgrade' ? 'Anda akan melunasi SELISIH Trade-In Downgrade sebesar Rp ' . number_format((float) $sellPhone->trade_in_refund_amount, 0, ',', '.') . ' dan membuat Purchase Payment ke Accurate. Lanjutkan?' : 'Anda akan menandai ini Lunas dan akan dibuatkan Purchase Payment otomatis ke Accurate. Lanjutkan?' }}"
                                 class="w-full bg-emerald-500 text-white py-3 rounded-lg font-bold hover:bg-emerald-600 transition flex items-center justify-center gap-2 disabled:bg-gray-300 disabled:cursor-not-allowed">
                                 <svg wire:loading wire:target="markAsPaid"
                                     class="animate-spin -ml-1 mr-2 h-5 w-5 text-white"
@@ -994,7 +1082,7 @@
                                         d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
                                     </path>
                                 </svg>
-                                Tandai Lunas (Hit Accurate)
+                                {{ $sellPhone->is_trade_in && $sellPhone->trade_in_type === 'downgrade' ? 'Tandai Selisih Lunas (Hit Accurate)' : 'Tandai Lunas (Hit Accurate)' }}
                             </button>
 
                             <button type="button" wire:click="$set('isRejecting', true)"

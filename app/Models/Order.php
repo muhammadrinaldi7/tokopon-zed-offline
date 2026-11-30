@@ -151,6 +151,11 @@ class Order extends Model
         return $this->belongsTo(BusinessUnit::class);
     }
 
+    public function linkedSellPhone()
+    {
+        return $this->belongsTo(SellPhone::class, 'linked_sell_phone_id');
+    }
+
     public function promos()
     {
         return $this->belongsToMany(Promo::class, 'order_promos')->withPivot('discount_applied')->withTimestamps();

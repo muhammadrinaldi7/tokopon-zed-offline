@@ -57,6 +57,7 @@
         </div>
     @endif
     @include('livewire.zoffline.pos.modal.draft-penjualan')
+    @include('livewire.zoffline.pos.modal.trade-in-list')
     @include('livewire.zoffline.pos.modal.receipt-struk')
     @include('livewire.zoffline.pos.modal.manual-discount')
     <div id="scanner-modal" class="hidden fixed inset-0 z-50 bg-black/60 items-center justify-center backdrop-blur-sm">

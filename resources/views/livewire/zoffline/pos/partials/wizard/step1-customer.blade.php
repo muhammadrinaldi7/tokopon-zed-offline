@@ -51,6 +51,21 @@
                     </svg>
                 </button>
             @endcan
+            @if (strtolower(Auth::user()?->getActiveBusinessUnit()?->code ?? '') === 'second')
+                <button wire:click="openTradeInModal"
+                    class="relative p-4 bg-indigo-100 text-indigo-700 hover:bg-indigo-200 rounded-full flex items-center gap-2 transition-all shadow-sm cursor-pointer"
+                    title="Tarik Trade-In (GSK)">
+                    <svg class="w-5 h-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                            d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                    </svg>
+                    @if ($this->readyTradeInList->count() > 0)
+                        <span class="absolute -top-1 -right-1 min-w-5 h-5 px-1 bg-indigo-600 text-white text-[10px] font-black rounded-full flex items-center justify-center shadow">
+                            {{ $this->readyTradeInList->count() }}
+                        </span>
+                    @endif
+                </button>
+            @endif
             <button wire:click="openSoList"
                 class="p-4 bg-blue-100 text-blue-700 hover:bg-blue-200 rounded-full flex items-center gap-2 transition-all shadow-sm"
                 title="Faktur Pesanan (SO)">
@@ -71,6 +86,28 @@
             </button>
         </div>
     </div>
+
+    @if ($loadedTradeInSellPhoneId && $tradeInInfo)
+        <div class="mb-6 bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-2xl p-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="bg-white/20 p-2.5 rounded-xl shrink-0">
+                    <svg class="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                    </svg>
+                </div>
+                <div>
+                    <h3 class="font-black text-base leading-tight">Mode Trade-In Aktif — Kredit Rp {{ number_format($tradeInAmount, 0, ',', '.') }}</h3>
+                    <p class="text-xs text-indigo-100 mt-0.5">
+                        HP Lama: <strong>{{ $tradeInInfo['phone_model'] }}</strong> (IMEI: <span class="font-mono">{{ $tradeInInfo['imei'] }}</span>)
+                    </p>
+                </div>
+            </div>
+            <button type="button" wire:click="clearLoadedTradeIn"
+                class="px-3.5 py-1.5 bg-white/15 hover:bg-white/25 text-white text-xs font-bold rounded-xl transition cursor-pointer self-start sm:self-center">
+                Lepas Trade-In
+            </button>
+        </div>
+    @endif
 
     @if ($isPiutangSettlement)
         <div

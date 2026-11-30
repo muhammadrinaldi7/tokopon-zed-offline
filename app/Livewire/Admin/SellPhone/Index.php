@@ -42,15 +42,16 @@ class Index extends Component
     {
         $activeUnitId = \App\Models\User::findOrFail(\Illuminate\Support\Facades\Auth::id())->getActiveBusinessUnitId();
 
-        $baseQuery = SellPhone::with(['user', 'handledBy', 'businessUnit', 'inspections', 'openIssues'])
+        $baseQuery = SellPhone::with(['user', 'handledBy', 'businessUnit', 'inspections', 'openIssues', 'linkedOrder'])
             ->where('business_unit_id', $activeUnitId);
 
         // Kumpulkan data untuk Summary Cards
         $payingQuery = clone $baseQuery;
         $payingSummary = $payingQuery->where('status', 'PAYING')
-            ->selectRaw('COUNT(id) as count, SUM(appraised_value) as total')
+            ->selectRaw("COUNT(id) as count, SUM(CASE WHEN is_trade_in = 1 AND trade_in_type = 'downgrade' THEN COALESCE(trade_in_refund_amount, 0) ELSE COALESCE(appraised_value, 0) END) as total")
             ->first();
-            
+
+        $tradeInReadyCount = (clone $baseQuery)->where('status', 'TRADE_IN_READY')->count();
         $inspectingCount = (clone $baseQuery)->where('status', 'INSPECTING')->count();
         $pendingApprovalCount = (clone $baseQuery)->where('status', 'PENDING_APPROVAL')->count();
         
@@ -68,6 +69,7 @@ class Index extends Component
         $summary = [
             'paying_count' => $payingSummary->count ?? 0,
             'paying_total' => $payingSummary->total ?? 0,
+            'trade_in_ready_count' => $tradeInReadyCount,
             'inspecting_count' => $inspectingCount,
             'pending_approval_count' => $pendingApprovalCount,
             'completed_count' => $completedSummary->count ?? 0,

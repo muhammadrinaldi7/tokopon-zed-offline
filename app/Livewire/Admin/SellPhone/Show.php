@@ -78,7 +78,7 @@ class Show extends Component
 
     public function mount(SellPhone $sellPhone)
     {
-        $this->sellPhone = $sellPhone->load(['user.bankAccounts', 'user.profile', 'buybackDevice.tier', 'businessUnit', 'issues.user', 'resetLogs.resetBy', 'productAccurate']);
+        $this->sellPhone = $sellPhone->load(['user.bankAccounts', 'user.profile', 'buybackDevice.tier', 'businessUnit', 'issues.user', 'resetLogs.resetBy', 'productAccurate', 'linkedOrder']);
         $this->appraisedValue = $this->sellPhone->appraised_value ?? 0;
         $this->qcPassed = $this->sellPhone->hasPassedQc();
 
@@ -206,8 +206,13 @@ class Show extends Component
 
         if ($this->sellPhone->status === 'COMPLETED' || $this->sellPhone->status === 'CANCELLED') return;
         if ($this->sellPhone->status === 'INSPECTING') {
-            $this->sellPhone->update(['status' => 'PAYING']);
-            $this->dispatch('toast', ['type' => 'success', 'title' => 'Inspected', 'message' => 'Status penjualan HP ditandai sebagai Checked.']);
+            if ($this->sellPhone->is_trade_in) {
+                $this->sellPhone->update(['status' => 'TRADE_IN_READY']);
+                $this->dispatch('toast', ['type' => 'success', 'title' => 'Siap Trade-In', 'message' => 'Unit Trade-In ditandai TRADE_IN_READY dan siap ditarik di POS Kasir.']);
+            } else {
+                $this->sellPhone->update(['status' => 'PAYING']);
+                $this->dispatch('toast', ['type' => 'success', 'title' => 'Inspected', 'message' => 'Status penjualan HP ditandai sebagai Checked.']);
+            }
         } else if ($this->sellPhone->status === 'PAYING') {
 
             $this->validate([
@@ -218,6 +223,33 @@ class Show extends Component
                 'paymentReceipt.image' => 'Bukti bayar harus berupa gambar.',
                 'storeBankNo.required' => 'Rekening asal toko wajib dipilih.',
             ]);
+
+            // === CABANG KHUSUS TRADE-IN DOWNGRADE (Hanya Transfer Selisih ke Customer) ===
+            if ($this->sellPhone->is_trade_in && $this->sellPhone->trade_in_type === 'downgrade') {
+                try {
+                    $receiptPath = $this->paymentReceipt->store('payment_receipts', 'public');
+                    app(\App\Services\TradeInSettlementService::class)->completeDowngradeRefundPayment(
+                        $this->sellPhone,
+                        $this->storeBankNo,
+                        $receiptPath
+                    );
+
+                    $this->dispatch('toast', [
+                        'type' => 'success',
+                        'title' => 'Success',
+                        'message' => 'Pelunasan selisih Trade-In Downgrade (Rp ' . number_format((float) $this->sellPhone->trade_in_refund_amount, 0, ',', '.') . ') berhasil dikirim ke Accurate.',
+                    ]);
+                    return $this->redirect(route('admin.sell-phones.index'));
+                } catch (\Exception $e) {
+                    Log::error('Trade-In Downgrade Refund Payment Failed: ' . $e->getMessage());
+                    $this->dispatch('toast', [
+                        'type' => 'error',
+                        'title' => 'Error',
+                        'message' => 'Gagal mencatat pelunasan selisih Trade-In ke Accurate: ' . $e->getMessage(),
+                    ]);
+                    return;
+                }
+            }
 
             $phoneData = $this->phoneData;
             $flUser = $this->sellPhone->handledBy;

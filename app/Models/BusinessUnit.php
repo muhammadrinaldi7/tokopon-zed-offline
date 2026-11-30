@@ -26,6 +26,7 @@ class BusinessUnit extends Model implements HasMedia
         'accurate_database_id',
         'accurate_return_warehouse_id',
         'accurate_return_warehouse_name',
+        'accurate_trade_in_bank_no',
         'is_active',
         'is_visible_mobile',
         'mobile_display_name',

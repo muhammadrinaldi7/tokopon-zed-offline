@@ -1,4 +1,69 @@
 <div class="space-y-6">
+    {{-- KARTU TRADE-IN AKTIF --}}
+    @if ($loadedTradeInSellPhoneId && !empty($tradeInInfo))
+        @php
+            $tiMode = $this->tradeInMode;
+            $tiBadgeClass = match ($tiMode) {
+                'upgrade' => 'bg-blue-600 text-white',
+                'downgrade' => 'bg-amber-600 text-white',
+                'even' => 'bg-emerald-600 text-white',
+                default => 'bg-gray-600 text-white',
+            };
+            $tiBadgeText = match ($tiMode) {
+                'upgrade' => 'UPGRADE (Customer Tambah Bayar)',
+                'downgrade' => 'DOWNGRADE (Selisih via Transfer Finance)',
+                'even' => 'IMPAS (Rp 0)',
+                default => 'TRADE-IN',
+            };
+        @endphp
+        <div class="bg-gradient-to-r from-indigo-50 via-blue-50 to-indigo-50 border-2 border-indigo-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-start gap-3">
+                    <div class="w-11 h-11 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round"
+                                d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-xs font-black text-indigo-900 uppercase tracking-wider">
+                                Trade-In Aktif #SPL-{{ $tradeInInfo['id'] ?? $loadedTradeInSellPhoneId }}
+                            </span>
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider {{ $tiBadgeClass }}">
+                                {{ $tiBadgeText }}
+                            </span>
+                        </div>
+                        <p class="text-sm font-bold text-gray-800 mt-1">
+                            {{ $tradeInInfo['phone_label'] ?? '-' }}
+                            <span class="text-xs font-mono text-gray-500 ml-1">(IMEI: {{ $tradeInInfo['imei'] ?? '-' }})</span>
+                        </p>
+                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs">
+                            <span class="text-gray-600">
+                                Harga Beli HP Lama:
+                                <strong class="text-indigo-700 font-black">Rp {{ number_format($tradeInAmount, 0, ',', '.') }}</strong>
+                            </span>
+                            <span class="text-gray-600">
+                                Dipotong ke Belanja:
+                                <strong class="text-emerald-700 font-black">Rp {{ number_format($this->tradeInAppliedAmount, 0, ',', '.') }}</strong>
+                            </span>
+                            @if ($this->tradeInRefundAmount > 0)
+                                <span class="text-amber-700 font-bold">
+                                    Selisih Kembali (Finance):
+                                    <strong class="font-black">Rp {{ number_format($this->tradeInRefundAmount, 0, ',', '.') }}</strong>
+                                </span>
+                            @endif
+                        </div>
+                    </div>
+                </div>
+                <button type="button" wire:click="clearLoadedTradeIn"
+                    class="self-start sm:self-center px-3.5 py-2 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-xl text-xs font-bold transition shrink-0">
+                    Lepas Trade-In
+                </button>
+            </div>
+        </div>
+    @endif
+
     @if ($availableCustomerDepositTotal > 0)
         <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4 mb-4 flex items-center justify-between">
             <div>
@@ -94,6 +159,82 @@
     @endif
 
     {{-- METODE PEMBAYARAN WIZARD (Dipindah ke atas) --}}
+    @if ($loadedTradeInSellPhoneId && $this->tradeInMode === 'downgrade')
+        {{-- PANEL TRADE-IN DOWNGRADE (SELISIH DIKEMBALIKAN VIA TRANSFER FINANCE) --}}
+        <div class="bg-amber-50/80 border-2 border-amber-300 rounded-2xl p-6 space-y-5 shadow-sm">
+            <div class="flex items-start gap-3">
+                <div class="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                            d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+                <div>
+                    <h2 class="text-xl font-black text-amber-950">Trade-In Downgrade — Transfer Selisih via Finance</h2>
+                    <p class="text-sm text-amber-800 mt-1">
+                        Nilai HP lama lebih besar dari total belanja POS. Customer <strong>tidak perlu bayar</strong> di kasir; selisih akan otomatis masuk ke antrean <strong>Finance Pembelian HP</strong> untuk ditransfer ke rekening customer.
+                    </p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white rounded-xl p-4 border border-amber-200">
+                <div>
+                    <p class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Nilai HP Lama (Trade-In)</p>
+                    <p class="text-lg font-black text-gray-800 mt-0.5">Rp {{ number_format($tradeInAmount, 0, ',', '.') }}</p>
+                </div>
+                <div>
+                    <p class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Offset Penjualan POS</p>
+                    <p class="text-lg font-black text-indigo-700 mt-0.5">- Rp {{ number_format($this->tradeInAppliedAmount, 0, ',', '.') }}</p>
+                </div>
+                <div class="sm:border-l sm:border-amber-100 sm:pl-4">
+                    <p class="text-[11px] font-bold text-amber-700 uppercase tracking-wider">Selisih Ditransfer Finance</p>
+                    <p class="text-2xl font-black text-amber-600 mt-0.5">Rp {{ number_format($this->tradeInRefundAmount, 0, ',', '.') }}</p>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl p-4 sm:p-5 border border-amber-200 space-y-3">
+                <div>
+                    <h3 class="text-sm font-black text-gray-800 uppercase tracking-wider">Konfirmasi Rekening Tujuan Customer <span class="text-rose-500">*</span></h3>
+                    <p class="text-xs text-gray-500 mt-0.5">Wajib diisi agar tim Finance dapat mentransfer selisih Rp {{ number_format($this->tradeInRefundAmount, 0, ',', '.') }} dengan tepat.</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">Nama Bank / e-Wallet <span class="text-rose-500">*</span></label>
+                        <input type="text" wire:model.live="tradeInRefundBankName" placeholder="Contoh: BCA / BRI / Mandiri"
+                            class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-300 rounded-xl text-sm font-semibold focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">Nomor Rekening <span class="text-rose-500">*</span></label>
+                        <input type="text" wire:model.live="tradeInRefundAccountNumber" placeholder="Nomor rekening customer"
+                            class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-300 rounded-xl text-sm font-mono font-bold focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">Atas Nama Pemilik <span class="text-rose-500">*</span></label>
+                        <input type="text" wire:model.live="tradeInRefundAccountName" placeholder="Nama sesuai buku tabungan"
+                            class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-300 rounded-xl text-sm font-semibold focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 outline-none">
+                    </div>
+                </div>
+            </div>
+        </div>
+    @elseif ($loadedTradeInSellPhoneId && $this->tradeInMode === 'even')
+        {{-- PANEL TRADE-IN IMPAS (RP 0) --}}
+        <div class="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-6 flex items-start gap-4 shadow-sm">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+            </div>
+            <div>
+                <h2 class="text-xl font-black text-emerald-950">Trade-In Impas (Rp 0)</h2>
+                <p class="text-sm text-emerald-800 mt-1">
+                    Nilai tukar tambah HP lama <strong>Rp {{ number_format($tradeInAmount, 0, ',', '.') }}</strong> tepat melunasi total belanja POS. Tidak diperlukan pembayaran tambahan maupun transfer Finance.
+                </p>
+                <p class="text-xs font-bold text-emerald-700 mt-2">
+                    Silakan klik tombol <strong>Proses Transaksi</strong> di bawah untuk menyelesaikan pembelian & penjualan sekaligus ke Accurate.
+                </p>
+            </div>
+        </div>
+    @else
     <div class="flex flex-col">
         <div class="flex items-center justify-between mb-4">
             <div>
@@ -602,7 +743,8 @@
                                 (int) $this->totalDiscount() -
                                 ($isSoFulfillment ? $soPaidAmount ?? 0 : 0) -
                                 ($useCustomerDeposit ? $availableCustomerDepositTotal : 0) -
-                                ($useLoyaltyPoints ? $loyaltyDiscountAmount : 0),
+                                ($useLoyaltyPoints ? $loyaltyDiscountAmount : 0) -
+                                $this->tradeInAppliedAmount,
                         );
                         $kurang = $target - $totalPaid;
                     @endphp
@@ -652,6 +794,7 @@
             @endif
         </div>
     </div>
+    @endif
 
     {{-- RANGKUMAN TAGIHAN & PROMO (Dipindah ke bawah) --}}
     <div class="flex flex-col gap-6">
@@ -677,7 +820,7 @@
                 Kembali
             </button>
             <div x-data="{ showConfirmModal: false, showPiutangModal: false }" class="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-                @if (!$isSoFulfillment)
+                @if (!$isSoFulfillment && !$loadedTradeInSellPhoneId)
                     <button type="button" wire:click="saveDraft" wire:loading.attr="disabled"
                         wire:target="saveDraft"
                         class="w-full sm:w-auto px-6 py-3 bg-amber-500 hover:bg-amber-600 disabled:bg-amber-300 text-white font-bold rounded-xl shadow-md transition-all flex items-center justify-center gap-2 min-w-[170px]">
@@ -703,7 +846,7 @@
                     </button>
                 @endif
                 @can('piutang-penjualan')
-                    @if (!$isSoFulfillment)
+                    @if (!$isSoFulfillment && !$loadedTradeInSellPhoneId)
                         <button type="button" @click="showPiutangModal = true"
                             class="w-full sm:w-auto px-6 py-3 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-xl shadow-md transition-all flex items-center justify-center gap-2 min-w-[170px]">
                             Piutang
@@ -904,6 +1047,25 @@
                                             Pembayaran</h4>
                                         <div
                                             class="bg-white border border-gray-100 rounded-xl p-3 sm:p-4 shadow-sm space-y-4">
+                                            @if ($loadedTradeInSellPhoneId && $this->tradeInAppliedAmount > 0)
+                                                <div
+                                                    class="flex flex-col sm:flex-row sm:justify-between sm:items-start text-sm border-b border-gray-100 pb-2.5 gap-1.5 sm:gap-2">
+                                                    <div class="flex flex-col gap-1">
+                                                        <div class="flex items-center gap-2">
+                                                            <span class="w-2 h-2 rounded-full shrink-0 bg-indigo-600"></span>
+                                                            <span class="text-indigo-900 font-bold">Trade-In (Tukar Tambah)</span>
+                                                        </div>
+                                                        <div class="flex flex-wrap items-center gap-1.5 pl-4">
+                                                            <span class="px-1.5 py-0.5 bg-indigo-100 text-indigo-700 rounded text-[9px] font-black uppercase tracking-widest">
+                                                                #SPL-{{ $loadedTradeInSellPhoneId }} • {{ $tradeInInfo['phone_label'] ?? '' }}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                    <span class="font-black text-indigo-700 pt-0.5 pl-4 sm:pl-0">Rp
+                                                        {{ number_format($this->tradeInAppliedAmount, 0, ',', '.') }}</span>
+                                                </div>
+                                            @endif
+                                            @if (!$loadedTradeInSellPhoneId || $this->tradeInMode === 'upgrade')
                                             @if ($paymentMode === 'split')
                                                 @foreach ($payments as $payment)
                                                     @php
@@ -979,6 +1141,7 @@
                                                         {{ number_format($payment['amount'] ?? 0, 0, ',', '.') }}</span>
                                                 </div>
                                             @endif
+                                            @endif
                                         </div>
                                     </div>
 
@@ -1034,13 +1197,31 @@
                                                         {{ number_format($loyaltyDiscountAmount, 0, ',', '.') }}</span>
                                                 </div>
                                             @endif
+                                            @if ($loadedTradeInSellPhoneId && $this->tradeInAppliedAmount > 0)
+                                                <div class="flex justify-between items-center text-sm">
+                                                    <span class="text-indigo-800 font-semibold">Kredit Trade-In (#SPL-{{ $loadedTradeInSellPhoneId }})</span>
+                                                    <span class="font-bold text-indigo-700">- Rp
+                                                        {{ number_format($this->tradeInAppliedAmount, 0, ',', '.') }}</span>
+                                                </div>
+                                            @endif
                                             <div class="border-t border-[#1c69d4]/20 my-2 pt-2">
                                                 <div class="flex justify-between items-center">
-                                                    <span class="text-gray-800 font-black">Grand Total</span>
+                                                    <span class="text-gray-800 font-black">{{ $loadedTradeInSellPhoneId ? 'Sisa Tagihan Customer' : 'Grand Total' }}</span>
                                                     <span class="font-black text-xl sm:text-2xl text-[#1c69d4]">Rp
-                                                        {{ number_format(max(0, $this->subtotal - $this->totalDiscount - ($isSoFulfillment ? $soPaidAmount ?? 0 : 0) - ($useCustomerDeposit ? $availableCustomerDepositTotal : 0) - ($useLoyaltyPoints ? $loyaltyDiscountAmount : 0)), 0, ',', '.') }}</span>
+                                                        {{ number_format(max(0, $this->subtotal - $this->totalDiscount - ($isSoFulfillment ? $soPaidAmount ?? 0 : 0) - ($useCustomerDeposit ? $availableCustomerDepositTotal : 0) - ($useLoyaltyPoints ? $loyaltyDiscountAmount : 0) - $this->tradeInAppliedAmount), 0, ',', '.') }}</span>
                                                 </div>
                                             </div>
+                                            @if ($loadedTradeInSellPhoneId && $this->tradeInRefundAmount > 0)
+                                                <div class="mt-2 p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs space-y-1">
+                                                    <div class="flex justify-between items-center font-black text-amber-900 text-sm">
+                                                        <span>Selisih Kembali (Transfer Finance)</span>
+                                                        <span>Rp {{ number_format($this->tradeInRefundAmount, 0, ',', '.') }}</span>
+                                                    </div>
+                                                    <p class="text-amber-800">
+                                                        Rekening Tujuan: <strong>{{ $tradeInRefundBankName }}</strong> • <span class="font-mono font-bold">{{ $tradeInRefundAccountNumber }}</span> a.n. <strong>{{ $tradeInRefundAccountName }}</strong>
+                                                    </p>
+                                                </div>
+                                            @endif
                                         </div>
                                     </div>
                                 </div>

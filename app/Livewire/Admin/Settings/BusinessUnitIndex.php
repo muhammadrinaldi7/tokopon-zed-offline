@@ -41,6 +41,7 @@ class BusinessUnitIndex extends Component
     public $accurate_database_id;
     public $accurate_return_warehouse_id;
     public $accurate_return_warehouse_name;
+    public $accurate_trade_in_bank_no;
     public $is_taxable = false;
     public $is_active = true;
     public $is_visible_mobile = false;
@@ -89,6 +90,7 @@ class BusinessUnitIndex extends Component
         $this->accurate_database_id = '';
         $this->accurate_return_warehouse_id = '';
         $this->accurate_return_warehouse_name = '';
+        $this->accurate_trade_in_bank_no = '';
         $this->is_taxable = false;
         $this->is_active = true;
         $this->is_visible_mobile = false;
@@ -135,6 +137,7 @@ class BusinessUnitIndex extends Component
         $this->accurate_database_id = $unit->accurate_database_id;
         $this->accurate_return_warehouse_id = $unit->accurate_return_warehouse_id;
         $this->accurate_return_warehouse_name = $unit->accurate_return_warehouse_name;
+        $this->accurate_trade_in_bank_no = $unit->accurate_trade_in_bank_no;
         $this->is_taxable = (bool)$unit->is_taxable;
         $this->is_active = $unit->is_active;
         $this->is_visible_mobile = (bool)$unit->is_visible_mobile;
@@ -205,6 +208,7 @@ class BusinessUnitIndex extends Component
                 'accurate_database_id' => $this->accurate_database_id,
                 'accurate_return_warehouse_id' => $this->accurate_return_warehouse_id,
                 'accurate_return_warehouse_name' => $this->accurate_return_warehouse_name,
+                'accurate_trade_in_bank_no' => $this->accurate_trade_in_bank_no ? trim($this->accurate_trade_in_bank_no) : null,
                 'is_taxable' => $this->is_taxable,
                 'is_active' => $this->is_active,
                 'is_visible_mobile' => (bool)$this->is_visible_mobile,

@@ -20,6 +20,55 @@ trait WithPaymentAndPromo
     public $availableCustomerDeposits = [];
     public $availableCustomerDepositTotal = 0;
 
+    // ─── Trade-In (Tukar Tambah GSK -> GSK) ────────────────────
+    public $loadedTradeInSellPhoneId = null;
+    public $tradeInAmount = 0; // Nilai beli HP lama (appraised_value)
+    public $tradeInInfo = null; // Metadata HP lama untuk UI
+    public $showTradeInModal = false;
+    public $tradeInRefundBankName = '';
+    public $tradeInRefundAccountNumber = '';
+    public $tradeInRefundAccountName = '';
+
+    #[Computed]
+    public function tradeInAppliedAmount(): float
+    {
+        if (!$this->loadedTradeInSellPhoneId || (float) $this->tradeInAmount <= 0) {
+            return 0;
+        }
+        $loyaltyDiscount = $this->useLoyaltyPoints ? (float) ($this->loyaltyDiscountAmount ?? 0) : 0;
+        $depositToUse = (float) $this->depositToUseAmount();
+        $netBeforeTradeIn = max(0, (float) $this->subtotal() - (float) $this->totalDiscount() - (float) ($this->soPaidAmount ?? 0) - $depositToUse - $loyaltyDiscount);
+
+        return min((float) $this->tradeInAmount, $netBeforeTradeIn);
+    }
+
+    #[Computed]
+    public function tradeInRefundAmount(): float
+    {
+        if (!$this->loadedTradeInSellPhoneId || (float) $this->tradeInAmount <= 0) {
+            return 0;
+        }
+        return max(0, (float) $this->tradeInAmount - $this->tradeInAppliedAmount());
+    }
+
+    #[Computed]
+    public function tradeInMode(): string
+    {
+        if (!$this->loadedTradeInSellPhoneId || (float) $this->tradeInAmount <= 0) {
+            return 'none';
+        }
+        if ($this->tradeInRefundAmount() > 0) {
+            return 'downgrade';
+        }
+        $loyaltyDiscount = $this->useLoyaltyPoints ? (float) ($this->loyaltyDiscountAmount ?? 0) : 0;
+        $depositToUse = (float) $this->depositToUseAmount();
+        $netBeforeTradeIn = max(0, (float) $this->subtotal() - (float) $this->totalDiscount() - (float) ($this->soPaidAmount ?? 0) - $depositToUse - $loyaltyDiscount);
+        if ($netBeforeTradeIn > (float) $this->tradeInAmount) {
+            return 'upgrade';
+        }
+        return 'even';
+    }
+
     public function updatedUseCustomerDeposit()
     {
         if ($this->useCustomerDeposit) {
@@ -98,7 +147,8 @@ trait WithPaymentAndPromo
         if ($this->paymentMode !== 'split' && isset($this->payments[0])) {
             $depositToUse = $this->depositToUseAmount();
             $loyaltyDiscount = $this->useLoyaltyPoints ? ($this->loyaltyDiscountAmount ?? 0) : 0;
-            $remaining = max(0, $this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0) - $depositToUse - $loyaltyDiscount);
+            $tradeInApplied = $this->tradeInAppliedAmount();
+            $remaining = max(0, $this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0) - $depositToUse - $loyaltyDiscount - $tradeInApplied);
 
             // Jika partial payment diizinkan (seperti DP), jangan paksa nominal ke sisa tagihan
             if (!$this->isPartialPaymentAllowed) {
@@ -134,6 +184,8 @@ trait WithPaymentAndPromo
         $this->paymentMode = $mode;
         $depositToUse = $this->depositToUseAmount();
         $loyaltyDiscount = $this->useLoyaltyPoints ? ($this->loyaltyDiscountAmount ?? 0) : 0;
+        $tradeInApplied = $this->tradeInAppliedAmount();
+        $remainingTarget = max(0, $this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0) - $depositToUse - $loyaltyDiscount - $tradeInApplied);
 
         if ($mode === 'tunai') {
             $this->payments = [
@@ -143,7 +195,7 @@ trait WithPaymentAndPromo
                     'payment_method_id' => '',
                     'payment_method_rate_id' => '',
                     'no_kontrak' => '',
-                    'amount' => max(0, $this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0) - $depositToUse - $loyaltyDiscount),
+                    'amount' => $remainingTarget,
                 ]
             ];
             $this->activePaymentIndex = 0;
@@ -156,7 +208,7 @@ trait WithPaymentAndPromo
                     'payment_method_id' => '',
                     'payment_method_rate_id' => '',
                     'no_kontrak' => '',
-                    'amount' => max(0, $this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0) - $depositToUse - $loyaltyDiscount),
+                    'amount' => $remainingTarget,
                 ]
             ];
             $this->activePaymentIndex = 0;
@@ -169,8 +221,10 @@ trait WithPaymentAndPromo
 
     public function addSplitPayment($category) // 'TUNAI' or 'NON-TUNAI'
     {
+        $depositToUse = $this->depositToUseAmount();
         $loyaltyDiscount = $this->useLoyaltyPoints ? ($this->loyaltyDiscountAmount ?? 0) : 0;
-        $remaining = max(0, ($this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0) - $loyaltyDiscount) - $this->paymentsTotalBase());
+        $tradeInApplied = $this->tradeInAppliedAmount();
+        $remaining = max(0, ($this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0) - $depositToUse - $loyaltyDiscount - $tradeInApplied) - $this->paymentsTotalBase());
         $this->payments[] = [
             'category' => $category,
             'bank_name' => '',
@@ -307,9 +361,17 @@ trait WithPaymentAndPromo
     {
         $totalPaid = 0;
         $depositToUse = $this->depositToUseAmount();
-        $grandTotal = max(0, $this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0) - $depositToUse);
+        $loyaltyDiscount = $this->useLoyaltyPoints ? ($this->loyaltyDiscountAmount ?? 0) : 0;
+        $tradeInApplied = $this->tradeInAppliedAmount();
+        $grandTotal = max(0, $this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0) - $depositToUse - $loyaltyDiscount - $tradeInApplied);
 
         if ($grandTotal == 0) {
+            // Khusus Trade-In Downgrade (ada kelebihan bayar ke customer), rekening tujuan Finance wajib terisi
+            if ($this->tradeInRefundAmount() > 0) {
+                return !empty(trim((string) $this->tradeInRefundBankName))
+                    && !empty(trim((string) $this->tradeInRefundAccountNumber))
+                    && !empty(trim((string) $this->tradeInRefundAccountName));
+            }
             return true;
         }
 
@@ -346,7 +408,9 @@ trait WithPaymentAndPromo
     public function addPaymentRow()
     {
         $depositToUse = $this->depositToUseAmount();
-        $remaining = max(0, ($this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0) - $depositToUse) - $this->paymentsTotalBase());
+        $loyaltyDiscount = $this->useLoyaltyPoints ? ($this->loyaltyDiscountAmount ?? 0) : 0;
+        $tradeInApplied = $this->tradeInAppliedAmount();
+        $remaining = max(0, ($this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0) - $depositToUse - $loyaltyDiscount - $tradeInApplied) - $this->paymentsTotalBase());
         $this->payments[] = [
             'category' => '',
             'bank_name' => '',
@@ -374,7 +438,10 @@ trait WithPaymentAndPromo
                 $totalOther += (int)$p['amount'];
             }
         }
-        $target = max(0, $this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0));
+        $depositToUse = $this->depositToUseAmount();
+        $loyaltyDiscount = $this->useLoyaltyPoints ? ($this->loyaltyDiscountAmount ?? 0) : 0;
+        $tradeInApplied = $this->tradeInAppliedAmount();
+        $target = max(0, $this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0) - $depositToUse - $loyaltyDiscount - $tradeInApplied);
         $this->payments[$index]['amount'] = max(0, $target - $totalOther);
     }
 
@@ -385,7 +452,10 @@ trait WithPaymentAndPromo
         }
 
         if (count($this->payments) === 1) {
-            $this->payments[0]['amount'] = max(0, $this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0));
+            $depositToUse = $this->depositToUseAmount();
+            $loyaltyDiscount = $this->useLoyaltyPoints ? ($this->loyaltyDiscountAmount ?? 0) : 0;
+            $tradeInApplied = $this->tradeInAppliedAmount();
+            $this->payments[0]['amount'] = max(0, $this->subtotal() - (int)$this->totalDiscount() - ($this->soPaidAmount ?? 0) - $depositToUse - $loyaltyDiscount - $tradeInApplied);
         }
     }
 

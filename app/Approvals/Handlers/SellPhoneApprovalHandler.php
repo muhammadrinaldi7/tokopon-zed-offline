@@ -16,7 +16,9 @@ class SellPhoneApprovalHandler implements ApprovalHandlerInterface
             throw new Exception("SellPhone record not found for approval #{$request->id}.");
         }
 
-        $updateData = ['status' => 'PAYING'];
+        $updateData = [
+            'status' => $sellPhone->is_trade_in ? 'TRADE_IN_READY' : 'PAYING',
+        ];
 
         $originalPrice = (float) ($sellPhone->appraised_value ?? 0);
         $newPrice = isset($params['adjusted_price']) ? (float) $params['adjusted_price'] : 0;

@@ -139,6 +139,10 @@
                         Perlu Dicairkan ({{ $summary['paying_count'] }})
                     </span>
                 </button>
+                <button wire:click="setTab('TRADE_IN_READY')"
+                    class="px-4 py-2 text-xs font-bold rounded-full border transition-all {{ $status === 'TRADE_IN_READY' ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50' }}">
+                    Siap Trade-In POS ({{ $summary['trade_in_ready_count'] ?? 0 }})
+                </button>
                 <button wire:click="setTab('PENDING_APPROVAL')"
                     class="px-4 py-2 text-xs font-bold rounded-full border transition-all {{ $status === 'PENDING_APPROVAL' ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-amber-600 border-amber-200 hover:bg-amber-50' }}">
                     Approval ({{ $summary['pending_approval_count'] }})
@@ -287,7 +291,14 @@
                                 </div>
                             </td>
                             <td class="px-6 py-5 text-right whitespace-nowrap">
-                                @if ($item->appraised_value)
+                                @if ($item->is_trade_in && $item->trade_in_type === 'downgrade' && (float) $item->trade_in_refund_amount > 0)
+                                    <div class="text-base font-black {{ $isPaying ? 'text-rose-600' : 'text-emerald-600' }}">
+                                        Rp {{ number_format($item->trade_in_refund_amount, 0, ',', '.') }}
+                                    </div>
+                                    <div class="text-[10px] text-slate-500 font-semibold">
+                                        Selisih dari Beli Rp {{ number_format($item->appraised_value, 0, ',', '.') }}
+                                    </div>
+                                @elseif ($item->appraised_value)
                                     <div
                                         class="text-base font-black {{ $isPaying ? 'text-rose-600' : 'text-emerald-600' }}">
                                         Rp {{ number_format($item->appraised_value, 0, ',', '.') }}
@@ -303,16 +314,25 @@
                                         'WAITING_FOR_DEVICE' => 'bg-purple-100 text-purple-800 border-purple-200',
                                         'INSPECTING' => 'bg-indigo-100 text-indigo-800 border-indigo-200',
                                         'PENDING_APPROVAL' => 'bg-yellow-100 text-yellow-800 border-yellow-200',
+                                        'TRADE_IN_READY' => 'bg-indigo-600 text-white border-indigo-700',
                                         'PAYING' => 'bg-rose-100 text-rose-700 border-rose-300', // Khusus Paying jadi Rose/Merah
                                         'COMPLETED' => 'bg-emerald-100 text-emerald-800 border-emerald-200',
                                         'CANCELLED' => 'bg-slate-100 text-slate-600 border-slate-200',
                                     ];
 
                                     $statusLabels = [
-                                        'PAYING' => 'MENUNGGU DIBAYAR',
+                                        'TRADE_IN_READY' => 'SIAP TRADE-IN POS',
+                                        'PAYING' => $item->is_trade_in && $item->trade_in_type === 'downgrade'
+                                            ? 'TRANSFER SELISIH TRADE-IN'
+                                            : 'MENUNGGU DIBAYAR',
                                     ];
                                 @endphp
                                 <div class="mt-2 flex flex-col items-end gap-1">
+                                    @if ($item->is_trade_in)
+                                        <span class="px-2 py-0.5 text-[9px] font-black uppercase rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                            TRADE-IN{{ $item->trade_in_type ? ' • ' . strtoupper($item->trade_in_type) : '' }}
+                                        </span>
+                                    @endif
                                     <span
                                         class="px-2 py-1 text-[9px] font-black uppercase rounded border tracking-wider {{ $statusColors[$item->status] ?? 'bg-slate-100 text-slate-800 border-slate-200' }} shadow-sm">
                                         {{ $statusLabels[$item->status] ?? str_replace('_', ' ', $item->status) }}

@@ -1122,6 +1122,122 @@ class Pos extends Component
     }
 
 
+    // ─── Trade-In GSK -> GSK Actions ───────────────────────────
+    public function openTradeInModal()
+    {
+        $this->showTradeInModal = true;
+    }
+
+    public function closeTradeInModal()
+    {
+        $this->showTradeInModal = false;
+    }
+
+    #[Computed]
+    public function readyTradeInList()
+    {
+        $user = Auth::user();
+        $activeBu = $user ? $user->getActiveBusinessUnit() : null;
+        if (!$activeBu || strtolower($activeBu->code) !== 'second') {
+            return collect();
+        }
+
+        $query = \App\Models\SellPhone::with(['user.profile', 'user.bankAccounts', 'productAccurate', 'branch'])
+            ->where('is_trade_in', true)
+            ->where('status', 'TRADE_IN_READY')
+            ->whereNull('linked_order_id')
+            ->where('business_unit_id', $activeBu->id);
+
+        if (!$user->hasAnyRole(['admin', 'superadmin', 'director']) && $user->branch_id) {
+            $query->where('branch_id', $user->branch_id);
+        }
+
+        return $query->orderByDesc('id')->get();
+    }
+
+    public function loadTradeIn($sellPhoneId)
+    {
+        $sp = \App\Models\SellPhone::with(['user.profile', 'user.bankAccounts', 'productAccurate', 'salesBy'])
+            ->where('id', $sellPhoneId)
+            ->where('is_trade_in', true)
+            ->where('status', 'TRADE_IN_READY')
+            ->whereNull('linked_order_id')
+            ->first();
+
+        if (!$sp) {
+            $this->dispatch('toast', title: 'Tidak Tersedia', message: 'Data Trade-In tidak ditemukan atau sudah digunakan.', type: 'warning');
+            return;
+        }
+
+        // Pastikan tidak sedang dalam mode SO/Piutang/Draft
+        $this->isSoFulfillment = false;
+        $this->loadedSoOrderId = null;
+        $this->isPiutangSettlement = false;
+        $this->loadedDraftId = null;
+
+        if ($sp->user_id) {
+            $this->selectCustomer($sp->user_id);
+        }
+
+        if ($sp->salesBy && empty($this->selectedSales)) {
+            $this->selectedSales = [[
+                'id' => $sp->salesBy->id,
+                'name' => $sp->salesBy->name,
+                'employee_no' => $sp->salesBy->employee_no,
+            ]];
+        }
+
+        $phoneLabel = trim(($sp->phone_brand ? $sp->phone_brand . ' ' : '') . ($sp->phone_model ?: ($sp->productAccurate->name ?? 'HP Bekas')));
+
+        $this->loadedTradeInSellPhoneId = $sp->id;
+        $this->tradeInAmount = (float) $sp->appraised_value;
+        $this->tradeInInfo = [
+            'id' => $sp->id,
+            'phone_model' => $phoneLabel,
+            'phone_label' => $phoneLabel,
+            'imei' => $sp->imei ?? '-',
+            'appraised_value' => (float) $sp->appraised_value,
+            'customer_name' => $sp->user->name ?? '-',
+        ];
+
+        // Pre-fill data rekening customer untuk jaga-jaga jika nanti skenarionya Downgrade
+        $primaryBank = $sp->user?->bankAccounts?->where('is_primary', true)->first()
+            ?? $sp->user?->bankAccounts?->sortByDesc('id')->first();
+        $this->tradeInRefundBankName = $sp->bank_name ?: ($primaryBank?->bank_name ?? '');
+        $this->tradeInRefundAccountNumber = $sp->bank_account_number ?: ($primaryBank?->account_number ?? '');
+        $this->tradeInRefundAccountName = $sp->bank_account_name ?: ($primaryBank?->account_name ?? '');
+
+        $this->paymentMode = null;
+        $this->paymentWizardStep = 1;
+        $this->payments = [[
+            'category' => '',
+            'bank_name' => '',
+            'payment_method_id' => '',
+            'payment_method_rate_id' => '',
+            'no_kontrak' => '',
+            'amount' => 0,
+        ]];
+
+        $this->showTradeInModal = false;
+        if ($this->currentStep == 1) {
+            $this->currentStep = 2;
+        }
+
+        $this->recalculatePaymentAmount();
+        $this->dispatch('toast', title: 'Trade-In Dimuat', message: "Kredit Trade-In Rp " . number_format($this->tradeInAmount, 0, ',', '.') . " ({$this->tradeInInfo['phone_model']}) siap digunakan!", type: 'success');
+    }
+
+    public function clearLoadedTradeIn()
+    {
+        $this->loadedTradeInSellPhoneId = null;
+        $this->tradeInAmount = 0;
+        $this->tradeInInfo = null;
+        $this->tradeInRefundBankName = '';
+        $this->tradeInRefundAccountNumber = '';
+        $this->tradeInRefundAccountName = '';
+        $this->recalculatePaymentAmount();
+    }
+
     // baru
 
 

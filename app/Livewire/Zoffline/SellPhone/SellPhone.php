@@ -33,6 +33,9 @@ class SellPhone extends Component
     public $bank_name;
     public $selectedBankId = null;
 
+    // Mode Tukar Tambah (Trade-In GSK -> GSK)
+    public bool $isTradeIn = false;
+
     // FL Customer Search
     public $isNewCustomer = true;
     public $searchCustomer = '';
@@ -944,10 +947,16 @@ class SellPhone extends Component
                 $rules['email'] = 'required|email:rfc,filter|unique:users,email';
             }
 
-            $rules['domisili']       = 'required|string|max:500';
-            $rules['account_number'] = 'required|string|max:30';
-            $rules['account_name']   = 'required|string|max:100';
-            $rules['bank_name']      = 'required|string|max:50';
+            $rules['domisili'] = 'required|string|max:500';
+            if ($this->isTradeIn) {
+                $rules['account_number'] = 'nullable|string|max:30';
+                $rules['account_name']   = 'nullable|string|max:100';
+                $rules['bank_name']      = 'nullable|string|max:50';
+            } else {
+                $rules['account_number'] = 'required|string|max:30';
+                $rules['account_name']   = 'required|string|max:100';
+                $rules['bank_name']      = 'required|string|max:50';
+            }
         }
         return $rules;
     }
@@ -1287,37 +1296,39 @@ class SellPhone extends Component
                 }
 
                 // Cek data rekening bank pelanggan
-                $targetBank = null;
-                if ($this->selectedBankId) {
-                    $selectedBank = $customer->bankAccounts()->find($this->selectedBankId);
-                    if ($selectedBank && $selectedBank->account_number === $this->account_number) {
-                        $targetBank = $selectedBank;
+                if (!empty(trim((string) $this->account_number)) && !empty(trim((string) $this->bank_name))) {
+                    $targetBank = null;
+                    if ($this->selectedBankId) {
+                        $selectedBank = $customer->bankAccounts()->find($this->selectedBankId);
+                        if ($selectedBank && $selectedBank->account_number === $this->account_number) {
+                            $targetBank = $selectedBank;
+                        }
                     }
-                }
 
-                if (!$targetBank) {
-                    $targetBank = $customer->bankAccounts()
-                        ->where('account_number', $this->account_number)
-                        ->first();
-                }
+                    if (!$targetBank) {
+                        $targetBank = $customer->bankAccounts()
+                            ->where('account_number', $this->account_number)
+                            ->first();
+                    }
 
-                if ($targetBank) {
-                    $targetBank->update([
-                        'account_number' => $this->account_number,
-                        'account_name'   => $this->account_name,
-                        'bank_name'      => $this->bank_name,
-                        'is_primary'     => true,
-                    ]);
-                    $customer->bankAccounts()->where('id', '!=', $targetBank->id)->update(['is_primary' => false]);
-                } else {
-                    $newBank = $customer->bankAccounts()->create([
-                        'account_number' => $this->account_number,
-                        'account_name'   => $this->account_name,
-                        'bank_name'      => $this->bank_name,
-                        'is_primary'     => true,
-                    ]);
-                    $customer->bankAccounts()->where('id', '!=', $newBank->id)->update(['is_primary' => false]);
-                    Log::channel('sell_phone')->info("Rekening baru berhasil ditambahkan untuk user lama ID {$customer->id}: {$this->bank_name} - {$this->account_number}");
+                    if ($targetBank) {
+                        $targetBank->update([
+                            'account_number' => $this->account_number,
+                            'account_name'   => $this->account_name,
+                            'bank_name'      => $this->bank_name,
+                            'is_primary'     => true,
+                        ]);
+                        $customer->bankAccounts()->where('id', '!=', $targetBank->id)->update(['is_primary' => false]);
+                    } else {
+                        $newBank = $customer->bankAccounts()->create([
+                            'account_number' => $this->account_number,
+                            'account_name'   => $this->account_name,
+                            'bank_name'      => $this->bank_name,
+                            'is_primary'     => true,
+                        ]);
+                        $customer->bankAccounts()->where('id', '!=', $newBank->id)->update(['is_primary' => false]);
+                        Log::channel('sell_phone')->info("Rekening baru berhasil ditambahkan untuk user lama ID {$customer->id}: {$this->bank_name} - {$this->account_number}");
+                    }
                 }
 
                 $userIdToSave = $customer->id;
@@ -1343,12 +1354,14 @@ class SellPhone extends Component
                         'domisili'     => $this->domisili,
                     ]);
 
-                    $customer->bankAccounts()->create([
-                        'account_number' => $this->account_number,
-                        'account_name'   => $this->account_name,
-                        'bank_name'      => $this->bank_name,
-                        'is_primary'     => true,
-                    ]);
+                    if (!empty(trim((string) $this->account_number)) && !empty(trim((string) $this->bank_name))) {
+                        $customer->bankAccounts()->create([
+                            'account_number' => $this->account_number,
+                            'account_name'   => $this->account_name,
+                            'bank_name'      => $this->bank_name,
+                            'is_primary'     => true,
+                        ]);
+                    }
                 }
                 event(new Registered($customer));
 
@@ -1482,12 +1495,13 @@ class SellPhone extends Component
                 'original_appraised_value' => $this->calculated_price,
                 'is_price_adjusted'        => false, // Set false karena kasir tidak bisa mengubah harga lagi
                 'status'                   => $finalStatus,
+                'is_trade_in'              => (bool) $this->isTradeIn,
                 'handled_by'               => $currentUser->id,
                 'business_unit_id'         => $currentUser->getActiveBusinessUnitId(),
                 'branch_id'                => Auth::user()->branch_id,
-                'bank_name'                => $this->bank_name,
-                'bank_account_number'      => $this->account_number,
-                'bank_account_name'        => $this->account_name,
+                'bank_name'                => $this->bank_name ?: null,
+                'bank_account_number'      => $this->account_number ?: null,
+                'bank_account_name'        => $this->account_name ?: null,
             ]);
 
             Log::channel('sell_phone')->info("SellPhone berhasil disimpan ke DB. ID: {$sellPhone->id}, IMEI: {$sellPhone->imei}, Status: {$sellPhone->status}");

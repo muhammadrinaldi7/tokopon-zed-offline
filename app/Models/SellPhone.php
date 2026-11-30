@@ -25,11 +25,18 @@ class SellPhone extends Model implements HasMedia
         'is_wa_sent',
         'is_email_sent',
         'status',
+        'is_trade_in',
+        'trade_in_type',
+        'linked_order_id',
+        'trade_in_applied_amount',
+        'trade_in_refund_amount',
         'customer_shipping_receipt',
         'bank_name',
         'bank_account_number',
         'bank_account_name',
         'invoice_number',
+        'accurate_pp_clearing_no',
+        'accurate_pp_cash_no',
         'handled_by',
         'imei',
         'business_unit_id',
@@ -46,7 +53,15 @@ class SellPhone extends Model implements HasMedia
         'is_price_adjusted' => 'boolean',
         'is_wa_sent' => 'boolean',
         'is_email_sent' => 'boolean',
+        'is_trade_in' => 'boolean',
+        'trade_in_applied_amount' => 'decimal:2',
+        'trade_in_refund_amount' => 'decimal:2',
     ];
+
+    public function linkedOrder()
+    {
+        return $this->belongsTo(Order::class, 'linked_order_id');
+    }
 
     public function salesBy()
     {

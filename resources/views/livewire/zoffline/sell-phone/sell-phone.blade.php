@@ -1298,11 +1298,42 @@
                             </div>
                         </div>
 
+                        {{-- Section: Pilihan Mode Transaksi (Jual Putus vs Tukar Tambah / Trade-In) --}}
+                        <div class="p-5 bg-linear-to-br from-indigo-50/80 to-purple-50/70 rounded-3xl border border-indigo-200/70 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <p class="text-xs font-black text-indigo-800 uppercase tracking-widest">
+                                    Jenis Transaksi Pembelian
+                                </p>
+                                @if ($isTradeIn)
+                                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-600 text-white uppercase tracking-wider">
+                                        Mode Trade-In Aktif
+                                    </span>
+                                @endif
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <button type="button" wire:click="$set('isTradeIn', false)"
+                                    class="p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer {{ !$isTradeIn ? 'bg-white border-neutral-900 shadow-sm' : 'bg-white/60 border-neutral-200 hover:bg-white text-neutral-600' }}">
+                                    <div class="font-black text-sm text-neutral-900">Jual Putus (SellPhone Biasa)</div>
+                                    <div class="text-[11px] text-neutral-500 mt-0.5">Uang ditransfer penuh oleh Finance ke rekening customer.</div>
+                                </button>
+                                <button type="button" wire:click="$set('isTradeIn', true)"
+                                    class="p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer {{ $isTradeIn ? 'bg-indigo-600 border-indigo-700 text-white shadow-md shadow-indigo-600/20' : 'bg-white/60 border-indigo-200 hover:bg-white text-neutral-700' }}">
+                                    <div class="font-black text-sm {{ $isTradeIn ? 'text-white' : 'text-indigo-900' }}">Tukar Tambah (Trade-In GSK)</div>
+                                    <div class="text-[11px] {{ $isTradeIn ? 'text-indigo-100' : 'text-neutral-500' }} mt-0.5">Potong langsung di POS Kasir tanpa transfer bolak-balik.</div>
+                                </button>
+                            </div>
+                            @if ($isTradeIn)
+                                <div class="text-xs text-indigo-900 bg-white/80 border border-indigo-200 rounded-xl p-3 leading-relaxed">
+                                    <strong>Alur Trade-In:</strong> Setelah pengajuan ini disetujui (Approved), status menjadi <strong>Siap Trade-In</strong> dan langsung bisa ditarik di layar <strong>POS Kasir</strong>. Rekening bank customer di bawah bersifat <strong>opsional</strong> (hanya diperlukan jika HP target lebih murah / Downgrade).
+                                </div>
+                            @endif
+                        </div>
+
                         {{-- Section: Informasi Account Transfer User --}}
                         <div class="p-6 bg-neutral-50 rounded-3xl border border-neutral-100 space-y-4">
                             <div class="flex items-center justify-between">
                                 <p class="text-xs font-black text-neutral-400 uppercase tracking-widest">
-                                    Informasi Rekening Transfer User
+                                    Informasi Rekening Transfer User @if($isTradeIn) <span class="text-indigo-600">(Opsional untuk Upgrade/Impas)</span> @endif
                                 </p>
                                 @if ($isExistingUserFound)
                                     <span class="text-[10px] font-bold text-neutral-500">
@@ -1352,8 +1383,8 @@
                                 <div class="flex flex-col gap-1">
                                     <label for="bank_name"
                                         class="text-[10px] font-black text-neutral-500 uppercase tracking-widest">Nama
-                                        Bank <span class="text-rose-500">*</span></label>
-                                    <input type="text" id="bank_name" wire:model="bank_name" required
+                                        Bank @if(!$isTradeIn)<span class="text-rose-500">*</span>@endif</label>
+                                    <input type="text" id="bank_name" wire:model="bank_name" @if(!$isTradeIn) required @endif
                                         class="w-full px-4 py-3 text-sm bg-white border @error('bank_name') border-red-500 @else border-neutral-200 @enderror rounded-xl focus:outline-none focus:border-[#D3AD7B] focus:ring-4 focus:ring-[#D3AD7B]/20 transition-colors"
                                         placeholder="Masukkan Nama Bank">
                                     @error('bank_name')
@@ -1365,8 +1396,8 @@
                                 <div class="flex flex-col gap-1">
                                     <label for="account_number"
                                         class="text-[10px] font-black text-neutral-500 uppercase tracking-widest">Nomor
-                                        Rekening <span class="text-rose-500">*</span></label>
-                                    <input type="number" id="account_number" wire:model="account_number" required
+                                        Rekening @if(!$isTradeIn)<span class="text-rose-500">*</span>@endif</label>
+                                    <input type="number" id="account_number" wire:model="account_number" @if(!$isTradeIn) required @endif
                                         class="w-full px-4 py-3 text-sm bg-white border @error('account_number') border-red-500 @else border-neutral-200 @enderror rounded-xl focus:outline-none focus:border-[#D3AD7B] focus:ring-4 focus:ring-[#D3AD7B]/20 transition-colors"
                                         placeholder="Contoh: 3121321312312">
                                     @error('account_number')
@@ -1378,8 +1409,8 @@
                                 <div class="flex flex-col gap-1 md:col-span-2">
                                     <label for="account_name"
                                         class="text-[10px] font-black text-neutral-500 uppercase tracking-widest">Nama
-                                        Pemilik Rekening <span class="text-rose-500">*</span></label>
-                                    <input type="text" id="account_name" wire:model="account_name" required
+                                        Pemilik Rekening @if(!$isTradeIn)<span class="text-rose-500">*</span>@endif</label>
+                                    <input type="text" id="account_name" wire:model="account_name" @if(!$isTradeIn) required @endif
                                         class="w-full px-4 py-3 text-sm bg-white border @error('account_name') border-red-500 @else border-neutral-200 @enderror rounded-xl focus:outline-none focus:border-[#D3AD7B] focus:ring-4 focus:ring-[#D3AD7B]/20 transition-colors"
                                         placeholder="Contoh: Nama Pemilik Rekening">
                                     @error('account_name')

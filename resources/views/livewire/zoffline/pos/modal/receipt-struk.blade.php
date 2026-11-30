@@ -331,6 +331,12 @@
                                <span>Rp {{ number_format($payment->amount, 0, ',', '.') }}</span>
                            </div>
                        @endforeach
+                       @if ($completedOrder->linkedSellPhone && (float) $completedOrder->linkedSellPhone->trade_in_refund_amount > 0)
+                           <div class="flex justify-between text-[10px] font-bold text-amber-700 pt-0.5">
+                               <span>Selisih Trade-In (Transfer Finance):</span>
+                               <span>Rp {{ number_format($completedOrder->linkedSellPhone->trade_in_refund_amount, 0, ',', '.') }}</span>
+                           </div>
+                       @endif
                    </div>
                    @if ($completedOrder->accurate_invoice_no)
                        <p class="text-[10px] text-gray-400">Inv: {{ $completedOrder->accurate_invoice_no }}</p>

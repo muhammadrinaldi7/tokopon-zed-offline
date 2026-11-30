@@ -598,9 +598,103 @@ trait WithCheckoutAndReceipt
                 Log::channel('pos_accurate')->warning('POS Loyalty Earn Warning: ' . $e->getMessage());
             }
 
+            // ─── TRADE-IN LOCK & VALIDASI LOKAL (GSK -> GSK) ───
+            $linkedTradeInSellPhone = null;
+            $appliedTradeInAmount = 0;
+            $refundTradeInAmount = 0;
+            $tradeInType = null;
+
+            if ($this->loadedTradeInSellPhoneId) {
+                $linkedTradeInSellPhone = \App\Models\SellPhone::where('id', $this->loadedTradeInSellPhoneId)
+                    ->where('is_trade_in', true)
+                    ->where('status', 'TRADE_IN_READY')
+                    ->whereNull('linked_order_id')
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$linkedTradeInSellPhone) {
+                    \Illuminate\Support\Facades\DB::rollBack();
+                    $this->dispatch('toast', title: 'Trade-In Tidak Valid', message: 'Data Trade-In sudah digunakan atau tidak tersedia lagi.', type: 'error');
+                    return;
+                }
+
+                $tradeInVal = (float) $linkedTradeInSellPhone->appraised_value;
+                $loyaltyDiscVal = $this->useLoyaltyPoints ? (float) ($this->loyaltyDiscountAmount ?? 0) : 0;
+                $depositUsedPreview = $this->useCustomerDeposit ? (float) $this->depositToUseAmount() : 0;
+                $netOrderBeforeTradeIn = max(0, (float) $grandTotal - $depositUsedPreview - $loyaltyDiscVal);
+
+                $appliedTradeInAmount = min($tradeInVal, $netOrderBeforeTradeIn);
+                $refundTradeInAmount = max(0, $tradeInVal - $appliedTradeInAmount);
+
+                if ($refundTradeInAmount > 0) {
+                    $tradeInType = 'downgrade';
+                    if (empty(trim((string) $this->tradeInRefundBankName)) || empty(trim((string) $this->tradeInRefundAccountNumber)) || empty(trim((string) $this->tradeInRefundAccountName))) {
+                        \Illuminate\Support\Facades\DB::rollBack();
+                        $this->dispatch('toast', title: 'Rekening Wajib Diisi', message: 'Pada Trade-In Downgrade, lengkapi rekening bank customer untuk antrean transfer Finance.', type: 'error');
+                        return;
+                    }
+                } elseif ($netOrderBeforeTradeIn > $tradeInVal) {
+                    $tradeInType = 'upgrade';
+                } else {
+                    $tradeInType = 'even';
+                }
+            }
+
             // Create OrderPayments (for each split payment row)
+            if ($linkedTradeInSellPhone && $appliedTradeInAmount > 0) {
+                $order->update([
+                    'linked_sell_phone_id' => $linkedTradeInSellPhone->id,
+                    'trade_in_amount' => $appliedTradeInAmount,
+                ]);
+
+                $activeBuLocal = Auth::user()->getActiveBusinessUnit() ?: \App\Models\BusinessUnit::find($order->business_unit_id);
+                $tradeInServiceLocal = app(\App\Services\TradeInSettlementService::class);
+                $tempBankNo = $activeBuLocal?->accurate_trade_in_bank_no ?: 'TRADE-IN';
+                $tradeInPm = $tradeInServiceLocal->getOrCreateTradeInPaymentMethod($activeBuLocal, $tempBankNo);
+
+                OrderPayment::create([
+                    'order_id' => $order->id,
+                    'xendit_external_id' => 'TRD-USE-' . date('YmdHis') . rand(1000, 9999),
+                    'amount' => $appliedTradeInAmount,
+                    'status' => 'PAID',
+                    'paid_at' => \Carbon\Carbon::now(),
+                    'payment_method_id' => $tradeInPm->id,
+                    'no_kontrak' => $linkedTradeInSellPhone->imei ? ('IMEI: ' . $linkedTradeInSellPhone->imei) : null,
+                ]);
+
+                $spUpdateData = [
+                    'linked_order_id' => $order->id,
+                    'trade_in_type' => $tradeInType,
+                    'trade_in_applied_amount' => $appliedTradeInAmount,
+                    'trade_in_refund_amount' => $refundTradeInAmount,
+                    'status' => $tradeInType === 'downgrade' ? 'PAYING' : 'COMPLETED',
+                ];
+
+                if ($tradeInType === 'downgrade') {
+                    $spUpdateData['bank_name'] = trim((string) $this->tradeInRefundBankName);
+                    $spUpdateData['bank_account_number'] = trim((string) $this->tradeInRefundAccountNumber);
+                    $spUpdateData['bank_account_name'] = trim((string) $this->tradeInRefundAccountName);
+
+                    if ($linkedTradeInSellPhone->user) {
+                        $linkedTradeInSellPhone->user->bankAccounts()->updateOrCreate(
+                            ['account_number' => $spUpdateData['bank_account_number']],
+                            [
+                                'bank_name' => $spUpdateData['bank_name'],
+                                'account_name' => $spUpdateData['bank_account_name'],
+                                'is_primary' => true,
+                            ]
+                        );
+                    }
+                }
+
+                $linkedTradeInSellPhone->update($spUpdateData);
+            }
+
             foreach ($this->payments as $payment) {
-                $rowTotal = (float)$payment['amount'];
+                $rowTotal = (float)($payment['amount'] ?? 0);
+                if ($rowTotal <= 0 || empty($payment['payment_method_id'])) {
+                    continue;
+                }
 
                 $pm = \App\Models\PaymentMethod::find($payment['payment_method_id']);
                 $isFinance = $pm && !empty($pm->accurate_customer_no);
@@ -680,9 +774,27 @@ trait WithCheckoutAndReceipt
                 $accurateService->syncCustomer($customerUser, $dbSource);
                 $customerUser->refresh();
 
+                // ─── STEP A TRADE-IN: Buat PI + PP Kliring ('trade-in') di Accurate ───
+                $resolvedTradeInBankNo = null;
+                if ($linkedTradeInSellPhone && $appliedTradeInAmount > 0 && $activeBu) {
+                    $tradeInSettlementService = app(\App\Services\TradeInSettlementService::class);
+                    $resolvedTradeInBankNo = $tradeInSettlementService->resolveTradeInBankNo($activeBu);
+                    // Pastikan PaymentMethod sistem 'Trade-In' tersimpan dengan nomor akun akurat
+                    $tradeInSettlementService->getOrCreateTradeInPaymentMethod($activeBu, $resolvedTradeInBankNo);
+                    $tradeInSettlementService->syncPurchaseWithClearing(
+                        $linkedTradeInSellPhone,
+                        (float) $appliedTradeInAmount,
+                        $resolvedTradeInBankNo,
+                        $order->order_date ? $order->order_date->format('Y-m-d') : now()->format('Y-m-d')
+                    );
+                }
+
                 // Tentukan Customer No untuk Invoice (Cek apakah ada payment finance)
                 $financePayment = null;
                 foreach ($this->payments as $payment) {
+                    if (empty($payment['payment_method_id']) || (float)($payment['amount'] ?? 0) <= 0) {
+                        continue;
+                    }
                     $pm = \App\Models\PaymentMethod::find($payment['payment_method_id']);
                     if ($pm && !empty($pm->accurate_customer_no)) {
                         $financePayment = $pm;
@@ -799,9 +911,27 @@ trait WithCheckoutAndReceipt
                     $srNumbers = [];
                     $promosAppliedToSR = false; // Flag agar promo hanya diaplikasikan 1x di SR pertama
 
+                    // ─── STEP B TRADE-IN: SR #1 Kliring ('trade-in') agar akun kliring kembali Rp 0 ───
+                    if ($linkedTradeInSellPhone && $appliedTradeInAmount > 0 && $resolvedTradeInBankNo) {
+                        $tradeInSettlementService = app(\App\Services\TradeInSettlementService::class);
+                        $clearingSrNo = $tradeInSettlementService->postClearingSalesReceipt(
+                            $order,
+                            $linkedTradeInSellPhone,
+                            (float) $appliedTradeInAmount,
+                            $invoiceCustomerNo,
+                            $resolvedTradeInBankNo,
+                            $accurateBranchName,
+                            $dbSource,
+                            $order->order_date ? $order->order_date->format('Y-m-d') : now()->format('Y-m-d')
+                        );
+                        if ($clearingSrNo) {
+                            $srNumbers[] = $clearingSrNo;
+                        }
+                    }
+
                     foreach ($this->payments as $index => $payment) {
                         $rowTotal = (float)($payment['amount'] ?? 0);
-                        if ($rowTotal <= 0) continue;
+                        if ($rowTotal <= 0 || empty($payment['payment_method_id'])) continue;
 
                         $pm = \App\Models\PaymentMethod::findOrFail($payment['payment_method_id']);
 
@@ -1230,6 +1360,15 @@ trait WithCheckoutAndReceipt
         $this->availableCustomerDepositTotal = 0;
         $this->customDepositAmount = null;
 
+        // Reset trade-in state
+        $this->loadedTradeInSellPhoneId = null;
+        $this->tradeInAmount = 0;
+        $this->tradeInInfo = null;
+        $this->tradeInRefundBankName = '';
+        $this->tradeInRefundAccountNumber = '';
+        $this->tradeInRefundAccountName = '';
+        $this->showTradeInModal = false;
+
         // Reset loyalty state
         $this->useLoyaltyPoints = false;
         $this->customLoyaltyPoints = null;
@@ -1279,6 +1418,15 @@ trait WithCheckoutAndReceipt
         $this->availableCustomerDeposits = [];
         $this->availableCustomerDepositTotal = 0;
         $this->customDepositAmount = null;
+
+        // Reset trade-in state
+        $this->loadedTradeInSellPhoneId = null;
+        $this->tradeInAmount = 0;
+        $this->tradeInInfo = null;
+        $this->tradeInRefundBankName = '';
+        $this->tradeInRefundAccountNumber = '';
+        $this->tradeInRefundAccountName = '';
+        $this->showTradeInModal = false;
 
         // Reset loyalty state
         $this->useLoyaltyPoints = false;
