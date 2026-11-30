@@ -2115,7 +2115,7 @@ trait WithCheckoutAndReceipt
             $totalDiscountAmount = $discountTotal + $promoDiscountTotal;
 
             $order->update([
-                'order_date' => !empty($this->order_date) ? \Carbon\Carbon::parse($this->order_date)->format('Y-m-d') : now()->format('Y-m-d'),
+                'order_date' => now()->format('Y-m-d'),
                 'handled_by' => Auth::id(),
                 'total_amount' => $subTotal,
                 'discount_amount' => $totalDiscountAmount,
