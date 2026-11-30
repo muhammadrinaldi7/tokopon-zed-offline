@@ -7,6 +7,7 @@ use App\Events\MessageSent;
 use App\Http\Controllers\Controller;
 use App\Jobs\SendExpoPushNotificationJob;
 use App\Models\BusinessUnit;
+use App\Models\ChatQuickReply;
 use App\Models\Conversation;
 use App\Models\CrmLead;
 use App\Models\CrmPipelineStage;
@@ -36,10 +37,18 @@ class CsChatController extends Controller
     {
         $filterTab = (string) ($request->input('tab') ?: 'all');
         $filterBu = $request->input('bu', null);
+        $filterStage = $request->input('stage', null);
         $search = (string) ($request->input('search') ?? '');
         $activeId = $request->input('active', null);
 
-        $conversations = $this->queryConversations($filterTab, $filterBu, $search);
+        $conversations = $this->queryConversations($filterTab, $filterBu, $search, $filterStage);
+
+        // Ringkasan hitungan antrean cepat untuk segmented tabs sidebar
+        $queueCounts = [
+            'all' => Conversation::count(),
+            'my_chats' => Conversation::where('assigned_to_user_id', Auth::id())->count(),
+            'unassigned' => Conversation::whereNull('assigned_to_user_id')->where('status', 'open')->count(),
+        ];
 
         // Jika tidak ada chat aktif yang dipilih, pilih chat teratas
         if (!$activeId && !empty($conversations)) {
@@ -123,6 +132,22 @@ class CsChatController extends Controller
                 ->all();
         }
 
+        $quickReplies = [];
+        $canManageQuickReplies = false;
+        if (Schema::hasTable('chat_quick_replies')) {
+            ChatQuickReply::ensurePermissionExist();
+            ChatQuickReply::ensureDefaultsExist();
+            $canManageQuickReplies = ChatQuickReply::userCanManage(Auth::user());
+            $quickReplies = ChatQuickReply::with('businessUnit:id,name')
+                ->where('is_active', true)
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (ChatQuickReply $qr) => $qr->toFrontendArray())
+                ->values()
+                ->all();
+        }
+
         return Inertia::render('CsChat/Index', [
             'conversations' => $conversations,
             'activeConversation' => $activeConv,
@@ -131,27 +156,24 @@ class CsChatController extends Controller
             'activeCoupons' => $activeCoupons,
             'pipelineStages' => $pipelineStages,
             'lostReasons' => CrmLead::LOST_REASONS,
+            'queueCounts' => $queueCounts,
+            'canManageQuickReplies' => $canManageQuickReplies,
+            'quickReplyCategories' => ChatQuickReply::DEFAULT_CATEGORIES,
             'filters' => [
                 'tab' => $filterTab,
                 'bu' => $filterBu,
+                'stage' => $filterStage,
                 'search' => $search,
                 'active' => $activeId,
             ],
-            'quickReplies' => [
-                ['label' => '👋 Sapaan', 'text' => 'Halo kak! Ada yang bisa kami bantu seputar produk atau promo Tokopon hari ini?'],
-                ['label' => '📦 Stok Ready', 'text' => 'Unit yang kakak tanyakan saat ini ready siap kirim ya kak. Mau kami bantu proses pemesanannya?'],
-                ['label' => '🏦 Info Rekening', 'text' => 'Pembayaran resmi Tokopon hanya melalui Rekening BCA: 123-456-7890 a/n PT Tokopon Indonesia. Mohon konfirmasi bukti transfer jika sudah ya kak.'],
-                ['label' => '🛡️ Garansi Unit', 'text' => 'Semua unit gadget bergaransi resmi/toko, garansi ganti unit 7 hari jika ada kendala fungsional & garansi sinyal/IMEI seumur hidup.'],
-                ['label' => '🚚 Pengiriman', 'text' => 'Kami melayani pengiriman Instant (Gosend/Grab) untuk area lokal toko kami, serta JNE/J&T berasuransi untuk kiriman luar kota.'],
-                ['label' => '📍 Jam Buka Store', 'text' => 'Toko kami buka setiap hari pukul 09.00 - 21.00 WITA. Silakan berkunjung langsung ke store kami ya kak.'],
-            ],
+            'quickReplies' => $quickReplies,
         ]);
     }
 
     /**
      * Query percakapan dengan optimasi performa dan multi-varian nomor HP
      */
-    protected function queryConversations(?string $filterTab = 'all', ?string $filterBu = null, ?string $search = ''): array
+    protected function queryConversations(?string $filterTab = 'all', ?string $filterBu = null, ?string $search = '', $filterStage = null): array
     {
         $filterTab = $filterTab ?: 'all';
         $search = (string) ($search ?? '');
@@ -193,6 +215,13 @@ class CsChatController extends Controller
             $query->whereNull('business_unit_id');
         } elseif (!empty($filterBu)) {
             $query->where('business_unit_id', $filterBu);
+        }
+
+        // Filter Tahap Pipeline (stage_id)
+        if (!empty($filterStage)) {
+            $query->whereHas('lead', function ($lq) use ($filterStage) {
+                $lq->where('stage_id', (int) $filterStage);
+            });
         }
 
         // Pencarian multi-varian nomor HP & Nama

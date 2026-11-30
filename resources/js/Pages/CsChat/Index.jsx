@@ -8,6 +8,7 @@ import QuickVoucherModal from './Components/QuickVoucherModal';
 import ClosingModal from './Components/ClosingModal';
 import ProductPickerModal from './Components/ProductPickerModal';
 import BuybackSimulatorModal from './Components/BuybackSimulatorModal';
+import QuickReplyManagerModal from './Components/QuickReplyManagerModal';
 import axios from 'axios';
 
 export default function CsChatIndex({
@@ -18,6 +19,9 @@ export default function CsChatIndex({
     activeCoupons = [],
     pipelineStages = [],
     lostReasons = [],
+    queueCounts = {},
+    canManageQuickReplies = false,
+    quickReplyCategories = [],
     filters = {},
     quickReplies = []
 }) {
@@ -27,6 +31,7 @@ export default function CsChatIndex({
     const [activeConv, setActiveConv] = useState(activeConversation);
     const [activeMessages, setActiveMessages] = useState(messages);
     const [activeCrm, setActiveCrm] = useState(customerCrm);
+    const [quickReplyList, setQuickReplyList] = useState(quickReplies);
     const [isUpdatingStage, setIsUpdatingStage] = useState(false);
     const [chatToast, setChatToast] = useState(null);
 
@@ -38,12 +43,24 @@ export default function CsChatIndex({
     // Selected product attachment for chat
     const [selectedProduct, setSelectedProduct] = useState(null);
 
-    // Modals & Drawers state
-    const [isCrmDrawerOpen, setIsCrmDrawerOpen] = useState(false);
+    // 3-Column Panel (Desktop >= 1280px default terbuka, collapsible) & Drawer (< 1280px)
+    const [isDesktopPanelOpen, setIsDesktopPanelOpen] = useState(true);
+    const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+
+    // Modals state
     const [isVoucherModalOpen, setIsVoucherModalOpen] = useState(false);
     const [isClosingModalOpen, setIsClosingModalOpen] = useState(false);
     const [isProductPickerOpen, setIsProductPickerOpen] = useState(false);
     const [isBuybackModalOpen, setIsBuybackModalOpen] = useState(false);
+    const [isQuickReplyManagerOpen, setIsQuickReplyManagerOpen] = useState(false);
+
+    const handleToggleCrmPanel = () => {
+        if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
+            setIsDesktopPanelOpen((prev) => !prev);
+        } else {
+            setIsMobileDrawerOpen((prev) => !prev);
+        }
+    };
 
     // Sync state when props change (e.g. from server page reload or router.get)
     useEffect(() => {
@@ -61,6 +78,10 @@ export default function CsChatIndex({
     useEffect(() => {
         setActiveCrm(customerCrm);
     }, [customerCrm]);
+
+    useEffect(() => {
+        setQuickReplyList(quickReplies);
+    }, [quickReplies]);
 
     // Handle select conversation dari sidebar
     const handleSelectChat = (convId) => {
@@ -534,13 +555,15 @@ export default function CsChatIndex({
                 </div>
             )}
 
-            <div className="flex h-full w-full overflow-hidden relative">
+            <div className="flex h-full w-full overflow-hidden relative bg-white">
                 {/* 1. Sidebar Antrean Chat (Kiri) */}
-                <div className="w-80 md:w-96 shrink-0 h-full border-r border-slate-200/80 bg-white flex flex-col">
+                <div className="w-76 xl:w-80 shrink-0 h-full border-r border-slate-200/80 bg-white flex flex-col">
                     <ChatSidebar
                         conversations={convList}
                         activeId={activeConv?.id}
                         businessUnits={businessUnits}
+                        pipelineStages={pipelineStages}
+                        queueCounts={queueCounts}
                         filters={filters}
                         onSelectChat={handleSelectChat}
                     />
@@ -551,8 +574,12 @@ export default function CsChatIndex({
                     <ChatStream
                         activeConv={activeConv}
                         messages={activeMessages}
-                        quickReplies={quickReplies}
-                        onOpenCrmDrawer={() => setIsCrmDrawerOpen(true)}
+                        quickReplies={quickReplyList}
+                        canManageQuickReplies={canManageQuickReplies}
+                        onOpenQuickReplyManager={() => setIsQuickReplyManagerOpen(true)}
+                        isCrmPanelOpen={isDesktopPanelOpen}
+                        onToggleCrmPanel={handleToggleCrmPanel}
+                        currentUserName={auth?.user?.name || 'CS'}
                         onOpenClosingModal={() => setIsClosingModalOpen(true)}
                         onOpenVoucherModal={() => setIsVoucherModalOpen(true)}
                         onOpenProductPicker={() => setIsProductPickerOpen(true)}
@@ -568,12 +595,64 @@ export default function CsChatIndex({
                     />
                 </div>
 
-                {/* 3. Customer 360 CRM Drawer (Kanan - Slide over) */}
+                {/* 3A. Panel Info CRM Kanan Docked (Desktop >= 1280px, Collapsible) */}
+                {isDesktopPanelOpen && activeConv && (
+                    <aside className="hidden xl:flex w-80 shrink-0 h-full border-l border-slate-200/80 bg-white flex-col overflow-hidden">
+                        <Customer360Drawer
+                            mode="panel"
+                            isOpen={true}
+                            onClose={() => setIsDesktopPanelOpen(false)}
+                            customerCrm={activeCrm}
+                            activeConv={activeConv}
+                            onClaimToggle={handleClaimToggle}
+                            onOpenClosingModal={() => setIsClosingModalOpen(true)}
+                            onCreateNewDeal={handleCreateNewDeal}
+                            onNotesSaved={(savedNotes, savedBuId, savedBuName) => {
+                                setActiveConv((prev) =>
+                                    prev
+                                        ? {
+                                              ...prev,
+                                              closingNotes: savedNotes,
+                                              ...(savedBuId !== undefined
+                                                  ? {
+                                                        businessUnitId: savedBuId,
+                                                        businessUnitName: savedBuName || 'Umum',
+                                                    }
+                                                  : {}),
+                                          }
+                                        : prev
+                                );
+                                if (savedBuId !== undefined && activeConv?.id) {
+                                    setConvList((prev) =>
+                                        prev.map((c) =>
+                                            c.id === activeConv.id
+                                                ? {
+                                                      ...c,
+                                                      businessUnitId: savedBuId,
+                                                      businessUnitName: savedBuName || null,
+                                                  }
+                                                : c
+                                        )
+                                    );
+                                }
+                            }}
+                        />
+                    </aside>
+                )}
+
+                {/* 3B. Panel Info CRM Slide-Over Drawer (Layar < 1280px) */}
                 <Customer360Drawer
-                    isOpen={isCrmDrawerOpen}
-                    onClose={() => setIsCrmDrawerOpen(false)}
+                    mode="drawer"
+                    isOpen={isMobileDrawerOpen}
+                    onClose={() => setIsMobileDrawerOpen(false)}
                     customerCrm={activeCrm}
                     activeConv={activeConv}
+                    onClaimToggle={handleClaimToggle}
+                    onOpenClosingModal={() => {
+                        setIsMobileDrawerOpen(false);
+                        setIsClosingModalOpen(true);
+                    }}
+                    onCreateNewDeal={handleCreateNewDeal}
                     onNotesSaved={(savedNotes, savedBuId, savedBuName) => {
                         setActiveConv((prev) =>
                             prev
@@ -602,6 +681,17 @@ export default function CsChatIndex({
                                 )
                             );
                         }
+                    }}
+                />
+
+                {/* 3.5 Modal Kelola Template Balas Cepat Dinamis (Admin / Supervisor) */}
+                <QuickReplyManagerModal
+                    isOpen={isQuickReplyManagerOpen}
+                    onClose={() => setIsQuickReplyManagerOpen(false)}
+                    businessUnits={businessUnits || []}
+                    categories={quickReplyCategories || []}
+                    onChanged={(activeTemplates) => {
+                        setQuickReplyList(activeTemplates);
                     }}
                 />
 

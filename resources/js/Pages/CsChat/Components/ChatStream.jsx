@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
     Send,
     ShoppingBag,
@@ -8,19 +8,22 @@ import {
     Copy,
     Check,
     UserCheck,
-    Award,
+    UserMinus,
     CheckCircle2,
-    Clock,
-    XCircle,
-    Info,
     Store,
-    Phone,
     Image as ImageIcon,
     FileText,
     MessageCircle,
     X,
     Loader2,
-    Calculator
+    Calculator,
+    Zap,
+    MoreVertical,
+    PanelRight,
+    PanelRightClose,
+    Plus,
+    Settings2,
+    Search,
 } from 'lucide-react';
 import axios from 'axios';
 
@@ -28,7 +31,11 @@ export default function ChatStream({
     activeConv,
     messages = [],
     quickReplies = [],
-    onOpenCrmDrawer,
+    canManageQuickReplies = false,
+    onOpenQuickReplyManager,
+    isCrmPanelOpen = true,
+    onToggleCrmPanel,
+    currentUserName = 'CS',
     onOpenClosingModal,
     onOpenVoucherModal,
     onOpenProductPicker,
@@ -40,22 +47,148 @@ export default function ChatStream({
     isUpdatingStage = false,
     selectedProduct,
     onRemoveProduct,
-    onNewMessageSent
+    onNewMessageSent,
 }) {
     const [inputText, setInputText] = useState('');
     const [attachment, setAttachment] = useState(null);
     const [isSending, setIsSending] = useState(false);
     const [copiedPhone, setCopiedPhone] = useState(false);
+    const [isMenuOpen, setIsMenuOpen] = useState(false);
+    const [isQuickReplyOpen, setIsQuickReplyOpen] = useState(false);
+    const [quickReplySearch, setQuickReplySearch] = useState('');
+    const [highlightedQrIdx, setHighlightedQrIdx] = useState(0);
+
     const messagesEndRef = useRef(null);
+    const inputRef = useRef(null);
+    const menuRef = useRef(null);
+    const qrPopoverRef = useRef(null);
 
     // Auto scroll ke pesan terbawah
-    const scrollToBottom = () => {
+    useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    };
+    }, [messages]);
+
+    // Tutup popover saat berpindah percakapan
+    useEffect(() => {
+        setIsMenuOpen(false);
+        setIsQuickReplyOpen(false);
+        setQuickReplySearch('');
+    }, [activeConv?.id]);
+
+    // Click outside handler untuk Overflow Menu & Quick Reply Popover
+    useEffect(() => {
+        const handleClickOutside = (e) => {
+            if (menuRef.current && !menuRef.current.contains(e.target)) {
+                setIsMenuOpen(false);
+            }
+            if (qrPopoverRef.current && !qrPopoverRef.current.contains(e.target)) {
+                setIsQuickReplyOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, []);
+
+    // Deteksi slash command di awal input (contoh: "/", "/rek", "/stok")
+    const slashMatch = useMemo(() => {
+        const match = inputText.match(/^\/([a-zA-Z0-9_-]*)$/);
+        return match ? match[1].toLowerCase() : null;
+    }, [inputText]);
+
+    const isSlashActive = slashMatch !== null;
+    const showQrPopover = isQuickReplyOpen || isSlashActive;
+
+    // Filter & urutkan quick replies sesuai Unit Bisnis room aktif + pencarian / slash command
+    const filteredQuickReplies = useMemo(() => {
+        const convBuId = activeConv?.businessUnitId ? Number(activeConv.businessUnitId) : null;
+
+        // 1. Filter toko: jika room punya BU, tampilkan template khusus BU tersebut + global (null)
+        let pool = (quickReplies || []).filter((qr) => {
+            if (qr.isActive === false) return false;
+            if (!convBuId) return true;
+            return !qr.businessUnitId || Number(qr.businessUnitId) === convBuId;
+        });
+
+        // 2. Prioritaskan template khusus toko aktif di atas template global
+        pool = [...pool].sort((a, b) => {
+            const aMatch = convBuId && Number(a.businessUnitId) === convBuId ? 0 : 1;
+            const bMatch = convBuId && Number(b.businessUnitId) === convBuId ? 0 : 1;
+            if (aMatch !== bMatch) return aMatch - bMatch;
+            return (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+        });
+
+        // 3. Filter pencarian teks atau slash command
+        const query = (isSlashActive ? slashMatch : quickReplySearch).trim().toLowerCase();
+        if (!query) return pool;
+
+        return pool.filter(
+            (qr) =>
+                (qr.shortcut || '').toLowerCase().includes(query) ||
+                (qr.title || qr.label || '').toLowerCase().includes(query) ||
+                (qr.category || '').toLowerCase().includes(query) ||
+                (qr.message || qr.text || '').toLowerCase().includes(query)
+        );
+    }, [quickReplies, activeConv?.businessUnitId, isSlashActive, slashMatch, quickReplySearch]);
 
     useEffect(() => {
-        scrollToBottom();
-    }, [messages]);
+        setHighlightedQrIdx(0);
+    }, [slashMatch, quickReplySearch, isQuickReplyOpen]);
+
+    // Substitusi variabel pintar {nama}, {toko}, {cs}
+    const resolveTemplateVariables = (rawText) => {
+        if (!rawText) return '';
+        const rawCustomerName = activeConv?.userName || '';
+        const isGenericGuest =
+            !rawCustomerName ||
+            rawCustomerName.toLowerCase().includes('tamu') ||
+            rawCustomerName.toLowerCase().includes('pengunjung');
+        const customerName = isGenericGuest ? 'Kak' : rawCustomerName.trim();
+        const storeName = activeConv?.businessUnitName || 'Tokopon';
+        const csName = currentUserName || 'CS';
+
+        return rawText
+            .replace(/\{nama\}/gi, customerName)
+            .replace(/\{customer_name\}/gi, customerName)
+            .replace(/\{toko\}/gi, storeName)
+            .replace(/\{store_name\}/gi, storeName)
+            .replace(/\{cs\}/gi, csName)
+            .replace(/\{cs_name\}/gi, csName);
+    };
+
+    const handleSelectQuickReply = (qr) => {
+        const rendered = resolveTemplateVariables(qr.message || qr.text || '');
+        setInputText((prev) => {
+            if (isSlashActive || !prev.trim()) {
+                return rendered;
+            }
+            return `${prev} ${rendered}`;
+        });
+        setIsQuickReplyOpen(false);
+        setQuickReplySearch('');
+        setTimeout(() => inputRef.current?.focus(), 0);
+    };
+
+    const handleInputKeyDown = (e) => {
+        if (!showQrPopover || filteredQuickReplies.length === 0) return;
+
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setHighlightedQrIdx((prev) => (prev + 1) % filteredQuickReplies.length);
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setHighlightedQrIdx((prev) =>
+                prev === 0 ? filteredQuickReplies.length - 1 : prev - 1
+            );
+        } else if (e.key === 'Enter' && isSlashActive) {
+            e.preventDefault();
+            const picked = filteredQuickReplies[highlightedQrIdx];
+            if (picked) handleSelectQuickReply(picked);
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            setIsQuickReplyOpen(false);
+            if (isSlashActive) setInputText('');
+        }
+    };
 
     const handleCopyPhone = () => {
         if (activeConv?.userPhone) {
@@ -79,9 +212,9 @@ export default function ChatStream({
         const currentProd = selectedProduct;
         const currentAtt = attachment;
 
-        // Reset input segera (Optimistic UI)
         setInputText('');
         setAttachment(null);
+        setIsQuickReplyOpen(false);
         if (onRemoveProduct) onRemoveProduct();
         setIsSending(true);
 
@@ -111,320 +244,380 @@ export default function ChatStream({
 
     if (!activeConv) {
         return (
-            <div className="flex-1 flex flex-col items-center justify-center text-slate-400 p-8 text-center bg-white h-full">
-                <div className="w-16 h-16 rounded-3xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-3">
-                    <MessageCircle className="w-8 h-8" />
+            <div className="flex-1 flex flex-col items-center justify-center text-slate-400 p-8 text-center bg-slate-50/60 h-full">
+                <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mb-3">
+                    <MessageCircle className="w-7 h-7" />
                 </div>
-                <h4 className="text-sm font-extrabold text-slate-700">
+                <h4 className="text-sm font-bold text-slate-700">
                     Pilih Percakapan di Sidebar
                 </h4>
-                <p className="text-xs text-slate-400 mt-1 max-w-sm leading-relaxed">
-                    Klik salah satu chat di sebelah kiri untuk membaca riwayat, melayani pertanyaan, dan melihat ringkasan CRM pelanggan.
+                <p className="text-xs max-w-xs mt-1 text-slate-500 leading-relaxed">
+                    Klik salah satu pelanggan di daftar antrean untuk mulai membalas pesan,
+                    mengirim katalog produk, atau mencatat closing.
                 </p>
             </div>
         );
     }
 
+    const isWonOrLost = activeConv.stageType === 'won' || activeConv.stageType === 'lost';
+
     return (
         <div className="flex-1 flex flex-col bg-white h-full overflow-hidden">
-            {/* 1. Chat Header */}
-            <div className="px-5 py-3 border-b border-slate-200/80 flex items-center justify-between bg-white shadow-2xs z-10 shrink-0">
-                <div className="flex items-center gap-3">
-                    {/* Initial Avatar */}
+            {/* 1. Slim 1-Row Chat Header (56px, Zero Wrapping, Clean Hierarchy) */}
+            <div className="h-14 px-4 border-b border-slate-200/80 bg-white flex items-center justify-between gap-3 shrink-0 z-20">
+                {/* Left: Avatar + Name + Compact Single-Line Meta */}
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <div
-                        className={`w-10 h-10 rounded-2xl flex items-center justify-center font-black text-sm shadow-2xs shrink-0 ${
+                        className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
                             activeConv.isGuest
                                 ? 'bg-amber-100 text-amber-800'
                                 : 'bg-indigo-100 text-indigo-700'
                         }`}
                     >
-                        {(typeof activeConv.userName === 'string' && activeConv.userName.length > 0
-                            ? activeConv.userName.charAt(0)
-                            : (typeof activeConv.userName === 'object' && activeConv.userName?.name
-                                ? activeConv.userName.name.charAt(0)
-                                : 'P')
-                        ).toUpperCase()}
+                        {activeConv.userInitial || 'P'}
                     </div>
 
-                    <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="font-extrabold text-slate-900 text-sm">
-                                {typeof activeConv.userName === 'object' && activeConv.userName !== null
-                                    ? (activeConv.userName.name || 'Pelanggan')
-                                    : (activeConv.userName || 'Pelanggan')}
+                    <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <h3 className="text-[13.5px] font-bold text-slate-900 truncate leading-tight">
+                                {activeConv.userName}
                             </h3>
-
-                            {/* Phone Badge */}
-                            {activeConv.userPhone && (
-                                <div className="flex items-center gap-1 bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200/80">
-                                    <span className="text-xs font-mono font-bold text-slate-700">
-                                        📱 {activeConv.userPhone}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        onClick={handleCopyPhone}
-                                        className="text-slate-400 hover:text-indigo-600 transition-colors ml-0.5"
-                                        title="Salin nomor HP"
-                                    >
-                                        {copiedPhone ? (
-                                            <Check className="w-3 h-3 text-emerald-600" />
-                                        ) : (
-                                            <Copy className="w-3 h-3" />
-                                        )}
-                                    </button>
-                                </div>
-                            )}
-
-                            {/* Closing Status / Multi-Closing Badge */}
-                            {activeConv.wonCount > 0 ? (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                    🎉 {activeConv.wonCount}x WON ({activeConv.formattedTotalWonAmount || ''})
+                            {!activeConv.assignedToName ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200/80 text-[10px] font-semibold shrink-0">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                    Bebas
                                 </span>
-                            ) : activeConv.closingStatus === 'deal' ? (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                    DEAL 🎉
+                            ) : !activeConv.isAssignedToMe ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold shrink-0 truncate max-w-[110px]">
+                                    CS: {activeConv.assignedToName}
                                 </span>
                             ) : null}
                         </div>
 
-                        {/* Sub-header info */}
-                        <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5 flex-wrap">
-                            <span>
-                                Toko: <strong className="text-slate-600">{activeConv.businessUnitName}</strong>
-                            </span>
-                            <span>•</span>
-                            {activeConv.assignedToName ? (
-                                <span className="text-indigo-600 font-bold">
-                                    CS: {activeConv.isAssignedToMe ? 'Anda Sendiri' : activeConv.assignedToName}
-                                </span>
-                            ) : (
-                                <span className="text-amber-600 font-bold bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
-                                    Belum Diambil CS
-                                </span>
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-0.5 min-w-0">
+                            {activeConv.userPhone && (
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={handleCopyPhone}
+                                        className="inline-flex items-center gap-1 font-mono text-slate-600 hover:text-indigo-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                                        title="Klik untuk menyalin nomor HP"
+                                    >
+                                        <span>{activeConv.userPhone}</span>
+                                        {copiedPhone ? (
+                                            <Check className="w-3 h-3 text-emerald-600" />
+                                        ) : (
+                                            <Copy className="w-3 h-3 text-slate-400" />
+                                        )}
+                                    </button>
+                                    <span className="text-slate-300 shrink-0">•</span>
+                                </>
                             )}
+                            <span className="inline-flex items-center gap-1 truncate">
+                                <Store className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="truncate font-medium text-slate-600">
+                                    {activeConv.businessUnitName || 'Umum'}
+                                </span>
+                            </span>
                         </div>
                     </div>
                 </div>
 
-                {/* Header Action Buttons */}
-                <div className="flex items-center gap-2 flex-wrap justify-end">
-                    {/* Tombol Mulai Peluang/Transaksi Baru jika lead saat ini sudah WON/LOST */}
-                    {(activeConv.stageType === 'won' || activeConv.stageType === 'lost') && onCreateNewDeal && (
-                        <button
-                            type="button"
-                            disabled={isUpdatingStage}
-                            onClick={onCreateNewDeal}
-                            className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-bold transition-all shadow-2xs"
-                            title="Buka kartu peluang baru untuk repeat order tanpa menimpa closing sebelumnya"
-                        >
-                            + Transaksi Baru
-                        </button>
-                    )}
-
-                    {/* Quick CRM Pipeline Stage Selector */}
-                    {pipelineStages.length > 0 && onQuickStageChange && (
+                {/* Right: Stage Dropdown + 1 Smart Primary CTA + Overflow Menu + Panel Toggle */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                    {/* 1. Compact Stage Selector */}
+                    {pipelineStages.length > 0 && (
                         <select
                             value={activeConv.stageId || ''}
                             disabled={isUpdatingStage}
-                            onChange={(e) => {
-                                if (e.target.value) {
-                                    onQuickStageChange(Number(e.target.value));
-                                }
-                            }}
-                            title="Ubah tahap kualifikasi customer di CRM Pipeline"
-                            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border outline-none cursor-pointer transition-all ${
+                            onChange={(e) => onQuickStageChange?.(Number(e.target.value))}
+                            title="Ubah tahap kualifikasi CRM Pipeline"
+                            className={`max-w-[155px] px-2.5 py-1.5 rounded-lg text-xs font-semibold border outline-none cursor-pointer transition-colors disabled:opacity-60 truncate ${
                                 activeConv.stageType === 'won'
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                                     : activeConv.stageType === 'lost'
-                                    ? 'bg-rose-50 text-rose-800 border-rose-300'
-                                    : 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                                    ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                             }`}
                         >
-                            {!activeConv.stageId && <option value="">🏷️ Kualifikasi...</option>}
+                            {!activeConv.stageId && <option value="">Tahap CRM...</option>}
                             {pipelineStages.map((st) => (
                                 <option key={st.id} value={st.id}>
-                                    🏷️ {st.name}
+                                    {st.name}
                                 </option>
                             ))}
                         </select>
                     )}
 
-                    {/* CS Claim / Release toggle */}
-                    <button
-                        type="button"
-                        onClick={() => onClaimToggle?.(activeConv.isAssignedToMe ? 'release' : 'claim')}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 ${
-                            !activeConv.assignedToId
-                                ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                                : activeConv.isAssignedToMe
-                                ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-                                : 'bg-amber-500 hover:bg-amber-600 text-white'
-                        }`}
-                    >
-                        <UserCheck className="w-3.5 h-3.5" />
-                        <span>
-                            {!activeConv.assignedToId
-                                ? '🙋 Ambil Chat'
-                                : activeConv.isAssignedToMe
-                                ? 'Lepas Handle'
-                                : 'Ambil Alih'}
-                        </span>
-                    </button>
-
-                    {/* WhatsApp button */}
-                    {activeConv.waUrl && (
-                        <a
-                            href={activeConv.waUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs flex items-center gap-1.5 transition-all"
-                            title="Lanjut obrolan ke WhatsApp"
-                        >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                            <span>WhatsApp</span>
-                        </a>
-                    )}
-
-                    {/* Detail CRM 360 */}
-                    <button
-                        type="button"
-                        onClick={onOpenCrmDrawer}
-                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 text-slate-700 border border-slate-200 text-xs font-bold shadow-2xs flex items-center gap-1.5 transition-all"
-                    >
-                        <Info className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>Detail CRM</span>
-                    </button>
-
-                    {/* Tag Closing Button (Terkunci jika transaksi saat ini sudah WON/LOST agar tidak double-closing) */}
-                    {activeConv.stageType === 'won' ? (
+                    {/* 2. Smart Single Primary CTA */}
+                    {!activeConv.assignedToName ? (
                         <button
                             type="button"
-                            onClick={onCreateNewDeal}
-                            disabled={isUpdatingStage}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-black flex items-center gap-1.5 transition-all"
-                            title="Transaksi saat ini sudah WON. Klik untuk membuka peluang transaksi baru jika customer membeli lagi."
+                            onClick={() => onClaimToggle?.('claim')}
+                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
                         >
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>Sudah WON</span>
+                            <UserCheck className="w-3.5 h-3.5" />
+                            <span>Ambil Chat</span>
                         </button>
-                    ) : activeConv.stageType === 'lost' ? (
+                    ) : isWonOrLost ? (
                         <button
                             type="button"
-                            onClick={onCreateNewDeal}
+                            onClick={() => onCreateNewDeal?.()}
                             disabled={isUpdatingStage}
-                            className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-black flex items-center gap-1.5 transition-all"
-                            title="Transaksi sebelumnya LOST. Klik untuk membuka peluang transaksi baru."
+                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer shadow-2xs"
+                            title="Buka peluang transaksi baru untuk pelanggan ini"
                         >
-                            <XCircle className="w-3.5 h-3.5 text-rose-600" />
-                            <span>Sudah LOST</span>
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Transaksi Baru</span>
+                        </button>
+                    ) : activeConv.isAssignedToMe ? (
+                        <button
+                            type="button"
+                            onClick={onOpenClosingModal}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
+                        >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Closing Deal</span>
                         </button>
                     ) : (
                         <button
                             type="button"
                             onClick={onOpenClosingModal}
-                            className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black shadow-2xs flex items-center gap-1.5 transition-all"
+                            className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                         >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Closing Deal</span>
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            <span className="hidden sm:inline">Closing</span>
                         </button>
                     )}
+
+                    {/* 3. Overflow Menu (WhatsApp, Release/Takeover, Closing) */}
+                    <div className="relative" ref={menuRef}>
+                        <button
+                            type="button"
+                            onClick={() => setIsMenuOpen((prev) => !prev)}
+                            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                                isMenuOpen
+                                    ? 'bg-slate-100 border-slate-300 text-slate-900'
+                                    : 'bg-white border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+                            }`}
+                            title="Aksi lainnya"
+                        >
+                            <MoreVertical className="w-4 h-4" />
+                        </button>
+
+                        {isMenuOpen && (
+                            <div className="absolute right-0 mt-1.5 w-52 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1 z-30">
+                                {activeConv.waUrl && (
+                                    <a
+                                        href={activeConv.waUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={() => setIsMenuOpen(false)}
+                                        className="w-full px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 transition-colors"
+                                    >
+                                        <ExternalLink className="w-3.5 h-3.5" />
+                                        <span>Lanjut via WhatsApp</span>
+                                    </a>
+                                )}
+
+                                {!isWonOrLost && !activeConv.isAssignedToMe && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsMenuOpen(false);
+                                            onOpenClosingModal?.();
+                                        }}
+                                        className="w-full px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                                    >
+                                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                        <span>Catat Closing / Status</span>
+                                    </button>
+                                )}
+
+                                {activeConv.isAssignedToMe ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsMenuOpen(false);
+                                            onClaimToggle?.('release');
+                                        }}
+                                        className="w-full px-3 py-2 text-xs font-medium text-amber-700 hover:bg-amber-50 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                                    >
+                                        <UserMinus className="w-3.5 h-3.5" />
+                                        <span>Lepas Handle Chat</span>
+                                    </button>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsMenuOpen(false);
+                                            onClaimToggle?.('claim');
+                                        }}
+                                        className="w-full px-3 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-50 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                                    >
+                                        <UserCheck className="w-3.5 h-3.5" />
+                                        <span>
+                                            {activeConv.assignedToName
+                                                ? 'Ambil Alih Handle'
+                                                : 'Ambil Handle Chat'}
+                                        </span>
+                                    </button>
+                                )}
+
+                                {isWonOrLost && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsMenuOpen(false);
+                                            onCreateNewDeal?.();
+                                        }}
+                                        className="w-full px-3 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-50 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                                    >
+                                        <Plus className="w-3.5 h-3.5" />
+                                        <span>Buka Transaksi Baru</span>
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* 4. Toggle Right CRM Context Panel */}
+                    <button
+                        type="button"
+                        onClick={onToggleCrmPanel}
+                        className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                            isCrmPanelOpen
+                                ? 'bg-indigo-50 border-indigo-200 text-indigo-600'
+                                : 'bg-white border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+                        }`}
+                        title={
+                            isCrmPanelOpen
+                                ? 'Sembunyikan Panel Info CRM'
+                                : 'Tampilkan Panel Info CRM'
+                        }
+                    >
+                        {isCrmPanelOpen ? (
+                            <PanelRightClose className="w-4 h-4" />
+                        ) : (
+                            <PanelRight className="w-4 h-4" />
+                        )}
+                    </button>
                 </div>
             </div>
 
-            {/* 2. Messages Stream */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 bg-slate-50/60">
+            {/* 2. Messages Stream Body */}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5 bg-slate-50/70">
                 {messages.length === 0 ? (
-                    <div className="h-full flex flex-col items-center justify-center text-slate-400 py-12">
-                        <span className="text-3xl mb-2">💬</span>
-                        <p className="text-xs font-semibold">Belum ada riwayat pesan.</p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                            Ketik balasan untuk memulai percakapan.
-                        </p>
+                    <div className="h-full flex flex-col items-center justify-center text-slate-400 text-xs">
+                        <p>Belum ada riwayat pesan di ruang obrolan ini.</p>
                     </div>
                 ) : (
-                    messages.map((msg) => (
+                    messages.map((msg, idx) => (
                         <div
-                            key={msg.id}
+                            key={msg.id || idx}
                             className={`flex flex-col ${
                                 msg.isCs ? 'items-end' : 'items-start'
                             }`}
                         >
-                            <div className="flex items-center gap-1.5 mb-1 text-[11px] text-slate-400">
-                                <span className={`font-bold ${msg.isCs ? 'text-indigo-600' : 'text-slate-700'}`}>
-                                    {typeof msg.user === 'object' && msg.user !== null
-                                        ? (msg.user.name || 'Pelanggan')
-                                        : (msg.user || 'Pelanggan')}
+                            {/* Sender & Timestamp */}
+                            <div className="flex items-center gap-1.5 mb-1 px-1">
+                                <span
+                                    className={`text-[10.5px] font-semibold ${
+                                        msg.isCs ? 'text-indigo-600' : 'text-slate-600'
+                                    }`}
+                                >
+                                    {msg.user}
                                 </span>
-                                <span>•</span>
-                                <span>{msg.time || msg.created_at || ''}</span>
+                                <span className="text-[10px] text-slate-400">
+                                    • {msg.time || msg.created_at}
+                                </span>
+                                {msg.isCs && msg.read_at && (
+                                    <span
+                                        className="text-[10px] text-emerald-500 font-bold"
+                                        title="Dibaca pelanggan"
+                                    >
+                                        ✓✓
+                                    </span>
+                                )}
                             </div>
 
-                            {/* Rekomendasi Produk Card */}
+                            {/* Product Attachment Card */}
                             {msg.product && (
-                                <div className="mb-2 p-2.5 bg-white border border-slate-200 rounded-2xl shadow-2xs max-w-sm flex items-center gap-3">
+                                <div className="mb-1.5 p-2.5 bg-white border border-slate-200 rounded-xl shadow-2xs flex items-center gap-3 max-w-sm">
                                     <img
-                                        src={msg.product.thumbnail || msg.product.image_url}
+                                        src={
+                                            msg.product.thumbnail ||
+                                            msg.product.image ||
+                                            '/images/placeholder-product.png'
+                                        }
                                         alt={msg.product.name}
-                                        className="w-14 h-14 rounded-xl object-cover border border-slate-100 shrink-0"
+                                        className="w-12 h-12 rounded-lg object-cover shrink-0 bg-slate-100 border border-slate-100"
                                     />
-                                    <div className="flex-1 min-w-0">
-                                        <span className="text-[10px] font-extrabold text-indigo-600 uppercase">
-                                            {msg.product.brand}
-                                        </span>
-                                        <h5 className="text-xs font-bold text-slate-900 truncate">
+                                    <div className="min-w-0 flex-1">
+                                        {msg.product.brand && (
+                                            <span className="text-[10px] font-bold uppercase text-indigo-600 block">
+                                                {msg.product.brand}
+                                            </span>
+                                        )}
+                                        <p className="text-xs font-bold text-slate-900 truncate">
                                             {msg.product.name}
-                                        </h5>
-                                        <p className="text-xs font-black text-emerald-600 mt-0.5">
+                                        </p>
+                                        <p className="text-xs font-extrabold text-emerald-600 mt-0.5">
                                             {msg.product.formatted_price ||
-                                                (typeof msg.product.price === 'number'
-                                                    ? 'Rp ' + msg.product.price.toLocaleString('id-ID')
-                                                    : msg.product.price)}
+                                                `Rp ${Number(
+                                                    msg.product.price || 0
+                                                ).toLocaleString('id-ID')}`}
                                         </p>
                                     </div>
                                 </div>
                             )}
 
-                            {/* Lampiran Gambar/File */}
+                            {/* File / Image Attachments */}
                             {msg.attachments && msg.attachments.length > 0 && (
-                                <div className="mb-2 space-y-1.5 max-w-sm">
-                                    {msg.attachments.map((att, idx) => (
-                                        (att.isImage ?? String(att.mime_type || '').startsWith('image/')) ? (
+                                <div className="mb-1.5 flex flex-wrap gap-2">
+                                    {msg.attachments.map((att, aIdx) => {
+                                        const isImg =
+                                            att.mime?.startsWith('image') ||
+                                            /\.(jpg|jpeg|png|gif|webp)$/i.test(att.url || '');
+                                        return isImg ? (
                                             <a
-                                                key={att.id || idx}
+                                                key={aIdx}
                                                 href={att.url}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                className="block overflow-hidden rounded-2xl border border-slate-200 shadow-2xs group"
+                                                className="block rounded-xl overflow-hidden border border-slate-200 max-w-xs shadow-2xs"
                                             >
                                                 <img
                                                     src={att.url}
-                                                    alt={att.fileName || att.file_name || 'Lampiran'}
-                                                    className="max-h-56 w-auto object-cover rounded-2xl group-hover:scale-102 transition-transform"
+                                                    alt={att.name}
+                                                    className="max-h-52 object-cover hover:opacity-95 transition-opacity"
                                                 />
                                             </a>
                                         ) : (
                                             <a
-                                                key={att.id}
+                                                key={aIdx}
                                                 href={att.url}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                className="flex items-center gap-2 p-2.5 bg-white border border-slate-200 rounded-xl text-xs text-indigo-600 hover:underline shadow-2xs"
+                                                className="flex items-center gap-2 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-indigo-600 hover:bg-indigo-50 transition-colors"
                                             >
-                                                <FileText className="w-4 h-4 text-indigo-500" />
-                                                <span className="truncate font-semibold">{att.fileName}</span>
+                                                <FileText className="w-4 h-4 shrink-0" />
+                                                <span className="truncate max-w-[180px]">
+                                                    {att.name || 'Dokumen'}
+                                                </span>
                                             </a>
-                                        )
-                                    ))}
+                                        );
+                                    })}
                                 </div>
                             )}
 
-                            {/* Message Text Bubble */}
+                            {/* Message Bubble */}
                             {(msg.text || msg.message) && (
                                 <div
-                                    className={`px-4 py-2.5 rounded-2xl max-w-md text-xs leading-relaxed shadow-2xs ${
+                                    className={`px-3.5 py-2.5 rounded-2xl max-w-md text-[12.5px] leading-relaxed whitespace-pre-line shadow-2xs ${
                                         msg.isCs
-                                            ? 'bg-indigo-600 text-white rounded-tr-xs'
-                                            : 'bg-white text-slate-800 border border-slate-200/80 rounded-tl-xs'
+                                            ? 'bg-indigo-600 text-white rounded-tr-sm'
+                                            : 'bg-white text-slate-800 border border-slate-200/80 rounded-tl-sm'
                                     }`}
                                 >
                                     {msg.text || msg.message}
@@ -436,26 +629,9 @@ export default function ChatStream({
                 <div ref={messagesEndRef} />
             </div>
 
-            {/* 3. Quick Replies Bar */}
-            <div className="px-4 py-1.5 border-t border-slate-200/60 bg-slate-50 flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 text-xs">
-                <span className="text-[10px] font-extrabold uppercase text-slate-400 shrink-0">
-                    Balas Cepat:
-                </span>
-                {quickReplies.map((qr, idx) => (
-                    <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setInputText((prev) => (prev ? prev + ' ' + qr.text : qr.text))}
-                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-600 transition-all font-medium shrink-0 text-[11px] shadow-2xs"
-                    >
-                        {qr.label}
-                    </button>
-                ))}
-            </div>
-
-            {/* 4. Pre-send Attached Product / Image Preview Chips */}
+            {/* 3. Pre-send Attached Product / File Preview */}
             {(selectedProduct || attachment) && (
-                <div className="px-4 py-2 bg-indigo-50/50 border-t border-indigo-100 flex items-center gap-3 shrink-0">
+                <div className="px-4 py-2 bg-indigo-50/60 border-t border-indigo-100 flex items-center gap-2.5 shrink-0 flex-wrap">
                     {selectedProduct && (
                         <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-indigo-200 shadow-2xs">
                             <img
@@ -464,17 +640,17 @@ export default function ChatStream({
                                 className="w-7 h-7 rounded-lg object-cover"
                             />
                             <div className="text-[11px] min-w-0">
-                                <span className="font-bold text-slate-800 truncate block max-w-xs">
+                                <span className="font-bold text-slate-800 truncate block max-w-[220px]">
                                     {selectedProduct.name}
                                 </span>
-                                <span className="font-black text-indigo-600">
+                                <span className="font-extrabold text-indigo-600">
                                     {selectedProduct.formatted_price}
                                 </span>
                             </div>
                             <button
                                 type="button"
                                 onClick={onRemoveProduct}
-                                className="text-slate-400 hover:text-rose-500 font-bold ml-1 text-xs"
+                                className="text-slate-400 hover:text-rose-500 ml-1 cursor-pointer"
                             >
                                 <X className="w-3.5 h-3.5" />
                             </button>
@@ -484,13 +660,13 @@ export default function ChatStream({
                     {attachment && (
                         <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-indigo-200 shadow-2xs">
                             <ImageIcon className="w-4 h-4 text-indigo-600" />
-                            <span className="text-[11px] font-medium text-slate-700 max-w-xs truncate">
+                            <span className="text-[11px] font-medium text-slate-700 max-w-[200px] truncate">
                                 {attachment.name}
                             </span>
                             <button
                                 type="button"
                                 onClick={() => setAttachment(null)}
-                                className="text-slate-400 hover:text-rose-500 font-bold ml-1 text-xs"
+                                className="text-slate-400 hover:text-rose-500 ml-1 cursor-pointer"
                             >
                                 <X className="w-3.5 h-3.5" />
                             </button>
@@ -499,71 +675,201 @@ export default function ChatStream({
                 </div>
             )}
 
-            {/* 5. Chat Input Bar */}
-            <div className="p-3.5 bg-white border-t border-slate-200/80 shrink-0">
-                <form onSubmit={handleSend} className="flex items-center gap-2">
-                    {/* Button Rekomendasikan Produk */}
-                    <button
-                        type="button"
-                        onClick={onOpenProductPicker}
-                        className="p-2.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all border border-slate-200 shadow-2xs"
-                        title="Rekomendasikan Produk Shopee-style"
-                    >
-                        <ShoppingBag className="w-4 h-4" />
-                    </button>
+            {/* 4. 1-Row Modern Composer + Popover & Slash Command (/) Quick Replies */}
+            <div className="px-3.5 py-2.5 bg-white border-t border-slate-200/80 shrink-0 relative" ref={qrPopoverRef}>
+                {/* Popover Balas Cepat (dipicu tombol ⚡ atau ketik "/" di kotak pesan) */}
+                {showQrPopover && (
+                    <div className="absolute bottom-full left-3.5 right-3.5 mb-2 max-w-lg bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden z-30">
+                        <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                                <Zap className="w-3.5 h-3.5 text-amber-500" />
+                                <span>
+                                    {isSlashActive
+                                        ? `Balas Cepat: /${slashMatch}`
+                                        : 'Template Balas Cepat'}
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                {canManageQuickReplies && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsQuickReplyOpen(false);
+                                            onOpenQuickReplyManager?.();
+                                        }}
+                                        className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                        <Settings2 className="w-3 h-3" />
+                                        <span>Kelola Template</span>
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsQuickReplyOpen(false);
+                                        if (isSlashActive) setInputText('');
+                                    }}
+                                    className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                                >
+                                    <X className="w-3.5 h-3.5" />
+                                </button>
+                            </div>
+                        </div>
 
-                    {/* Button Kupon Closing */}
-                    <button
-                        type="button"
-                        onClick={onOpenVoucherModal}
-                        className="p-2.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition-all border border-slate-200 shadow-2xs"
-                        title="Beri Kupon Diskon Closing"
-                    >
-                        <Ticket className="w-4 h-4 text-amber-500" />
-                    </button>
+                        {!isSlashActive && (
+                            <div className="p-2 border-b border-slate-100">
+                                <div className="relative">
+                                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                                    <input
+                                        type="text"
+                                        autoFocus
+                                        value={quickReplySearch}
+                                        onChange={(e) => setQuickReplySearch(e.target.value)}
+                                        placeholder="Cari judul, /shortcut, atau isi balasan..."
+                                        className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-indigo-500 outline-none"
+                                    />
+                                </div>
+                            </div>
+                        )}
 
-                    {/* Button Simulasi Buyback / Taksir HP */}
-                    <button
-                        type="button"
-                        onClick={onOpenBuybackModal}
-                        className="p-2.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-xl transition-all border border-slate-200 shadow-2xs"
-                        title="Simulasi Taksiran Buyback / Tukar Tambah HP"
-                    >
-                        <Calculator className="w-4 h-4 text-emerald-600" />
-                    </button>
+                        <div className="max-h-60 overflow-y-auto divide-y divide-slate-100">
+                            {filteredQuickReplies.length === 0 ? (
+                                <div className="p-4 text-center text-xs text-slate-400">
+                                    Tidak ada template yang cocok.
+                                </div>
+                            ) : (
+                                filteredQuickReplies.map((qr, idx) => {
+                                    const isHighlighted = idx === highlightedQrIdx;
+                                    const preview = resolveTemplateVariables(
+                                        qr.message || qr.text || ''
+                                    );
+                                    return (
+                                        <button
+                                            key={qr.id || idx}
+                                            type="button"
+                                            onMouseEnter={() => setHighlightedQrIdx(idx)}
+                                            onClick={() => handleSelectQuickReply(qr)}
+                                            className={`w-full px-3 py-2 text-left transition-colors cursor-pointer ${
+                                                isHighlighted ? 'bg-indigo-50/70' : 'hover:bg-slate-50'
+                                            }`}
+                                        >
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                    <span className="text-xs font-semibold text-slate-900 truncate">
+                                                        {qr.title || qr.label}
+                                                    </span>
+                                                    {qr.shortcut && (
+                                                        <span className="px-1.5 py-0.2 rounded bg-indigo-100/80 text-indigo-700 font-mono text-[10px] font-bold shrink-0">
+                                                            /{qr.shortcut}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="flex items-center gap-1.5 shrink-0">
+                                                    {qr.businessUnitName && (
+                                                        <span className="text-[10px] text-indigo-600 bg-indigo-50 px-1.5 py-0.2 rounded font-medium">
+                                                            {qr.businessUnitName}
+                                                        </span>
+                                                    )}
+                                                    {qr.category && (
+                                                        <span className="text-[10px] text-slate-400">
+                                                            {qr.category}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                            <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                                                {preview}
+                                            </p>
+                                        </button>
+                                    );
+                                })
+                            )}
+                        </div>
 
-                    {/* Button Upload Foto */}
-                    <label
-                        htmlFor="chat-file-input"
-                        className="p-2.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all border border-slate-200 shadow-2xs cursor-pointer"
-                        title="Unggah Foto / Dokumen"
-                    >
-                        <Paperclip className="w-4 h-4" />
-                    </label>
-                    <input
-                        type="file"
-                        id="chat-file-input"
-                        className="hidden"
-                        accept="image/*,application/pdf"
-                        onChange={(e) => {
-                            if (e.target.files?.[0]) setAttachment(e.target.files[0]);
-                        }}
-                    />
+                        <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
+                            <span>Tips: Ketik "/" di kotak pesan untuk cari cepat</span>
+                            <span>↑↓ pilih • Enter sisipkan</span>
+                        </div>
+                    </div>
+                )}
+
+                <form onSubmit={handleSend} className="flex items-center gap-1.5">
+                    {/* Toolbar Ikon Seragam */}
+                    <div className="flex items-center gap-1 shrink-0">
+                        <button
+                            type="button"
+                            onClick={() => setIsQuickReplyOpen((prev) => !prev)}
+                            className={`p-2 rounded-lg border transition-colors cursor-pointer ${
+                                showQrPopover
+                                    ? 'bg-indigo-50 border-indigo-200 text-indigo-600'
+                                    : 'bg-white border-slate-200 text-slate-500 hover:text-indigo-600 hover:bg-slate-50'
+                            }`}
+                            title="Balas Cepat (atau ketik / di kolom pesan)"
+                        >
+                            <Zap className="w-4 h-4" />
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={onOpenProductPicker}
+                            className="p-2 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-indigo-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                            title="Sematkan Produk Katalog"
+                        >
+                            <ShoppingBag className="w-4 h-4" />
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={onOpenVoucherModal}
+                            className="p-2 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-amber-600 hover:bg-amber-50/70 transition-colors cursor-pointer"
+                            title="Kirim Voucher / Kupon Diskon"
+                        >
+                            <Ticket className="w-4 h-4" />
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={onOpenBuybackModal}
+                            className="p-2 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50/70 transition-colors cursor-pointer"
+                            title="Simulasi Taksiran Buyback / Trade-In"
+                        >
+                            <Calculator className="w-4 h-4" />
+                        </button>
+
+                        <label
+                            htmlFor="chat-file-input"
+                            className="p-2 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-indigo-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                            title="Lampirkan Foto / Dokumen"
+                        >
+                            <Paperclip className="w-4 h-4" />
+                        </label>
+                        <input
+                            type="file"
+                            id="chat-file-input"
+                            className="hidden"
+                            accept="image/*,application/pdf"
+                            onChange={(e) => {
+                                if (e.target.files?.[0]) setAttachment(e.target.files[0]);
+                            }}
+                        />
+                    </div>
 
                     {/* Text Input */}
                     <input
+                        ref={inputRef}
                         type="text"
                         value={inputText}
                         onChange={(e) => setInputText(e.target.value)}
-                        placeholder="Ketik balasan Anda ke pelanggan..."
-                        className="flex-1 px-4 py-2.5 bg-slate-100 border border-slate-200/80 rounded-xl text-xs font-medium focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all outline-none"
+                        onKeyDown={handleInputKeyDown}
+                        placeholder='Ketik pesan atau "/" untuk balas cepat...'
+                        className="flex-1 px-3.5 py-2 bg-slate-100/90 border border-slate-200/80 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30 transition-all outline-none"
                     />
 
                     {/* Send Button */}
                     <button
                         type="submit"
                         disabled={isSending}
-                        className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl transition-all shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+                        className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
                     >
                         {isSending ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />

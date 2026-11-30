@@ -1,29 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { router } from '@inertiajs/react';
-import {
-    Search,
-    X,
-    Loader2,
-    User,
-    Clock,
-    CheckCircle,
-    Store,
-    Phone,
-    Award,
-    Filter
-} from 'lucide-react';
+import { Search, X, Loader2, Store, Tag } from 'lucide-react';
 
 export default function ChatSidebar({
-    conversations,
+    conversations = [],
     activeId,
-    businessUnits,
-    filters,
-    onSelectChat
+    businessUnits = [],
+    pipelineStages = [],
+    queueCounts = {},
+    filters = {},
+    onSelectChat,
 }) {
     const [searchTerm, setSearchTerm] = useState(filters?.search || '');
     const [isSearching, setIsSearching] = useState(false);
-    const activeTab = filters?.tab || 'all';
+
+    const activeTab = ['all', 'my_chats', 'unassigned'].includes(filters?.tab)
+        ? filters.tab
+        : 'all';
     const activeBu = filters?.bu || '';
+    const activeStage = filters?.stage || '';
 
     // Debounce search update ke server
     useEffect(() => {
@@ -49,66 +44,71 @@ export default function ChatSidebar({
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
-    // Ubah tab filter status
-    const handleTabChange = (tabKey) => {
+    const applyFilter = (patch) => {
         router.get(
             '/crm/chat',
-            { ...filters, tab: tabKey, active: activeId },
-            { preserveState: true, preserveScroll: true }
-        );
-    };
-
-    // Ubah filter unit bisnis (Toko)
-    const handleBuChange = (buId) => {
-        router.get(
-            '/crm/chat',
-            { ...filters, bu: buId, active: activeId },
+            { ...filters, ...patch, active: activeId },
             { preserveState: true, preserveScroll: true }
         );
     };
 
     const clearSearch = () => {
         setSearchTerm('');
-        router.get(
-            '/crm/chat',
-            { ...filters, search: '', active: activeId },
-            { preserveState: true, preserveScroll: true }
-        );
+        applyFilter({ search: '' });
     };
 
-    const tabs = [
-        { key: 'all', label: 'Semua' },
-        { key: 'my_chats', label: '👤 Chat Saya' },
-        { key: 'unassigned', label: '⏳ Belum Diambil' },
-        { key: 'open', label: 'Open' },
-        { key: 'deal', label: 'Deal 🎉' },
-        { key: 'follow_up', label: 'Follow Up' },
-        { key: 'lost', label: 'Batal' },
+    const queueTabs = [
+        { key: 'all', label: 'Semua', count: queueCounts?.all },
+        { key: 'my_chats', label: 'Saya', count: queueCounts?.my_chats },
+        { key: 'unassigned', label: 'Bebas', count: queueCounts?.unassigned },
     ];
 
+    const getStageDotClass = (conv) => {
+        if (conv.stageType === 'won' || conv.closingStatus === 'deal') return 'bg-emerald-500';
+        if (conv.stageType === 'lost' || conv.closingStatus === 'lost') return 'bg-rose-500';
+        if (conv.stageColor === 'amber' || conv.closingStatus === 'follow_up') return 'bg-amber-500';
+        if (conv.stageColor === 'violet') return 'bg-violet-500';
+        if (conv.stageColor === 'sky') return 'bg-sky-500';
+        return 'bg-indigo-500';
+    };
+
+    const getStageTextClass = (conv) => {
+        if (conv.stageType === 'won' || conv.closingStatus === 'deal') return 'text-emerald-700';
+        if (conv.stageType === 'lost' || conv.closingStatus === 'lost') return 'text-rose-600';
+        if (conv.stageColor === 'amber' || conv.closingStatus === 'follow_up') return 'text-amber-700';
+        return 'text-slate-600';
+    };
+
+    const getStageLabel = (conv) => {
+        if (conv.stageName) return conv.stageName;
+        if (conv.closingStatus === 'deal') return 'Deal';
+        if (conv.closingStatus === 'follow_up') return 'Follow Up';
+        if (conv.closingStatus === 'lost') return 'Batal';
+        return 'Aktif';
+    };
+
     return (
-        <aside className="w-full md:w-88 border-r border-slate-200/80 bg-slate-50/70 flex flex-col shrink-0 h-full overflow-hidden">
-            {/* Header: Pencarian & Filter Toko */}
-            <div className="p-3.5 border-b border-slate-200 bg-white space-y-2.5 shrink-0">
-                {/* Search Bar Fleksibel */}
+        <aside className="w-full bg-white flex flex-col shrink-0 h-full overflow-hidden">
+            {/* Header Filter Area: Search + 3 Segmented Queue Tabs + 2 Compact Dropdowns (Zero Horizontal Scroll) */}
+            <div className="p-3 border-b border-slate-200/80 bg-white space-y-2 shrink-0">
+                {/* Search Input */}
                 <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                         type="text"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        placeholder="Cari nama, no HP (08/62), produk..."
-                        className="w-full pl-9 pr-8 py-2 bg-slate-100 border border-slate-200/80 rounded-xl text-xs font-medium focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all outline-none"
+                        placeholder="Cari nama, no HP, produk..."
+                        className="w-full pl-8 pr-7 py-1.5 bg-slate-100/90 border border-transparent rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30 transition-all outline-none"
                     />
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
-
                     {isSearching ? (
-                        <Loader2 className="w-3.5 h-3.5 text-indigo-500 animate-spin absolute right-3 top-2.5" />
+                        <Loader2 className="w-3.5 h-3.5 text-indigo-500 animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
                     ) : (
                         searchTerm && (
                             <button
                                 type="button"
                                 onClick={clearSearch}
-                                className="absolute right-2.5 top-2 text-slate-400 hover:text-rose-500 transition-colors p-0.5"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
                                 title="Hapus pencarian"
                             >
                                 <X className="w-3.5 h-3.5" />
@@ -117,198 +117,214 @@ export default function ChatSidebar({
                     )}
                 </div>
 
-                {/* Filter Unit Bisnis (Toko Baru vs Second GSK) */}
-                <div className="flex items-center gap-1.5">
-                    <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500 shrink-0">
-                        <Store className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>Toko:</span>
-                    </div>
-                    <select
-                        value={activeBu}
-                        onChange={(e) => handleBuChange(e.target.value)}
-                        className="flex-1 text-[11px] font-bold bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg px-2 py-1 outline-none transition-colors cursor-pointer text-slate-700"
-                    >
-                        <option value="">Semua Toko Unit Bisnis</option>
-                        <option value="unassigned">Umum / Belum Ditandai</option>
-                        {businessUnits?.map((bu) => (
-                            <option key={bu.id} value={bu.id}>
-                                {bu.name} {bu.is_second ? '(Second Hand)' : '(Baru / Retail)'}
-                            </option>
-                        ))}
-                    </select>
-                </div>
-
-                {/* Status Filter Tabs Pills */}
-                <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pb-0.5 text-[11px] font-bold">
-                    {tabs.map((tab) => {
+                {/* Segmented Queue Tabs (Pas 1 baris, 0 scrollbar) */}
+                <div className="grid grid-cols-3 p-0.5 bg-slate-100 rounded-lg border border-slate-200/60">
+                    {queueTabs.map((tab) => {
                         const isActive = activeTab === tab.key;
                         return (
                             <button
                                 key={tab.key}
                                 type="button"
-                                onClick={() => handleTabChange(tab.key)}
-                                className={`px-2.5 py-1 rounded-lg transition-all shrink-0 ${
+                                onClick={() => applyFilter({ tab: tab.key })}
+                                className={`py-1 px-1.5 rounded-md text-[11px] font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer ${
                                     isActive
-                                        ? 'bg-slate-900 text-white shadow-2xs'
-                                        : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                                        ? 'bg-white text-slate-900 shadow-2xs'
+                                        : 'text-slate-500 hover:text-slate-800'
                                 }`}
                             >
-                                {tab.label}
+                                <span>{tab.label}</span>
+                                {typeof tab.count === 'number' && (
+                                    <span
+                                        className={`text-[10px] px-1 rounded-full leading-tight ${
+                                            isActive
+                                                ? tab.key === 'unassigned' && tab.count > 0
+                                                    ? 'bg-amber-100 text-amber-800 font-bold'
+                                                    : 'bg-indigo-50 text-indigo-700 font-bold'
+                                                : 'text-slate-400'
+                                        }`}
+                                    >
+                                        {tab.count}
+                                    </span>
+                                )}
                             </button>
                         );
                     })}
                 </div>
+
+                {/* 2 Compact Filter Dropdowns: Toko + Tahap Pipeline */}
+                <div className="grid grid-cols-2 gap-1.5">
+                    <div className="relative flex items-center">
+                        <Store className="w-3 h-3 text-slate-400 absolute left-2 pointer-events-none" />
+                        <select
+                            value={activeBu}
+                            onChange={(e) => applyFilter({ bu: e.target.value })}
+                            title="Filter berdasarkan Unit Usaha / Toko"
+                            className="w-full pl-6 pr-2 py-1 text-[11px] font-medium bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded-lg outline-none focus:border-indigo-400 cursor-pointer text-slate-700 truncate"
+                        >
+                            <option value="">Semua Toko</option>
+                            <option value="unassigned">Umum</option>
+                            {businessUnits?.map((bu) => (
+                                <option key={bu.id} value={bu.id}>
+                                    {bu.name}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+
+                    <div className="relative flex items-center">
+                        <Tag className="w-3 h-3 text-slate-400 absolute left-2 pointer-events-none" />
+                        <select
+                            value={activeStage}
+                            onChange={(e) => applyFilter({ stage: e.target.value })}
+                            title="Filter berdasarkan Tahap Kualifikasi CRM"
+                            className="w-full pl-6 pr-2 py-1 text-[11px] font-medium bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded-lg outline-none focus:border-indigo-400 cursor-pointer text-slate-700 truncate"
+                        >
+                            <option value="">Semua Tahap</option>
+                            {pipelineStages?.map((st) => (
+                                <option key={st.id} value={st.id}>
+                                    {st.name}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                </div>
             </div>
 
-            {/* List Percakapan Pelanggan */}
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100/90">
+            {/* Daftar Percakapan (Kartu 3 Baris Rapi & Mudah Di-scan) */}
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
                 {conversations.length === 0 ? (
                     <div className="p-8 text-center text-slate-400 text-xs">
-                        <p className="font-semibold">Tidak ada obrolan ditemukan.</p>
-                        <p className="text-[11px] mt-1 text-slate-400">
-                            Coba ubah kata kunci atau filter status.
+                        <p className="font-semibold text-slate-500">Tidak ada percakapan.</p>
+                        <p className="text-[11px] mt-1">
+                            Coba ubah filter antrean, toko, atau kata kunci.
                         </p>
                     </div>
                 ) : (
                     conversations.map((conv) => {
                         const isSelected = parseInt(activeId) === parseInt(conv.id);
                         const unread = conv.unreadCount || 0;
+                        const displayName =
+                            typeof conv.userName === 'object' && conv.userName !== null
+                                ? conv.userName.name || 'Pelanggan'
+                                : conv.userName || 'Pelanggan';
+                        const initial = (
+                            typeof conv.userInitial === 'string' && conv.userInitial.length > 0
+                                ? conv.userInitial
+                                : displayName.charAt(0) || 'P'
+                        ).toUpperCase();
 
                         return (
                             <div
                                 key={conv.id}
                                 onClick={() => onSelectChat(conv.id)}
-                                className={`p-3.5 cursor-pointer transition-all duration-150 relative border-l-4 ${
+                                className={`px-3 py-2.5 cursor-pointer transition-colors relative border-l-[3px] ${
                                     isSelected
-                                        ? 'bg-white shadow-xs border-indigo-600'
-                                        : 'hover:bg-white/80 border-transparent'
+                                        ? 'bg-indigo-50/50 border-indigo-600'
+                                        : 'hover:bg-slate-50 border-transparent'
                                 }`}
                             >
                                 <div className="flex items-start gap-2.5">
-                                    {/* User Avatar Initial */}
+                                    {/* Avatar */}
                                     <div
-                                        className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs shrink-0 shadow-2xs ${
+                                        className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 ${
                                             conv.isGuest
-                                                ? 'bg-amber-100 text-amber-800'
+                                                ? 'bg-amber-100/90 text-amber-800'
                                                 : 'bg-indigo-100 text-indigo-700'
                                         }`}
                                     >
-                                        {(typeof conv.userInitial === 'string' && conv.userInitial.length > 0
-                                            ? conv.userInitial
-                                            : (typeof conv.userName === 'string' && conv.userName.length > 0
-                                                ? conv.userName.charAt(0)
-                                                : (typeof conv.userName === 'object' && conv.userName?.name
-                                                    ? conv.userName.name.charAt(0)
-                                                    : 'P'))
-                                        ).toUpperCase()}
+                                        {initial}
                                     </div>
 
                                     <div className="flex-1 min-w-0">
-                                        <div className="flex items-center justify-between gap-1">
-                                            <div className="flex items-center gap-1 min-w-0">
-                                                <span className="text-xs font-bold text-slate-800 truncate">
-                                                    {typeof conv.userName === 'object' && conv.userName !== null
-                                                        ? (conv.userName.name || 'Pelanggan')
-                                                        : (conv.userName || 'Pelanggan')}
+                                        {/* Baris 1: Nama + Guest tag kecil + Jam */}
+                                        <div className="flex items-center justify-between gap-1.5">
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                <span
+                                                    className={`text-[12.5px] truncate ${
+                                                        unread > 0 || isSelected
+                                                            ? 'font-bold text-slate-900'
+                                                            : 'font-semibold text-slate-800'
+                                                    }`}
+                                                >
+                                                    {displayName}
                                                 </span>
                                                 {conv.isGuest && (
-                                                    <span className="text-[9px] bg-amber-50 text-amber-700 border border-amber-200/80 px-1 rounded font-semibold shrink-0">
+                                                    <span className="text-[9.5px] text-slate-500 bg-slate-100 px-1 py-0.2 rounded font-medium shrink-0">
                                                         Guest
                                                     </span>
                                                 )}
                                             </div>
-                                            <span className="text-[10px] text-slate-400 font-mono shrink-0">
+                                            <span
+                                                className={`text-[10px] font-mono shrink-0 ${
+                                                    unread > 0
+                                                        ? 'text-indigo-600 font-bold'
+                                                        : 'text-slate-400'
+                                                }`}
+                                            >
                                                 {conv.lastTime || conv.lastMessageTime || ''}
                                             </span>
                                         </div>
 
-                                        {/* Phone & Loyalty Badges */}
-                                        {conv.guestPhone && (
-                                            <div className="flex items-center gap-1 mt-0.5 flex-wrap">
-                                                <span className="text-[10px] font-mono text-slate-600 bg-slate-100 px-1.5 py-0.2 rounded font-medium">
-                                                    📱 {conv.guestPhone}
-                                                </span>
-                                                {conv.loyaltyTier && (
-                                                    <span className="text-[9px] font-extrabold px-1 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                                                        ⭐ {conv.loyaltyTier} ({conv.loyaltyPoints}p)
-                                                    </span>
-                                                )}
-                                            </div>
-                                        )}
-
-                                        {/* Last message preview */}
-                                        <p className="text-xs text-slate-500 truncate mt-1">
-                                            {conv.lastMessage}
-                                        </p>
-
-                                        {/* Bottom Status Row */}
-                                        <div className="flex items-center justify-between mt-1.5 pt-0.5">
-                                            <div className="flex items-center gap-1 flex-wrap">
-                                                {/* Pipeline Stage / Closing Status */}
-                                                {conv.stageName ? (
-                                                    <span
-                                                        className={`px-1.5 py-0.2 rounded text-[10px] font-extrabold border ${
-                                                            conv.stageType === 'won'
-                                                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                                                : conv.stageType === 'lost'
-                                                                ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                                                : 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                                        }`}
-                                                    >
-                                                        {conv.stageName}
-                                                    </span>
-                                                ) : conv.closingStatus === 'deal' ? (
-                                                    <span className="px-1.5 py-0.2 rounded text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                                        Deal {conv.closingAmount > 0 ? `Rp${conv.closingAmount.toLocaleString('id-ID')}` : ''}
-                                                    </span>
-                                                ) : conv.closingStatus === 'follow_up' ? (
-                                                    <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
-                                                        Follow Up
-                                                    </span>
-                                                ) : conv.closingStatus === 'lost' ? (
-                                                    <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                                                        Batal
-                                                    </span>
-                                                ) : (
-                                                    <span className="px-1.5 py-0.2 rounded text-[10px] font-medium bg-slate-100 text-slate-600">
-                                                        Aktif
-                                                    </span>
-                                                )}
-
-                                                {/* CS Assignment */}
-                                                {conv.assignedToName ? (
-                                                    <span
-                                                        className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${
-                                                            conv.isAssignedToMe
-                                                                ? 'bg-indigo-100 text-indigo-700 border-indigo-200'
-                                                                : 'bg-slate-100 text-slate-600 border-slate-200'
-                                                        }`}
-                                                    >
-                                                        👤 {conv.isAssignedToMe ? 'Saya' : conv.assignedToName}
-                                                    </span>
-                                                ) : (
-                                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                                                        ⏳ Bebas
-                                                    </span>
-                                                )}
-
-                                                {conv.businessUnitName ? (
-                                                    <span className="text-[9px] font-mono font-bold text-slate-500 bg-slate-100 px-1 rounded uppercase">
-                                                        {conv.businessUnitName.substring(0, 12)}
-                                                    </span>
-                                                ) : (
-                                                    <span className="text-[9px] font-mono text-slate-400 uppercase">
-                                                        UMUM
-                                                    </span>
-                                                )}
-                                            </div>
-
-                                            {/* Unread Message Pill */}
+                                        {/* Baris 2: Preview Pesan + Unread Badge */}
+                                        <div className="flex items-center justify-between gap-2 mt-0.5">
+                                            <p
+                                                className={`text-[11.5px] truncate ${
+                                                    unread > 0
+                                                        ? 'text-slate-800 font-medium'
+                                                        : 'text-slate-500'
+                                                }`}
+                                            >
+                                                {conv.lastMessage || 'Belum ada pesan'}
+                                            </p>
                                             {unread > 0 && (
-                                                <span className="bg-indigo-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full flex items-center justify-center shrink-0 min-w-4.5 text-center">
+                                                <span className="bg-indigo-600 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full shrink-0 min-w-[18px] text-center leading-4">
                                                     {unread}
                                                 </span>
                                             )}
+                                        </div>
+
+                                        {/* Baris 3: Indikator Mikro (Tahap • Handle CS | Toko) — Tanpa Clutter Kotak/Emoji */}
+                                        <div className="flex items-center justify-between gap-2 mt-1.5 text-[10.5px]">
+                                            <div className="flex items-center gap-2 min-w-0 truncate">
+                                                <span
+                                                    className={`inline-flex items-center gap-1 font-medium truncate ${getStageTextClass(
+                                                        conv
+                                                    )}`}
+                                                >
+                                                    <span
+                                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${getStageDotClass(
+                                                            conv
+                                                        )}`}
+                                                    />
+                                                    <span className="truncate">
+                                                        {getStageLabel(conv)}
+                                                    </span>
+                                                </span>
+
+                                                <span className="text-slate-300">•</span>
+
+                                                {conv.assignedToName ? (
+                                                    <span
+                                                        className={`truncate ${
+                                                            conv.isAssignedToMe
+                                                                ? 'text-indigo-600 font-semibold'
+                                                                : 'text-slate-500'
+                                                        }`}
+                                                    >
+                                                        {conv.isAssignedToMe
+                                                            ? 'Saya'
+                                                            : conv.assignedToName}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-amber-600 font-medium shrink-0">
+                                                        Bebas
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <span className="text-[10px] text-slate-400 font-medium shrink-0 truncate max-w-[72px]">
+                                                {conv.businessUnitName || 'Umum'}
+                                            </span>
                                         </div>
                                     </div>
                                 </div>

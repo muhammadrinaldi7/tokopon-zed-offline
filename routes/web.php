@@ -116,6 +116,11 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/chat/{conversation}/stage', [\App\Http\Controllers\Crm\PipelineController::class, 'moveByConversation'])->name('chat.stage');
         Route::post('/chat/{conversation}/new-lead', [\App\Http\Controllers\Crm\PipelineController::class, 'createNewDealForConversation'])->name('chat.new-lead');
         Route::post('/chat/quick-voucher', [\App\Http\Controllers\Crm\CsChatController::class, 'generateQuickVoucher'])->name('chat.quick-voucher');
+        Route::get('/chat/quick-replies', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'index'])->name('chat.quick-replies.index');
+        Route::post('/chat/quick-replies', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'store'])->name('chat.quick-replies.store');
+        Route::put('/chat/quick-replies/{quickReply}', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'update'])->name('chat.quick-replies.update');
+        Route::post('/chat/quick-replies/{quickReply}/toggle', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'toggleActive'])->name('chat.quick-replies.toggle');
+        Route::delete('/chat/quick-replies/{quickReply}', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'destroy'])->name('chat.quick-replies.destroy');
 
         // ─── Sub-Modul: CRM Sales Pipeline (Kualifikasi Customer sampai WON) ───
         Route::get('/pipeline', [\App\Http\Controllers\Crm\PipelineController::class, 'index'])->name('pipeline');
