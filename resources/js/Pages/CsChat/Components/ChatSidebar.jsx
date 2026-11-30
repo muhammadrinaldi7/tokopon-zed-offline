@@ -129,6 +129,7 @@ export default function ChatSidebar({
                         className="flex-1 text-[11px] font-bold bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg px-2 py-1 outline-none transition-colors cursor-pointer text-slate-700"
                     >
                         <option value="">Semua Toko Unit Bisnis</option>
+                        <option value="unassigned">Umum / Belum Ditandai</option>
                         {businessUnits?.map((bu) => (
                             <option key={bu.id} value={bu.id}>
                                 {bu.name} {bu.is_second ? '(Second Hand)' : '(Baru / Retail)'}
@@ -291,9 +292,13 @@ export default function ChatSidebar({
                                                     </span>
                                                 )}
 
-                                                {conv.businessUnitName && (
+                                                {conv.businessUnitName ? (
+                                                    <span className="text-[9px] font-mono font-bold text-slate-500 bg-slate-100 px-1 rounded uppercase">
+                                                        {conv.businessUnitName.substring(0, 12)}
+                                                    </span>
+                                                ) : (
                                                     <span className="text-[9px] font-mono text-slate-400 uppercase">
-                                                        {conv.businessUnitName.substring(0, 10)}
+                                                        UMUM
                                                     </span>
                                                 )}
                                             </div>

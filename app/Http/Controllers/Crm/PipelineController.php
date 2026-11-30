@@ -630,7 +630,9 @@ class PipelineController extends Controller
     {
         $query = CrmLead::visibleTo($user);
 
-        if (!empty($filters['bu'])) {
+        if ($filters['bu'] === 'unassigned') {
+            $query->whereNull('business_unit_id');
+        } elseif (!empty($filters['bu'])) {
             $query->where('business_unit_id', $filters['bu']);
         }
 

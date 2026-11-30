@@ -564,6 +564,7 @@ export default function PipelineIndex({
                         className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 outline-none"
                     >
                         <option value="">Semua Toko</option>
+                        <option value="unassigned">Umum / Belum Ditandai</option>
                         {businessUnits?.map((bu) => (
                             <option key={bu.id} value={bu.id}>
                                 {bu.name}

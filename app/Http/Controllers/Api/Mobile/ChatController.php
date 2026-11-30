@@ -23,6 +23,46 @@ class ChatController extends Controller
     }
 
     /**
+     * Auto-deteksi Unit Usaha (BU) secara cerdas hanya jika ada konteks produk yang ditag.
+     * Chat umum tanpa konteks produk dibiarkan NULL ('Umum') agar tidak salah kamar.
+     */
+    protected function resolveBusinessUnitIdFromProduct(?int $productAccurateId): ?int
+    {
+        if (!$productAccurateId) {
+            return null;
+        }
+
+        $product = ProductAccurate::select('id', 'name', 'categoryName', 'is_second')->find($productAccurateId);
+        if (!$product) {
+            return null;
+        }
+
+        $isSecond = (bool) ($product->is_second ?? false)
+            || str_contains(strtoupper((string) ($product->categoryName ?? '')), 'SECOND')
+            || str_contains(strtoupper((string) ($product->name ?? '')), 'SECOND')
+            || str_contains(strtoupper((string) ($product->name ?? '')), '2ND');
+
+        if ($isSecond) {
+            return \App\Models\BusinessUnit::where('is_active', true)
+                ->where(function ($q) {
+                    $q->where('mobile_category', 'SECOND')
+                        ->orWhereRaw("LOWER(COALESCE(code, '')) IN ('second', 'gsk')")
+                        ->orWhere('name', 'like', '%Second%')
+                        ->orWhere('name', 'like', '%GSK%');
+                })
+                ->value('id');
+        }
+
+        return \App\Models\BusinessUnit::where('is_active', true)
+            ->where(function ($q) {
+                $q->whereNull('mobile_category')
+                    ->orWhere('mobile_category', '!=', 'SECOND');
+            })
+            ->orderBy('id')
+            ->value('id');
+    }
+
+    /**
      * Helper untuk memformat objek produk konsisten untuk mobile app dan kartu chat Shopee-style.
      */
     protected function formatProduct(?ProductAccurate $product): ?array
@@ -83,8 +123,9 @@ class ChatController extends Controller
             ? preg_replace('/[^0-9+]/', '', (string) $request->input('guest_phone'))
             : null;
         $pushToken = $request->input('push_token');
-        $businessUnitId = $request->input('business_unit_id');
         $productAccurateId = $request->input('product_accurate_id') ?: $request->input('product_id');
+        $businessUnitId = $request->input('business_unit_id')
+            ?: $this->resolveBusinessUnitIdFromProduct($productAccurateId ? (int) $productAccurateId : null);
 
         $conversation = null;
 
@@ -130,6 +171,9 @@ class ChatController extends Controller
                 // Update konteks produk jika ada pertanyaan tentang produk baru
                 if ($productAccurateId && $conversation->product_accurate_id != $productAccurateId) {
                     $updateData['product_accurate_id'] = $productAccurateId;
+                }
+                if ($businessUnitId && $conversation->business_unit_id != $businessUnitId) {
+                    $updateData['business_unit_id'] = $businessUnitId;
                 }
                 if (!empty($pushToken) && $conversation->push_token !== $pushToken) {
                     $updateData['push_token'] = $pushToken;
@@ -178,6 +222,7 @@ class ChatController extends Controller
                 if ($guestPhone && $conversation->guest_phone !== $guestPhone) $updateData['guest_phone'] = $guestPhone;
                 if (!empty($pushToken) && $conversation->push_token !== $pushToken) $updateData['push_token'] = $pushToken;
                 if ($productAccurateId) $updateData['product_accurate_id'] = $productAccurateId;
+                if ($businessUnitId && $conversation->business_unit_id != $businessUnitId) $updateData['business_unit_id'] = $businessUnitId;
                 if (!empty($updateData)) {
                     $conversation->update($updateData);
                 }
@@ -334,6 +379,21 @@ class ChatController extends Controller
             'product_accurate_id' => $productAccurateId,
             'message' => $cleanMessage,
         ]);
+
+        // Auto-Label Unit Usaha (BU) dari konteks produk yang ditag pada pesan (tanpa memaksa jika chat umum)
+        $resolvedMsgBuId = $request->input('business_unit_id')
+            ?: $this->resolveBusinessUnitIdFromProduct($productAccurateId ? (int) $productAccurateId : null);
+        if ($resolvedMsgBuId && $conversation->business_unit_id != $resolvedMsgBuId) {
+            $conversation->update([
+                'business_unit_id' => $resolvedMsgBuId,
+                ...($productAccurateId ? ['product_accurate_id' => $productAccurateId] : []),
+            ]);
+            try {
+                app(\App\Services\CrmPipelineService::class)->syncLeadFromConversation($conversation);
+            } catch (\Throwable $e) {
+                // Ignore sync failure
+            }
+        }
 
         // Auto-Spawn Peluang Baru (Multi-Closing) jika customer/guest chat lagi melewati Smart Cooldown dinamis
         if (in_array($senderType, ['customer', 'guest'], true)) {

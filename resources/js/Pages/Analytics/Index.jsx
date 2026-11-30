@@ -115,6 +115,7 @@ export default function ClosingAnalyticsIndex({
                             className="bg-white border border-slate-200 text-slate-700 text-xs font-semibold rounded-xl px-3 py-2 shadow-2xs focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                         >
                             <option value="">Semua Store (Syihab & GSK)</option>
+                            <option value="unassigned">Umum / Belum Ditandai</option>
                             {businessUnits?.map((bu) => (
                                 <option key={bu.id} value={bu.id}>
                                     {bu.name}

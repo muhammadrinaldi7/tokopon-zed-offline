@@ -31,8 +31,10 @@ class ClosingAnalyticsController extends Controller
 
         $query = Conversation::query();
 
-        // Filter unit bisnis
-        if (!empty($filterBu)) {
+        // Filter unit bisnis (mendukung 'unassigned' untuk Umum / Belum Ditandai)
+        if ($filterBu === 'unassigned') {
+            $query->whereNull('business_unit_id');
+        } elseif (!empty($filterBu)) {
             $query->where('business_unit_id', $filterBu);
         }
 
@@ -148,7 +150,9 @@ class ClosingAnalyticsController extends Controller
             app(CrmPipelineService::class)->ensureDefaultStagesExist();
 
             $leadQuery = CrmLead::visibleTo(Auth::user());
-            if (!empty($filterBu)) {
+            if ($filterBu === 'unassigned') {
+                $leadQuery->whereNull('business_unit_id');
+            } elseif (!empty($filterBu)) {
                 $leadQuery->where('business_unit_id', $filterBu);
             }
             if ($period === 'today') {

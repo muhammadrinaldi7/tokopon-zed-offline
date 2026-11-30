@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { usePage } from '@inertiajs/react';
 import {
     X,
     CheckCircle2,
@@ -6,7 +7,8 @@ import {
     XCircle,
     DollarSign,
     Loader2,
-    AlertTriangle
+    AlertTriangle,
+    Store
 } from 'lucide-react';
 import axios from 'axios';
 
@@ -16,9 +18,11 @@ export default function ClosingModal({
     activeConv,
     onClosingSuccess
 }) {
+    const { businessUnits = [] } = usePage().props || {};
     const [status, setStatus] = useState('deal');
     const [amount, setAmount] = useState('');
     const [notes, setNotes] = useState('');
+    const [businessUnitId, setBusinessUnitId] = useState('');
     const [isSaving, setIsSaving] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
     const [duplicateWarning, setDuplicateWarning] = useState('');
@@ -29,10 +33,11 @@ export default function ClosingModal({
             setStatus('deal');
             setAmount('');
             setNotes('');
+            setBusinessUnitId(activeConv?.businessUnitId ? String(activeConv.businessUnitId) : '');
             setErrorMsg('');
             setDuplicateWarning('');
         }
-    }, [isOpen, activeConv?.id, activeConv?.leadId]);
+    }, [isOpen, activeConv?.id, activeConv?.leadId, activeConv?.businessUnitId]);
 
     if (!isOpen || !activeConv) return null;
 
@@ -49,6 +54,7 @@ export default function ClosingModal({
                 status,
                 amount: numericAmount,
                 notes,
+                business_unit_id: businessUnitId ? Number(businessUnitId) : null,
                 force_duplicate: forceDuplicate,
             });
 
@@ -184,6 +190,26 @@ export default function ClosingModal({
                             <XCircle className="w-5 h-5 text-rose-600" />
                             <span>Batal (Lost)</span>
                         </button>
+                    </div>
+
+                    {/* Pilihan Unit Usaha (Toko) untuk Tracking Omset Akurat per BU */}
+                    <div>
+                        <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1 flex items-center gap-1">
+                            <Store className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>Unit Usaha / Toko Transaksi</span>
+                        </label>
+                        <select
+                            value={businessUnitId}
+                            onChange={(e) => setBusinessUnitId(e.target.value)}
+                            className="w-full p-2.5 text-xs font-bold bg-slate-100 border border-slate-200 rounded-xl text-slate-800 outline-none focus:border-indigo-500"
+                        >
+                            <option value="">Umum / Belum Ditentukan</option>
+                            {businessUnits.map((bu) => (
+                                <option key={bu.id} value={bu.id}>
+                                    {bu.name} {bu.is_second ? '(Second Hand)' : '(Baru / Retail)'}
+                                </option>
+                            ))}
+                        </select>
                     </div>
 
                     {/* Nominal Deal (Hanya muncul jika status Deal) */}

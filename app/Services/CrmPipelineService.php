@@ -510,6 +510,9 @@ class CrmPipelineService
             if (!empty($payload['temperature'])) {
                 $updateData['temperature'] = $payload['temperature'];
             }
+            if (array_key_exists('business_unit_id', $payload)) {
+                $updateData['business_unit_id'] = $payload['business_unit_id'] ?: null;
+            }
 
             if ($targetStage->isWon()) {
                 $wonAmount = isset($payload['won_amount'])
@@ -645,10 +648,12 @@ class CrmPipelineService
 
         $wonStage = $this->getWonStage();
         $amount = (float) ($order->total_amount ?? $order->grand_total ?? $lead->estimated_value ?? 0);
+        $orderBuId = $order->business_unit_id ?: $lead->business_unit_id;
 
         return $this->moveLeadToStage($lead, $wonStage, null, [
             'won_amount' => $amount,
             'order_id' => $order->id,
+            'business_unit_id' => $orderBuId,
             'activity_type' => 'auto_won',
             'activity_description' => "Auto-WON: Pembayaran Order #{$order->order_number} lunas (Rp " . number_format($amount, 0, ',', '.') . ').',
         ]);

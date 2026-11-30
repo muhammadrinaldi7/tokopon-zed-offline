@@ -188,8 +188,10 @@ class CsChatController extends Controller
             $query->where('closing_status', 'lost');
         }
 
-        // Filter Business Unit
-        if (!empty($filterBu)) {
+        // Filter Business Unit (mendukung 'unassigned' untuk chat Umum yang belum punya label BU)
+        if ($filterBu === 'unassigned') {
+            $query->whereNull('business_unit_id');
+        } elseif (!empty($filterBu)) {
             $query->where('business_unit_id', $filterBu);
         }
 
@@ -657,6 +659,7 @@ class CsChatController extends Controller
             'status' => 'required|in:deal,follow_up,lost',
             'amount' => 'nullable|numeric|min:0',
             'notes' => 'nullable|string|max:1000',
+            'business_unit_id' => 'nullable|integer|exists:business_units,id',
             'force_duplicate' => 'nullable|boolean',
         ]);
 
@@ -664,6 +667,9 @@ class CsChatController extends Controller
         $status = $request->input('status');
         $amount = (float) ($request->input('amount') ?? 0);
         $notes = trim((string) ($request->input('notes') ?? ''));
+        $selectedBuId = $request->filled('business_unit_id')
+            ? (int) $request->input('business_unit_id')
+            : $conv->business_unit_id;
         $forceDuplicate = $request->boolean('force_duplicate');
 
         $pipelineService = app(CrmPipelineService::class);
@@ -727,6 +733,7 @@ class CsChatController extends Controller
             'closing_status' => $status,
             'closing_amount' => $amount,
             'closing_notes' => $notes !== '' ? $notes : null,
+            'business_unit_id' => $selectedBuId,
             'closed_by_user_id' => Auth::id(),
             'closed_at' => now(),
             'status' => $status === 'deal' ? 'closed' : $conv->status,
@@ -744,6 +751,7 @@ class CsChatController extends Controller
                 $createdOrUpdatedLead = $pipelineService->moveLeadToStage($openLead, $targetStage, Auth::id(), [
                     'won_amount' => $status === 'deal' ? $amount : null,
                     'won_by_user_id' => $status === 'deal' ? Auth::id() : null,
+                    'business_unit_id' => $selectedBuId,
                     'lost_reason' => $status === 'lost' ? ($notes ?: 'Lainnya') : null,
                     'notes' => $notes !== '' ? $notes : null,
                 ]);
@@ -751,6 +759,8 @@ class CsChatController extends Controller
         } catch (\Throwable $e) {
             Log::warning('Sync closing to CRM Pipeline skipped: ' . $e->getMessage());
         }
+
+        $conv->refresh()->load('businessUnit:id,name');
 
         // Hitung total multi-closing terbaru untuk dikirim balik ke UI Live Chat
         $allConvLeads = Schema::hasTable('crm_leads')
@@ -769,6 +779,8 @@ class CsChatController extends Controller
             'success' => true,
             'message' => $successMsg,
             'leadId' => $createdOrUpdatedLead?->id,
+            'businessUnitId' => $conv->business_unit_id,
+            'businessUnitName' => $conv->businessUnit?->name ?? 'Umum',
             'wonCount' => $wonLeads->count(),
             'totalWonAmount' => $totalWonAmount,
             'formattedTotalWonAmount' => 'Rp ' . number_format($totalWonAmount, 0, ',', '.'),
@@ -788,26 +800,39 @@ class CsChatController extends Controller
     }
 
     /**
-     * Simpan Catatan CRM Internal pada percakapan & sinkronkan ke CRM Pipeline Lead
+     * Simpan Catatan CRM Internal & Label Unit Usaha pada percakapan lalu sinkronkan ke CRM Pipeline Lead
      */
     public function saveNotes(Request $request, int $conversationId): JsonResponse
     {
         $validated = $request->validate([
             'notes' => 'nullable|string|max:2000',
+            'business_unit_id' => 'nullable|integer|exists:business_units,id',
         ]);
 
         $notes = trim((string) ($validated['notes'] ?? ''));
+        $hasBuKey = $request->has('business_unit_id');
+        $buId = $request->filled('business_unit_id') ? (int) $request->input('business_unit_id') : null;
+
         $conv = Conversation::findOrFail($conversationId);
-        $conv->update([
+        $convUpdates = [
             'closing_notes' => $notes !== '' ? $notes : null,
-        ]);
+        ];
+        if ($hasBuKey) {
+            $convUpdates['business_unit_id'] = $buId;
+        }
+        $conv->update($convUpdates);
+        $conv->refresh()->load('businessUnit:id,name');
 
         // Sinkronkan juga ke kartu CRM Pipeline & catat riwayat aktivitas jika catatan tidak kosong
         try {
             $pipelineService = app(CrmPipelineService::class);
             $lead = $pipelineService->syncLeadFromConversation($conv, Auth::id());
             if ($lead) {
-                $lead->update(['notes' => $notes !== '' ? $notes : null]);
+                $leadUpdates = ['notes' => $notes !== '' ? $notes : null];
+                if ($hasBuKey) {
+                    $leadUpdates['business_unit_id'] = $buId;
+                }
+                $lead->update($leadUpdates);
                 if ($notes !== '') {
                     \App\Models\CrmLeadActivity::create([
                         'lead_id' => $lead->id,
@@ -824,7 +849,9 @@ class CsChatController extends Controller
         return response()->json([
             'success' => true,
             'notes' => $conv->closing_notes ?? '',
-            'message' => 'Catatan CRM internal berhasil disimpan.',
+            'businessUnitId' => $conv->business_unit_id,
+            'businessUnitName' => $conv->businessUnit?->name ?? 'Umum',
+            'message' => 'Catatan & label toko CRM berhasil disimpan.',
         ]);
     }
 

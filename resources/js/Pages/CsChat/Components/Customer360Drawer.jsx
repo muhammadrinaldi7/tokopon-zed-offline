@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { usePage } from '@inertiajs/react';
 import axios from 'axios';
 import {
     X,
@@ -26,18 +27,23 @@ export default function Customer360Drawer({
     activeConv,
     onNotesSaved
 }) {
+    const { businessUnits = [] } = usePage().props || {};
     const [copiedPhone, setCopiedPhone] = useState(false);
     const [internalNotes, setInternalNotes] = useState(activeConv?.closingNotes || '');
+    const [selectedBuId, setSelectedBuId] = useState(
+        activeConv?.businessUnitId ? String(activeConv.businessUnitId) : ''
+    );
     const [isSavingNotes, setIsSavingNotes] = useState(false);
     const [noteSaved, setNoteSaved] = useState(false);
     const [noteError, setNoteError] = useState('');
 
-    // Sinkronkan isi catatan setiap kali berpindah percakapan atau drawer dibuka
+    // Sinkronkan isi catatan & label toko setiap kali berpindah percakapan atau drawer dibuka
     useEffect(() => {
         setInternalNotes(activeConv?.closingNotes || '');
+        setSelectedBuId(activeConv?.businessUnitId ? String(activeConv.businessUnitId) : '');
         setNoteSaved(false);
         setNoteError('');
-    }, [activeConv?.id, activeConv?.closingNotes, isOpen]);
+    }, [activeConv?.id, activeConv?.closingNotes, activeConv?.businessUnitId, isOpen]);
 
     if (!isOpen) return null;
 
@@ -49,11 +55,16 @@ export default function Customer360Drawer({
         try {
             const res = await axios.post(`/crm/chat/${activeConv.id}/notes`, {
                 notes: internalNotes,
+                business_unit_id: selectedBuId ? Number(selectedBuId) : null,
             });
             if (res.data?.success) {
                 setNoteSaved(true);
                 if (onNotesSaved) {
-                    onNotesSaved(res.data.notes ?? internalNotes);
+                    onNotesSaved(
+                        res.data.notes ?? internalNotes,
+                        res.data.businessUnitId ?? (selectedBuId ? Number(selectedBuId) : null),
+                        res.data.businessUnitName ?? 'Umum'
+                    );
                 }
                 setTimeout(() => setNoteSaved(false), 3000);
             }
@@ -364,8 +375,28 @@ export default function Customer360Drawer({
                             </span>
                         </div>
                         <p className="text-[11px] text-slate-400 leading-normal">
-                            Catatan ini hanya terlihat oleh staf CS & Admin, tidak dapat dibaca oleh pelanggan.
+                            Catatan & label Unit Usaha ini hanya terlihat oleh staf CS & Admin, tidak dapat dibaca oleh pelanggan.
                         </p>
+                        <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                Label Unit Usaha (Toko)
+                            </label>
+                            <select
+                                value={selectedBuId}
+                                onChange={(e) => {
+                                    setSelectedBuId(e.target.value);
+                                    if (noteSaved) setNoteSaved(false);
+                                }}
+                                className="w-full px-2.5 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl text-slate-800 outline-none focus:bg-white focus:border-indigo-500"
+                            >
+                                <option value="">Umum / Belum Ditandai</option>
+                                {businessUnits.map((bu) => (
+                                    <option key={bu.id} value={bu.id}>
+                                        {bu.name} {bu.is_second ? '(Second Hand)' : '(Baru / Retail)'}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
                         <textarea
                             rows={3}
                             value={internalNotes}

@@ -425,6 +425,12 @@ export default function CsChatIndex({
                       dealHistory: responseData.dealHistory || prev.dealHistory,
                   }
                 : {}),
+            ...(responseData?.businessUnitId !== undefined
+                ? {
+                      businessUnitId: responseData.businessUnitId,
+                      businessUnitName: responseData.businessUnitName || 'Umum',
+                  }
+                : {}),
             ...(matchedStage
                 ? {
                       stageId: matchedStage.id,
@@ -442,7 +448,13 @@ export default function CsChatIndex({
                           ...c,
                           closingStatus: newStatus,
                           closingAmount: newAmount,
-                          ...(matchedStage
+                          ...(responseData?.businessUnitId !== undefined
+                ? {
+                      businessUnitId: responseData.businessUnitId,
+                      businessUnitName: responseData.businessUnitName || 'Umum',
+                  }
+                : {}),
+            ...(matchedStage
                               ? {
                                     stageId: matchedStage.id,
                                     stageName: matchedStage.name,
@@ -562,8 +574,34 @@ export default function CsChatIndex({
                     onClose={() => setIsCrmDrawerOpen(false)}
                     customerCrm={activeCrm}
                     activeConv={activeConv}
-                    onNotesSaved={(savedNotes) => {
-                        setActiveConv((prev) => (prev ? { ...prev, closingNotes: savedNotes } : prev));
+                    onNotesSaved={(savedNotes, savedBuId, savedBuName) => {
+                        setActiveConv((prev) =>
+                            prev
+                                ? {
+                                      ...prev,
+                                      closingNotes: savedNotes,
+                                      ...(savedBuId !== undefined
+                                          ? {
+                                                businessUnitId: savedBuId,
+                                                businessUnitName: savedBuName || 'Umum',
+                                            }
+                                          : {}),
+                                  }
+                                : prev
+                        );
+                        if (savedBuId !== undefined && activeConv?.id) {
+                            setConvList((prev) =>
+                                prev.map((c) =>
+                                    c.id === activeConv.id
+                                        ? {
+                                              ...c,
+                                              businessUnitId: savedBuId,
+                                              businessUnitName: savedBuName || null,
+                                          }
+                                        : c
+                                )
+                            );
+                        }
                     }}
                 />
 
