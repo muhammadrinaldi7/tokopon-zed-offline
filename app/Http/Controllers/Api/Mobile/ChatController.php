@@ -231,7 +231,10 @@ class ChatController extends Controller
 
         // Auto-Create / sinkronkan kartu CRM Lead (tahap New Lead) secara otomatis
         try {
-            app(\App\Services\CrmPipelineService::class)->syncLeadFromConversation($conversation);
+            $rawSource = trim((string) $request->input('source', ''));
+            $allowedSources = ['mobile_chat', 'web_syihab', 'web_gsk', 'trade_in', 'whatsapp', 'walk_in', 'manual'];
+            $leadSource = in_array($rawSource, $allowedSources, true) ? $rawSource : null;
+            app(\App\Services\CrmPipelineService::class)->syncLeadFromConversation($conversation, null, false, false, $leadSource);
         } catch (\Throwable $e) {
             // Jangan gagalkan init chat jika tabel pipeline belum dimigrasi
         }
@@ -450,17 +453,41 @@ class ChatController extends Controller
             }
         }
 
-        // Broadcast event realtime untuk Livewire CS dashboard / websocket listener
+        // Broadcast event realtime untuk CRM CS dashboard / websocket listener (beserta kartu produk & lampiran)
         try {
             $senderDisplayName = $user?->name ?: ($conversation->guest_name ?: 'Tamu');
+            $broadcastProduct = $productData ? [
+                'id' => $productData['id'] ?? $message->product_accurate_id,
+                'name' => $productData['name'] ?? '',
+                'brand' => $productData['brand'] ?? '',
+                'price' => $productData['formatted_price'] ?? ('Rp ' . number_format((float) ($productData['price'] ?? 0), 0, ',', '.')),
+                'formatted_price' => $productData['formatted_price'] ?? ('Rp ' . number_format((float) ($productData['price'] ?? 0), 0, ',', '.')),
+                'thumbnail' => $productData['thumbnail'] ?? $productData['image_url'] ?? '',
+                'image_url' => $productData['image_url'] ?? $productData['thumbnail'] ?? '',
+            ] : null;
+
+            $broadcastAttachments = array_map(function ($att) {
+                $mime = (string) ($att['mime_type'] ?? '');
+                return [
+                    'id' => $att['id'] ?? null,
+                    'url' => $att['url'] ?? '',
+                    'fileName' => $att['file_name'] ?? 'Lampiran',
+                    'file_name' => $att['file_name'] ?? 'Lampiran',
+                    'mime_type' => $mime,
+                    'isImage' => str_starts_with($mime, 'image/'),
+                ];
+            }, $attachmentUrls);
+
             broadcast(new \App\Events\MessageSent(
                 user: $senderDisplayName,
-                message: $message->message ?: 'Mengirim lampiran...',
+                message: $message->message ?: ($broadcastProduct ? 'Menanyakan produk' : 'Mengirim lampiran...'),
                 time: now()->format('H:i'),
                 userId: $user?->id ?: 0,
                 conversationId: $conversation->id,
                 senderType: $senderType,
-                id: (int) $message->id
+                id: (int) $message->id,
+                product: $broadcastProduct,
+                attachments: $broadcastAttachments
             ))->toOthers();
         } catch (\Throwable $e) {
             // broadcast fallback silently

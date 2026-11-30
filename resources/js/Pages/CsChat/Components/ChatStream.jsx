@@ -363,7 +363,7 @@ export default function ChatStream({
                             {msg.product && (
                                 <div className="mb-2 p-2.5 bg-white border border-slate-200 rounded-2xl shadow-2xs max-w-sm flex items-center gap-3">
                                     <img
-                                        src={msg.product.thumbnail}
+                                        src={msg.product.thumbnail || msg.product.image_url}
                                         alt={msg.product.name}
                                         className="w-14 h-14 rounded-xl object-cover border border-slate-100 shrink-0"
                                     />
@@ -375,7 +375,10 @@ export default function ChatStream({
                                             {msg.product.name}
                                         </h5>
                                         <p className="text-xs font-black text-emerald-600 mt-0.5">
-                                            {msg.product.price}
+                                            {msg.product.formatted_price ||
+                                                (typeof msg.product.price === 'number'
+                                                    ? 'Rp ' + msg.product.price.toLocaleString('id-ID')
+                                                    : msg.product.price)}
                                         </p>
                                     </div>
                                 </div>
@@ -384,10 +387,10 @@ export default function ChatStream({
                             {/* Lampiran Gambar/File */}
                             {msg.attachments && msg.attachments.length > 0 && (
                                 <div className="mb-2 space-y-1.5 max-w-sm">
-                                    {msg.attachments.map((att) => (
-                                        att.isImage ? (
+                                    {msg.attachments.map((att, idx) => (
+                                        (att.isImage ?? String(att.mime_type || '').startsWith('image/')) ? (
                                             <a
-                                                key={att.id}
+                                                key={att.id || idx}
                                                 href={att.url}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
@@ -395,7 +398,7 @@ export default function ChatStream({
                                             >
                                                 <img
                                                     src={att.url}
-                                                    alt={att.fileName}
+                                                    alt={att.fileName || att.file_name || 'Lampiran'}
                                                     className="max-h-56 w-auto object-cover rounded-2xl group-hover:scale-102 transition-transform"
                                                 />
                                             </a>

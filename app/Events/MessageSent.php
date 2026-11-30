@@ -20,6 +20,8 @@ class MessageSent implements ShouldBroadcastNow
     public int $conversationId;
     public string $senderType;
     public ?int $id;
+    public ?array $product;
+    public array $attachments;
 
     public function __construct(
         string $user,
@@ -28,7 +30,9 @@ class MessageSent implements ShouldBroadcastNow
         int $userId,
         int $conversationId,
         string $senderType = 'customer',
-        ?int $id = null
+        ?int $id = null,
+        ?array $product = null,
+        array $attachments = []
     ) {
         $this->user = $user;
         $this->message = $message;
@@ -37,6 +41,8 @@ class MessageSent implements ShouldBroadcastNow
         $this->conversationId = $conversationId;
         $this->senderType = $senderType;
         $this->id = $id;
+        $this->product = $product;
+        $this->attachments = $attachments;
     }
 
     public function broadcastOn(): array
@@ -62,6 +68,8 @@ class MessageSent implements ShouldBroadcastNow
             'userId' => $this->userId,
             'conversationId' => $this->conversationId,
             'senderType' => $this->senderType,
+            'product' => $this->product,
+            'attachments' => $this->attachments,
         ];
     }
 }

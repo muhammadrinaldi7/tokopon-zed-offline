@@ -114,6 +114,8 @@ const INTEREST_LABELS = {
 
 const SOURCE_LABELS = {
     mobile_chat: 'Live Chat App',
+    web_syihab: 'Web Syihab',
+    web_gsk: 'Web GSK',
     trade_in: 'Trade-In',
     whatsapp: 'WhatsApp',
     walk_in: 'Walk-in Toko',

@@ -967,7 +967,7 @@ class CsChatController extends Controller
             ]);
         }
 
-        $newMessages = Message::with(['user', 'conversation'])
+        $newMessages = Message::with(['user', 'conversation', 'media', 'productAccurate.product', 'productAccurate.productVariants'])
             ->where('id', '>', $afterId)
             ->whereIn('sender_type', ['customer', 'guest'])
             ->orderBy('id', 'asc')
@@ -977,6 +977,41 @@ class CsChatController extends Controller
         $formatted = $newMessages->map(function ($msg) use ($activeConvId) {
             $senderName = $msg->user?->name 
                 ?? ($msg->conversation?->guest_name ?: 'Pelanggan');
+
+            $productInfo = null;
+            if ($msg->productAccurate) {
+                $prod = $msg->productAccurate;
+                $imageUrl = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
+                if ($prod->product && $prod->product->hasMedia('cover')) {
+                    $imageUrl = $prod->product->getFirstMediaUrl('cover');
+                } elseif ($prod->productVariants && $prod->productVariants->isNotEmpty()) {
+                    $first = $prod->productVariants->first();
+                    if ($first && $first->hasMedia('variant_image')) {
+                        $imageUrl = $first->getFirstMediaUrl('variant_image');
+                    }
+                }
+                $formattedPrice = 'Rp ' . number_format((float) ($prod->base_price ?? 0), 0, ',', '.');
+                $productInfo = [
+                    'id' => $prod->id,
+                    'name' => $prod->name,
+                    'brand' => $prod->brandName ?? '',
+                    'price' => $formattedPrice,
+                    'formatted_price' => $formattedPrice,
+                    'thumbnail' => $imageUrl,
+                    'image_url' => $imageUrl,
+                ];
+            }
+
+            $attachments = [];
+            foreach ($msg->getMedia('attachments') as $media) {
+                $attachments[] = [
+                    'id' => $media->id,
+                    'url' => $media->getFullUrl(),
+                    'fileName' => $media->file_name,
+                    'mime_type' => $media->mime_type,
+                    'isImage' => str_starts_with((string) $media->mime_type, 'image/'),
+                ];
+            }
 
             return [
                 'id' => $msg->id,
@@ -988,6 +1023,8 @@ class CsChatController extends Controller
                 'time' => $msg->created_at?->format('H:i') ?? '',
                 'senderType' => $msg->sender_type,
                 'isActiveConv' => (int) $msg->conversation_id === (int) $activeConvId,
+                'product' => $productInfo,
+                'attachments' => $attachments,
             ];
         });
 

@@ -381,7 +381,8 @@ class CrmPipelineService
         Conversation $conv,
         ?int $actorUserId = null,
         bool $isBackfill = false,
-        bool $createIfClosed = false
+        bool $createIfClosed = false,
+        ?string $sourceOverride = null
     ): ?CrmLead {
         if (!Schema::hasTable('crm_leads') || !Schema::hasTable('crm_pipeline_stages')) {
             return null;
@@ -464,7 +465,7 @@ class CrmPipelineService
             'customer_phone' => $customerPhone,
             'temperature' => $conv->closing_status === 'deal' ? CrmLead::TEMP_HOT : CrmLead::TEMP_WARM,
             'interest_type' => $interestType,
-            'source' => 'mobile_chat',
+            'source' => $sourceOverride ?: 'mobile_chat',
             'estimated_value' => $estimatedValue,
             'won_amount' => $stage->isWon() ? (float) ($conv->closing_amount ?? 0) : null,
             'won_at' => $stage->isWon() ? ($conv->closed_at ?? $conv->updated_at ?? now()) : null,
