@@ -162,6 +162,23 @@
                         </div>
                     </div>
 
+                    @if (!empty($financeContext['is_finance']))
+                        <div class="mb-4 p-3.5 bg-amber-50 border-2 border-amber-300 rounded-xl flex items-start gap-3">
+                            <div class="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 font-black text-xs">
+                                FIN
+                            </div>
+                            <div class="text-xs text-amber-900 leading-relaxed">
+                                <p class="font-black uppercase tracking-wider text-amber-950">
+                                    Transaksi Asli Menggunakan FINANCE ({{ $financeContext['finance_payment_method_name'] ?? 'FINANCE' }})
+                                </p>
+                                <p class="mt-0.5">
+                                    Customer Accurate: <strong class="font-mono">{{ $financeContext['finance_customer_no'] ?? '-' }}</strong> &bull;
+                                    Faktur Asli: <strong class="font-mono">{{ $financeContext['original_invoice_no'] ?? '-' }}</strong>.
+                                    Jika <strong>Upgrade</strong>, tambahan bayar customer masuk ke <strong>Kas/Bank Toko</strong> agar piutang Finance tetap utuh sebesar nilai kontrak awal.
+                                </p>
+                            </div>
+                        </div>
+                    @endif
 
                     @if($hasPendingApproval)
                         <div class="bg-amber-50 border border-amber-200 rounded-xl p-6 text-center">
@@ -213,7 +230,62 @@
                         </div>
 
                         <!-- Pilih Produk Pengganti (Jika Beda) -->
-                        @if ($replacement_type === 'different')
+                        @if ($replacement_type === 'same')
+                            @php
+                                $sameOldPrice = (float) ($original_price ?? 0);
+                                $sameNewPrice = (float) ($replacement_price !== '' && $replacement_price !== null ? $replacement_price : $sameOldPrice);
+                                $sameDiff = $sameNewPrice - $sameOldPrice;
+                            @endphp
+                            <div class="bg-gray-50 p-4 rounded-xl border border-gray-200 space-y-3">
+                                <div class="flex items-center justify-between">
+                                    <p class="text-xs font-bold text-gray-700 uppercase tracking-wider">Ringkasan Harga Unit Sama (1:1)</p>
+                                    <span class="text-[11px] text-gray-500">Bisa diedit jika beda kondisi/grade ada tambah bayar</span>
+                                </div>
+                                @if (!empty($smartPriceWarning))
+                                    <div class="p-3 bg-amber-50 border border-amber-300 rounded-lg text-xs text-amber-900 font-medium">
+                                        <strong>Peringatan Smart Detection:</strong> {{ $smartPriceWarning }}
+                                    </div>
+                                @endif
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-amber-50/70 p-3 rounded-lg border border-amber-100 items-end">
+                                    <div>
+                                        <p class="text-[10px] uppercase font-bold text-amber-700 mb-1">Harga Lama (Faktur)</p>
+                                        <div class="bg-white border border-amber-200 rounded-lg px-3 py-2 text-sm font-bold text-amber-900">
+                                            Rp {{ number_format($sameOldPrice, 0, ',', '.') }}
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center justify-between mb-1">
+                                            <p class="text-[10px] uppercase font-bold text-amber-700">Harga Unit Pengganti</p>
+                                            <button type="button" wire:click.prevent="toggleEditReplacementPrice"
+                                                class="text-amber-600 hover:text-amber-800 text-[11px] font-bold underline">
+                                                {{ $is_editing_replacement_price ? 'Selesai' : 'Ubah Harga' }}
+                                            </button>
+                                        </div>
+                                        @if ($is_editing_replacement_price)
+                                            <div class="relative">
+                                                <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center text-xs font-bold text-amber-700">Rp</span>
+                                                <input type="number" wire:model.live.debounce.300ms="replacement_price"
+                                                    class="w-full bg-white border border-amber-300 rounded-lg pl-8 pr-2 py-2 text-sm font-bold text-amber-900 focus:ring-amber-500 focus:border-amber-500">
+                                            </div>
+                                        @else
+                                            <div class="bg-white border border-amber-200 rounded-lg px-3 py-2 text-sm font-bold text-amber-900">
+                                                Rp {{ number_format($sameNewPrice, 0, ',', '.') }}
+                                            </div>
+                                        @endif
+                                    </div>
+                                    <div class="sm:border-l sm:border-amber-200 sm:pl-3">
+                                        <p class="text-[10px] uppercase font-bold text-amber-700 mb-1">Selisih</p>
+                                        @if ($sameDiff > 0)
+                                            <p class="font-black text-rose-600 text-sm">+ Rp {{ number_format($sameDiff, 0, ',', '.') }} <span class="text-[10px] font-normal block">Customer Tambah Bayar</span></p>
+                                        @elseif ($sameDiff < 0)
+                                            <p class="font-black text-emerald-600 text-sm">- Rp {{ number_format(abs($sameDiff), 0, ',', '.') }} <span class="text-[10px] font-normal block">Refund Finance</span></p>
+                                        @else
+                                            <p class="font-black text-amber-900 text-sm">Rp 0 (Impas)</p>
+                                        @endif
+                                    </div>
+                                </div>
+                            </div>
+                        @elseif ($replacement_type === 'different')
                             <div class="relative z-50 bg-gray-50 p-4 rounded-xl border border-gray-200 space-y-4">
                                 @if (!$replacement_item_no)
                                     <div class="relative">
@@ -483,6 +555,12 @@
                                                     </div>
                                                     <div class="text-xs text-gray-500 mt-0.5 line-clamp-1">
                                                         {{ $res['product_name'] }} (SKU: {{ $res['item_no'] }})
+                                                        @if (!empty($res['base_price']))
+                                                            &bull; <span class="font-bold text-amber-700">Rp {{ number_format($res['base_price'], 0, ',', '.') }}</span>
+                                                        @endif
+                                                        @if (!empty($res['is_different_sku']))
+                                                            <span class="ml-1 px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold">SKU Beda (Auto Switch)</span>
+                                                        @endif
                                                     </div>
                                                 </div>
                                                 <div class="text-right shrink-0 ml-2">
@@ -599,17 +677,82 @@
                                 placeholder="Ketik catatan tambahan retur di sini..."></textarea>
                         </div>
 
-                        <!-- Pilih Bank untuk Refund/Pembayaran/Offsetting -->
+                        <!-- Pilih Bank untuk Refund/Pembayaran/Offsetting (Mendukung Split Payment Upgrade) -->
+                        @php
+                            $calcNewPrice = (float) ($replacement_price !== '' && $replacement_price !== null ? $replacement_price : $original_price);
+                            $calcDiff = $calcNewPrice - (float) ($original_price ?? 0);
+                        @endphp
                         <div class="mt-4 mb-4">
-                            <label class="block text-sm font-bold text-gray-700 mb-1">
-                                Pilih Bank / Kas Pembayaran <span class="text-amber-500">*</span>
-                            </label>
-                            <input type="text" value="10.02.103" disabled
-                                class="w-full bg-gray-100 border border-gray-300 rounded-xl p-3 text-sm text-gray-500 shadow-sm cursor-not-allowed">
-                            <p class="mt-1.5 text-xs text-gray-500">
-                                Akun ini digunakan oleh Accurate untuk membuat Sales Receipt pelunasan faktur atau
-                                pencatatan piutang.
-                            </p>
+                            @if ($calcDiff > 0)
+                                <div class="p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-3">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <div>
+                                            <label class="block text-sm font-black text-emerald-950">
+                                                Bank / Kas Penerimaan Selisih Upgrade (+Rp {{ number_format($calcDiff, 0, ',', '.') }}) <span class="text-rose-500">*</span>
+                                            </label>
+                                            <p class="text-[11px] text-emerald-700">Pilih akun Kas/Bank toko tempat customer membayar kekurangan. Bisa dipecah (Split Payment).</p>
+                                        </div>
+                                        <button type="button" wire:click="addUpgradePaymentRow"
+                                            class="px-3 py-1.5 bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-300 rounded-lg text-xs font-bold transition shrink-0">
+                                            + Split Bank
+                                        </button>
+                                    </div>
+
+                                    <div class="space-y-2">
+                                        @foreach ($upgradePayments as $uIdx => $uRow)
+                                            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-lg border border-emerald-100" wire:key="upgrade-pay-row-{{ $uIdx }}">
+                                                <div class="sm:col-span-7">
+                                                    <select wire:model.live="upgradePayments.{{ $uIdx }}.bank_no"
+                                                        class="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono font-bold focus:ring-emerald-500 focus:border-emerald-500">
+                                                        <option value="">-- Pilih Akun Kas/Bank Accurate --</option>
+                                                        @foreach ($banks as $b)
+                                                            <option value="{{ $b->account_no }}">{{ $b->account_no }} - {{ $b->name }}</option>
+                                                        @endforeach
+                                                    </select>
+                                                </div>
+                                                <div class="sm:col-span-4 relative">
+                                                    <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center text-xs font-bold text-gray-500">Rp</span>
+                                                    <input type="number" wire:model.live="upgradePayments.{{ $uIdx }}.amount"
+                                                        class="w-full pl-8 pr-2 py-2 text-xs font-mono font-bold border border-gray-300 rounded-lg focus:ring-emerald-500 focus:border-emerald-500"
+                                                        placeholder="Nominal">
+                                                </div>
+                                                <div class="sm:col-span-1 text-right">
+                                                    @if (count($upgradePayments) > 1)
+                                                        <button type="button" wire:click="removeUpgradePaymentRow({{ $uIdx }})"
+                                                            class="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg" title="Hapus baris">
+                                                            &times;
+                                                        </button>
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        @endforeach
+                                    </div>
+
+                                    @php
+                                        $allocatedUpgrade = collect($upgradePayments)->sum(fn($r) => (float) ($r['amount'] ?? 0));
+                                        $remainUpgrade = $calcDiff - $allocatedUpgrade;
+                                    @endphp
+                                    <div class="flex items-center justify-between text-xs pt-1 border-t border-emerald-200">
+                                        <span class="font-bold text-emerald-900">Total Dialokasikan: Rp {{ number_format($allocatedUpgrade, 0, ',', '.') }}</span>
+                                        <span class="font-black {{ abs($remainUpgrade) < 1 ? 'text-emerald-700' : 'text-rose-600' }}">
+                                            {{ abs($remainUpgrade) < 1 ? '✓ Pas Sesuai Selisih' : 'Sisa: Rp ' . number_format($remainUpgrade, 0, ',', '.') }}
+                                        </span>
+                                    </div>
+
+                                    @error('upgradePayments')
+                                        <div class="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-600 text-xs font-bold">{{ $message }}</div>
+                                    @enderror
+                                </div>
+                            @else
+                                <label class="block text-sm font-bold text-gray-700 mb-1">
+                                    Akun Offsetting Accurate <span class="text-amber-500">*</span>
+                                </label>
+                                <input type="text" value="10.02.103 - Kas Retur (Offsetting Rp 0)" disabled
+                                    class="w-full bg-gray-100 border border-gray-300 rounded-xl p-3 text-sm text-gray-500 shadow-sm cursor-not-allowed">
+                                <p class="mt-1.5 text-xs text-gray-500">
+                                    Akun perantara Accurate untuk pelunasan silang Rp 0 (Impas / Downgrade). Untuk Downgrade, pencairan selisih diproses di menu Finance.
+                                </p>
+                            @endif
                             @error('bank_no')
                                 <div
                                     class="mt-2 p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-600 text-xs font-medium">
@@ -1152,17 +1295,56 @@
                                         </button>
                                     @endif
 
-                                    @if (in_array($selectedClaim->status, ['waiting_payment', 'waiting_refund']))
-                                        <div class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-700 font-bold rounded-xl text-sm flex items-center gap-2 shadow-sm">
-                                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                            </svg>
-                                            Menunggu Proses Keuangan (Silakan cek di Finance Dashboard)
-                                        </div>
-                                    @endif
-                                </div>
+                                     @if (in_array($selectedClaim->status, ['waiting_payment', 'waiting_refund']))
+                                         <div class="px-4 py-3 bg-blue-50 border border-blue-200 text-blue-700 font-bold rounded-xl text-sm flex items-center gap-2 shadow-sm">
+                                             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                             </svg>
+                                             Menunggu Proses Keuangan (Silakan cek di Finance Dashboard)
+                                         </div>
+                                     @endif
+                                 </div>
 
-                                    @if (in_array($selectedClaim->status, ['completed', 'rejected']))
+                                     @if ($selectedClaim->resolution === 'replaced' && in_array($selectedClaim->status, ['completed', 'waiting_payment', 'waiting_refund']))
+                                         <div class="mt-4 p-4 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-3">
+                                             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                                 <div>
+                                                     <p class="text-xs font-black text-slate-800 uppercase tracking-wider">Koreksi & Pembatalan Ganti Unit (Via Approval)</p>
+                                                     <p class="text-[11px] text-slate-500">Gunakan jika salah pilih mode/harga (Koreksi Harga) atau salah produk/IMEI (Batal / Reset Penuh).</p>
+                                                 </div>
+                                                 @if ($hasPendingLifecycleApproval)
+                                                     <span class="px-3 py-1.5 bg-amber-100 text-amber-800 border border-amber-300 rounded-xl text-xs font-bold">
+                                                         Menunggu Approval Pembatalan / Koreksi
+                                                     </span>
+                                                 @else
+                                                     <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                                         <button type="button" wire:click="openPriceCorrectionModal"
+                                                             class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition flex items-center gap-1.5">
+                                                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                             </svg>
+                                                             Koreksi Harga / Upgrade
+                                                         </button>
+                                                         <button type="button" wire:click="openRollbackModal"
+                                                             class="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition flex items-center gap-1.5">
+                                                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                                                             </svg>
+                                                             Batal / Reset Ganti Unit
+                                                         </button>
+                                                     </div>
+                                                 @endif
+                                             </div>
+                                             @if (!empty($financeContext['is_finance']))
+                                                 <div class="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900">
+                                                     <strong>Catatan Finance ({{ $financeContext['finance_payment_method_name'] ?? 'FINANCE' }}):</strong>
+                                                     Koreksi/Rollback menjaga piutang & pencairan Finance asli tetap aman dan hanya memperbarui/menghapus dokumen retur terkait.
+                                                 </div>
+                                             @endif
+                                         </div>
+                                     @endif
+
+                                     @if (in_array($selectedClaim->status, ['completed', 'rejected']))
                                         <div
                                             class="w-full px-6 py-5 bg-gray-50/80 border border-gray-200 rounded-2xl shadow-inner relative overflow-hidden">
                                             <div
@@ -1213,16 +1395,18 @@
                                             @if ($selectedClaim->resolution === 'replaced')
                                                 @php
                                                     $replacementOrder = \App\Models\Order::with('accurateDocs')
-                                                        ->where('order_number', 'WR-' . $selectedClaim->claim_number)
+                                                        ->where('order_number', 'like', 'WR-' . $selectedClaim->claim_number . '%')
+                                                        ->where('order_status', '!=', 'CANCELLED')
+                                                        ->latest('id')
                                                         ->first();
                                                 @endphp
-                                                @if ($replacementOrder && $replacementOrder->accurateDocs->count() > 0)
+                                                @if ($replacementOrder && $replacementOrder->accurateDocs->where('status', 'SUCCESS')->count() > 0)
                                                     <div class="mt-5 border-t border-gray-200 pt-4">
                                                         <p
                                                             class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">
-                                                            Dokumen Accurate (Auto-Generated):</p>
+                                                            Dokumen Accurate Aktif ({{ $replacementOrder->order_number }}):</p>
                                                         <div class="flex flex-wrap gap-3">
-                                                            @foreach ($replacementOrder->accurateDocs as $doc)
+                                                            @foreach ($replacementOrder->accurateDocs->where('status', 'SUCCESS') as $doc)
                                                                 <div
                                                                     class="bg-white border-b-2 border-emerald-400 px-4 py-2.5 rounded-t-lg shadow-sm flex flex-col gap-1 min-w-[140px]">
                                                                     <span
@@ -1235,6 +1419,36 @@
                                                     </div>
                                                 @endif
                                             @endif
+                                        </div>
+                                    @endif
+
+                                    {{-- Riwayat Koreksi & Rollback Ganti Unit --}}
+                                    @if ($selectedClaim->resetLogs && $selectedClaim->resetLogs->isNotEmpty())
+                                        <div class="mt-5 bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+                                            <p class="text-xs font-black text-slate-700 uppercase tracking-wider">Riwayat Koreksi & Rollback Ganti Unit ({{ $selectedClaim->resetLogs->count() }})</p>
+                                            @foreach ($selectedClaim->resetLogs as $rLog)
+                                                <div class="bg-white p-3 rounded-xl border border-slate-200 text-xs space-y-1">
+                                                    <div class="flex items-center justify-between gap-2">
+                                                        <span class="px-2 py-0.5 rounded font-black text-[10px] uppercase {{ $rLog->action_type === 'ROLLBACK_REPLACEMENT' ? 'bg-rose-100 text-rose-700' : 'bg-indigo-100 text-indigo-700' }}">
+                                                            {{ $rLog->action_type === 'ROLLBACK_REPLACEMENT' ? 'Rollback Ganti Unit' : 'Koreksi Harga' }}
+                                                        </span>
+                                                        <span class="text-[10px] text-slate-400 font-mono">{{ $rLog->created_at->format('d M Y H:i') }}</span>
+                                                    </div>
+                                                    @if ($rLog->action_type === 'CORRECTION_PRICE')
+                                                        <p class="font-semibold text-slate-800">
+                                                            Harga: Rp {{ number_format((float) $rLog->previous_price, 0, ',', '.') }} &rarr; <span class="text-emerald-700 font-black">Rp {{ number_format((float) $rLog->new_price, 0, ',', '.') }}</span>
+                                                        </p>
+                                                    @else
+                                                        <p class="font-semibold text-slate-800">
+                                                            IMEI Pengganti <span class="font-mono text-rose-600">{{ $rLog->previous_replacement_imei }}</span> dibatalkan &rarr; Kembali ke <span class="font-mono text-emerald-700">{{ $rLog->old_imei }}</span>
+                                                        </p>
+                                                    @endif
+                                                    <p class="text-slate-600"><strong>Alasan:</strong> {{ $rLog->reason }}</p>
+                                                    <p class="text-[10px] text-slate-400">
+                                                        Pemohon: {{ $rLog->actor->name ?? '-' }} &bull; Disetujui oleh: {{ $rLog->approver->name ?? '-' }}
+                                                    </p>
+                                                </div>
+                                            @endforeach
                                         </div>
                                     @endif
                                 </div>
@@ -1550,6 +1764,180 @@
                     wire:loading.attr="disabled" wire:target="approveReplacement">
                     <span wire:loading.remove wire:target="approveReplacement">Yakin, Eksekusi Sekarang</span>
                     <span wire:loading wire:target="approveReplacement">Sedang Menembak API...</span>
+                </button>
+            </div>
+        </div>
+    </div>
+@endif
+
+{{-- MODAL PENGAJUAN APPROVAL: BATAL / RESET GANTI UNIT (FULL ROLLBACK) --}}
+@if ($showRollbackModal && $selectedClaimId)
+    <div wire:key="modal-warranty-rollback" class="fixed inset-0 flex items-center justify-center p-4" style="z-index: 160;">
+        <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" wire:click="closeRollbackModal"></div>
+        <div class="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl overflow-hidden">
+            <div class="px-6 py-4 bg-rose-50 border-b border-rose-100 flex items-center justify-between">
+                <div>
+                    <h3 class="text-lg font-black text-rose-900">Ajukan Batal / Reset Ganti Unit</h3>
+                    <p class="text-xs text-rose-700 mt-0.5">Akan diproses ke Accurate & DB Lokal setelah disetujui via Approval.</p>
+                </div>
+                <button type="button" wire:click="closeRollbackModal" class="text-rose-400 hover:text-rose-700 font-bold text-xl px-2">&times;</button>
+            </div>
+            <div class="p-6 space-y-4">
+                <div class="p-3.5 bg-rose-50/70 border border-rose-200 rounded-xl text-xs text-rose-900 space-y-1">
+                    <p class="font-bold">Dampak setelah di-Approve Manajer:</p>
+                    <ul class="list-disc pl-4 space-y-0.5">
+                        <li>Menghapus <b>SR Refund (jika ada)</b>, <b>SR Offset/Split</b>, <b>SI Pengganti</b>, dan <b>Sales Return</b> di Accurate.</li>
+                        <li>Mengembalikan stok IMEI pengganti ke <b>Available</b> dan memulihkan kartu garansi ke IMEI lama.</li>
+                        <li>Mereset status klaim kembali ke <b>Approved</b> agar dapat diinput ulang dengan benar.</li>
+                    </ul>
+                </div>
+
+                @if (!empty($financeContext['is_finance']))
+                    <div class="p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-900">
+                        <strong>Proteksi Finance ({{ $financeContext['finance_payment_method_name'] ?? 'FINANCE' }}):</strong>
+                        Faktur asli (<span class="font-mono font-bold">{{ $financeContext['original_invoice_no'] ?? '-' }}</span>) dan SR pencairan Finance asli <b>tidak akan disentuh</b>.
+                    </div>
+                @endif
+
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1.5">Alasan Pembatalan / Rollback <span class="text-rose-500">*</span></label>
+                    <textarea wire:model="rollbackReason" rows="3" placeholder="Contoh: Salah pilih produk/IMEI pengganti..."
+                        class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-300 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none"></textarea>
+                    @error('rollbackReason')
+                        <p class="text-xs text-rose-600 font-bold mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+            <div class="px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-2">
+                <button type="button" wire:click="closeRollbackModal"
+                    class="px-4 py-2.5 bg-white border border-gray-300 text-gray-700 font-bold text-xs rounded-xl hover:bg-gray-100">Batal</button>
+                <button type="button" wire:click="submitRollbackApproval" wire:loading.attr="disabled"
+                    class="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-sm">
+                    Ajukan Approval Rollback
+                </button>
+            </div>
+        </div>
+    </div>
+@endif
+
+{{-- MODAL PENGAJUAN APPROVAL: KOREKSI HARGA / UPGRADE SUSULAN --}}
+@if ($showPriceCorrectionModal && $selectedClaimId)
+    @php
+        $corrDiff = (float) $correctionNewPrice - (float) $correctionOriginalPrice;
+        $corrAlloc = collect($correctionPaymentRows)->sum(fn($r) => (float) ($r['amount'] ?? 0));
+    @endphp
+    <div wire:key="modal-warranty-price-correction" class="fixed inset-0 flex items-center justify-center p-4" style="z-index: 160;">
+        <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" wire:click="closePriceCorrectionModal"></div>
+        <div class="relative w-full max-w-xl bg-white rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div class="px-6 py-4 bg-indigo-50 border-b border-indigo-100 flex items-center justify-between shrink-0">
+                <div>
+                    <h3 class="text-lg font-black text-indigo-950">Ajukan Koreksi Harga / Upgrade Susulan</h3>
+                    <p class="text-xs text-indigo-700 mt-0.5">Tanpa menghapus Sales Return / IMEI — hanya memperbarui SI & SR pengganti via Approval.</p>
+                </div>
+                <button type="button" wire:click="closePriceCorrectionModal" class="text-indigo-400 hover:text-indigo-700 font-bold text-xl px-2">&times;</button>
+            </div>
+            <div class="p-6 space-y-4 overflow-y-auto">
+                @if (!empty($financeContext['is_finance']))
+                    <div class="p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-900">
+                        <strong>Transaksi Asli FINANCE ({{ $financeContext['finance_payment_method_name'] ?? 'FINANCE' }}):</strong>
+                        Customer Accurate: <span class="font-mono font-bold">{{ $financeContext['finance_customer_no'] ?? '-' }}</span>.
+                        Tambahan bayar Upgrade masuk Kas/Bank Toko sehingga <b>Piutang Finance tetap Rp {{ number_format((float) $correctionOriginalPrice, 0, ',', '.') }}</b>.
+                    </div>
+                @endif
+
+                <div class="grid grid-cols-2 gap-3 bg-gray-50 p-3.5 rounded-xl border border-gray-200 text-xs">
+                    <div>
+                        <p class="text-[10px] font-bold text-gray-400 uppercase">Harga Unit Lama (Retur)</p>
+                        <p class="text-base font-black text-gray-800 mt-0.5">Rp {{ number_format((float) $correctionOriginalPrice, 0, ',', '.') }}</p>
+                    </div>
+                    <div>
+                        <p class="text-[10px] font-bold text-gray-400 uppercase">Harga Tercatat Saat Ini</p>
+                        <p class="text-base font-black text-rose-600 mt-0.5">Rp {{ number_format((float) $correctionPreviousPrice, 0, ',', '.') }}</p>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1.5">Harga Unit Pengganti yang Benar (Rp) <span class="text-rose-500">*</span></label>
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-sm font-bold text-gray-500">Rp</span>
+                        <input type="number" wire:model.live.debounce.300ms="correctionNewPrice"
+                            class="w-full pl-11 pr-4 py-2.5 bg-white border border-indigo-300 rounded-xl text-base font-mono font-black text-indigo-900 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none">
+                    </div>
+                    @error('correctionNewPrice')
+                        <p class="text-xs text-rose-600 font-bold mt-1">{{ $message }}</p>
+                    @enderror
+
+                    <div class="mt-2 p-2.5 rounded-xl text-xs font-bold {{ $corrDiff > 0 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : ($corrDiff < 0 ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-gray-100 text-gray-700') }}">
+                        @if ($corrDiff > 0)
+                            Selisih Baru: UPGRADE +Rp {{ number_format($corrDiff, 0, ',', '.') }} (Customer Tambah Bayar ke Kas/Bank Toko)
+                        @elseif ($corrDiff < 0)
+                            Selisih Baru: DOWNGRADE -Rp {{ number_format(abs($corrDiff), 0, ',', '.') }} (Masuk Antrean Refund Finance)
+                        @else
+                            Selisih Baru: IMPAS (Rp 0)
+                        @endif
+                    </div>
+                </div>
+
+                @if ($corrDiff > 0)
+                    <div class="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-black text-emerald-950 uppercase">Bank Penerimaan Tambahan Bayar</span>
+                            <button type="button" wire:click="addCorrectionPaymentRow"
+                                class="px-2.5 py-1 bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-300 rounded-lg text-[11px] font-bold">
+                                + Split Bank
+                            </button>
+                        </div>
+                        @foreach ($correctionPaymentRows as $cIdx => $cRow)
+                            <div class="grid grid-cols-12 gap-2 items-center" wire:key="corr-pay-{{ $cIdx }}">
+                                <div class="col-span-7">
+                                    <select wire:model.live="correctionPaymentRows.{{ $cIdx }}.bank_no"
+                                        class="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-2 text-xs font-mono font-bold">
+                                        <option value="">-- Pilih Bank/Kas --</option>
+                                        @foreach ($banks as $b)
+                                            <option value="{{ $b->account_no }}">{{ $b->account_no }} - {{ $b->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-span-4">
+                                    <input type="number" wire:model.live="correctionPaymentRows.{{ $cIdx }}.amount"
+                                        class="w-full bg-white border border-gray-300 rounded-lg px-2.5 py-2 text-xs font-mono font-bold"
+                                        placeholder="Nominal">
+                                </div>
+                                <div class="col-span-1 text-right">
+                                    @if (count($correctionPaymentRows) > 1)
+                                        <button type="button" wire:click="removeCorrectionPaymentRow({{ $cIdx }})"
+                                            class="text-rose-500 hover:bg-rose-50 px-1.5 py-1 rounded font-bold">&times;</button>
+                                    @endif
+                                </div>
+                            </div>
+                        @endforeach
+                        <div class="flex justify-between text-[11px] pt-1 border-t border-emerald-200">
+                            <span class="font-bold text-emerald-900">Teralokasi: Rp {{ number_format($corrAlloc, 0, ',', '.') }}</span>
+                            <span class="font-black {{ abs($corrDiff - $corrAlloc) < 1 ? 'text-emerald-700' : 'text-rose-600' }}">
+                                {{ abs($corrDiff - $corrAlloc) < 1 ? '✓ Pas' : 'Sisa: Rp ' . number_format($corrDiff - $corrAlloc, 0, ',', '.') }}
+                            </span>
+                        </div>
+                        @error('correctionPaymentRows')
+                            <p class="text-xs text-rose-600 font-bold">{{ $message }}</p>
+                        @enderror
+                    </div>
+                @endif
+
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1.5">Alasan Koreksi Harga <span class="text-rose-500">*</span></label>
+                    <textarea wire:model="correctionReason" rows="2" placeholder="Contoh: Sales salah pilih Ganti Unit Sama, riil customer tambah bayar Rp 500.000..."
+                        class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-300 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none"></textarea>
+                    @error('correctionReason')
+                        <p class="text-xs text-rose-600 font-bold mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+            <div class="px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-2 shrink-0">
+                <button type="button" wire:click="closePriceCorrectionModal"
+                    class="px-4 py-2.5 bg-white border border-gray-300 text-gray-700 font-bold text-xs rounded-xl hover:bg-gray-100">Batal</button>
+                <button type="button" wire:click="submitPriceCorrectionApproval" wire:loading.attr="disabled"
+                    class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-sm">
+                    Ajukan Approval Koreksi Harga
                 </button>
             </div>
         </div>

@@ -19,6 +19,8 @@ class WarrantyClaim extends Model
     protected $casts = [
         'claimed_at' => 'datetime',
         'resolved_at' => 'datetime',
+        'previous_warranty_activated_at' => 'datetime',
+        'previous_warranty_expires_at' => 'datetime',
     ];
 
     /**
@@ -213,6 +215,11 @@ class WarrantyClaim extends Model
     public function serviceCenterTicket()
     {
         return $this->hasOne(ServiceCenterTicket::class);
+    }
+
+    public function resetLogs()
+    {
+        return $this->hasMany(WarrantyReplacementResetLog::class, 'warranty_claim_id')->latest();
     }
 
     public function getStatusBadgeAttribute()

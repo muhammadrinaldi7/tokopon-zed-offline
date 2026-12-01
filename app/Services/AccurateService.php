@@ -2133,7 +2133,7 @@ class AccurateService
      * Memanggil API Accurate untuk Sales Return (menarik stok rusak) 
      * dan Sales Invoice (mengeluarkan stok baru).
      */
-    public function processWarrantyReplacement(\App\Models\WarrantyClaim $claim, $newImei, $newItemNo = null, $newPrice = 0, $priceDifference = 0, $replacementType = 'same', $bankNo = null, $originalPriceFromUI = null, $salesmanNo = null, $branchName = null)
+    public function processWarrantyReplacement(\App\Models\WarrantyClaim $claim, $newImei, $newItemNo = null, $newPrice = 0, $priceDifference = 0, $replacementType = 'same', $bankNo = null, $originalPriceFromUI = null, $salesmanNo = null, $branchName = null, array $splitPayments = [])
     {
         $businessUnitCode = $claim->warranty->policy?->businessUnit?->code ?? 'syihab';
         // dd($claim->customer, $claim->customer->getAccurateCustomerNo($businessUnitCode));
@@ -2406,48 +2406,132 @@ class AccurateService
             $finalBankNo = $bankNo;
         }
 
-        // Logika Offsetting Piutang (Kelebihan bayar vs Tagihan baru)
-        if ($chequeAmount < 0) {
-            // Downgrade: Kita hanya menarik saldo dari faktur lama SEBESAR harga faktur baru
-            // Sisa overpayment akan tetap tertinggal di faktur lama
-            $oldInvoiceDeduction = -$targetPrice;
-            $actualCheque = 0;
-            $descSuffix = " (Sisa overpayment Rp " . number_format(abs($chequeAmount), 0, ',', '.') . " tertinggal di faktur lama)";
-        } else {
-            // Upgrade atau 1:1: Kita menarik SELURUH saldo faktur lama (originalPrice)
-            $oldInvoiceDeduction = -$originalPrice;
-            $actualCheque = $chequeAmount; // >0 jika upgrade, 0 jika 1:1
-            $descSuffix = "";
+        // Normalisasi split payment untuk kasus Upgrade (priceDifference > 0)
+        $validSplits = [];
+        if ($chequeAmount > 0 && !empty($splitPayments)) {
+            foreach ($splitPayments as $spRow) {
+                $spBank = trim((string) ($spRow['bank_no'] ?? ''));
+                $spAmount = (float) ($spRow['amount'] ?? 0);
+                if ($spBank !== '' && $spAmount > 0) {
+                    $validSplits[] = [
+                        'bank_no' => $spBank,
+                        'amount' => $spAmount,
+                    ];
+                }
+            }
         }
 
-        $receiptPayload = [
-            'customerNo' => $customerNo,
-            'bankNo' => $finalBankNo,
-            'transDate' => now()->format('d/m/Y'),
-            'branchName' => $branchName,
-            'chequeAmount' => $actualCheque,
-            'useCredit' => false, // Kita tidak pakai deposit terpisah, kita pakai sistem offset invoice
-            'description' => "Pelunasan Ganti Unit. Faktur Baru: {$newInvoiceNo}. Potong Faktur Lama: {$originalInvoiceNo}{$descSuffix}",
-            'detailInvoice' => [
-                [
-                    'invoiceNo' => $originalInvoiceNo,
-                    'paymentAmount' => $oldInvoiceDeduction // Tarik saldo minus dari faktur lama
+        // Logika Offsetting Piutang (Kelebihan bayar vs Tagihan baru)
+        $splitReceiptsResult = [];
+
+        if ($chequeAmount > 0 && count($validSplits) > 1) {
+            // UPGRADE DENGAN SPLIT PAYMENT (Multi Bank/Kas)
+            // SR #1: Offsetting Faktur Lama + Bayar sebagian Faktur Baru via Bank #1
+            $firstSplit = $validSplits[0];
+            $firstPaymentForNewInv = $originalPrice + $firstSplit['amount'];
+
+            $receiptPayload = [
+                'customerNo' => $customerNo,
+                'bankNo' => $firstSplit['bank_no'],
+                'transDate' => now()->format('d/m/Y'),
+                'branchName' => $branchName,
+                'chequeAmount' => $firstSplit['amount'],
+                'useCredit' => false,
+                'description' => "Pelunasan Ganti Unit (Split 1/" . count($validSplits) . "). Faktur Baru: {$newInvoiceNo}. Potong Faktur Lama: {$originalInvoiceNo}",
+                'detailInvoice' => [
+                    [
+                        'invoiceNo' => $originalInvoiceNo,
+                        'paymentAmount' => -$originalPrice,
+                    ],
+                    [
+                        'invoiceNo' => $newInvoiceNo,
+                        'paymentAmount' => $firstPaymentForNewInv,
+                    ],
                 ],
-                [
-                    'invoiceNo' => $newInvoiceNo,
-                    'paymentAmount' => $targetPrice // Bayar faktur baru
+            ];
+
+            Log::info("Payload Sales Receipt (Offsetting + Split #1):", $receiptPayload);
+            try {
+                $receiptResponse = $this->postSalesReceipt($receiptPayload, $businessUnitCode);
+            } catch (\Exception $e) {
+                Log::error("Sales Receipt Split #1 Gagal: " . $e->getMessage());
+                throw $e;
+            }
+
+            // SR #2..N: Pelunasan sisa Faktur Baru via Bank ke-2 dst.
+            for ($i = 1; $i < count($validSplits); $i++) {
+                $row = $validSplits[$i];
+                $splitPayload = [
+                    'customerNo' => $customerNo,
+                    'bankNo' => $row['bank_no'],
+                    'transDate' => now()->format('d/m/Y'),
+                    'branchName' => $branchName,
+                    'chequeAmount' => $row['amount'],
+                    'useCredit' => false,
+                    'description' => "Pelunasan Ganti Unit (Split " . ($i + 1) . "/" . count($validSplits) . "). Faktur Baru: {$newInvoiceNo}",
+                    'detailInvoice' => [
+                        [
+                            'invoiceNo' => $newInvoiceNo,
+                            'paymentAmount' => $row['amount'],
+                        ],
+                    ],
+                ];
+                Log::info("Payload Sales Receipt (Split #" . ($i + 1) . "):", $splitPayload);
+                $spResp = $this->postSalesReceipt($splitPayload, $businessUnitCode);
+                $splitReceiptsResult[] = [
+                    'id' => $spResp['r']['id'] ?? null,
+                    'number' => $spResp['r']['number'] ?? null,
+                    'bank_no' => $row['bank_no'],
+                    'amount' => $row['amount'],
+                ];
+            }
+        } else {
+            if ($chequeAmount > 0 && count($validSplits) === 1) {
+                $finalBankNo = $validSplits[0]['bank_no'];
+            }
+
+            if ($chequeAmount < 0) {
+                // Downgrade: Kita hanya menarik saldo dari faktur lama SEBESAR harga faktur baru
+                // Sisa overpayment akan tetap tertinggal di faktur lama
+                $oldInvoiceDeduction = -$targetPrice;
+                $actualCheque = 0;
+                $descSuffix = " (Sisa overpayment Rp " . number_format(abs($chequeAmount), 0, ',', '.') . " tertinggal di faktur lama)";
+            } else {
+                // Upgrade (1 bank) atau 1:1: Kita menarik SELURUH saldo faktur lama (originalPrice)
+                $oldInvoiceDeduction = -$originalPrice;
+                $actualCheque = $chequeAmount; // >0 jika upgrade, 0 jika 1:1
+                $descSuffix = "";
+            }
+
+            $receiptPayload = [
+                'customerNo' => $customerNo,
+                'bankNo' => $finalBankNo,
+                'transDate' => now()->format('d/m/Y'),
+                'branchName' => $branchName,
+                'chequeAmount' => $actualCheque,
+                'useCredit' => false, // Kita tidak pakai deposit terpisah, kita pakai sistem offset invoice
+                'description' => "Pelunasan Ganti Unit. Faktur Baru: {$newInvoiceNo}. Potong Faktur Lama: {$originalInvoiceNo}{$descSuffix}",
+                'detailInvoice' => [
+                    [
+                        'invoiceNo' => $originalInvoiceNo,
+                        'paymentAmount' => $oldInvoiceDeduction // Tarik saldo minus dari faktur lama
+                    ],
+                    [
+                        'invoiceNo' => $newInvoiceNo,
+                        'paymentAmount' => $targetPrice // Bayar faktur baru
+                    ]
                 ]
-            ]
-        ];
+            ];
 
-        Log::info("Payload Sales Receipt (Offsetting):", $receiptPayload);
+            Log::info("Payload Sales Receipt (Offsetting):", $receiptPayload);
 
-        $receiptResponse = null;
-        try {
-            $receiptResponse = $this->postSalesReceipt($receiptPayload, $businessUnitCode);
-        } catch (\Exception $e) {
-            Log::error("Sales Receipt Gagal: " . $e->getMessage());
-            throw $e;
+            $receiptResponse = null;
+            try {
+                $receiptResponse = $this->postSalesReceipt($receiptPayload, $businessUnitCode);
+            } catch (\Exception $e) {
+                Log::error("Sales Receipt Gagal: " . $e->getMessage());
+                throw $e;
+            }
         }
 
         return [
@@ -2464,6 +2548,7 @@ class AccurateService
                 'id' => $receiptResponse['r']['id'] ?? null,
                 'number' => $receiptResponse['r']['number'] ?? null,
             ],
+            'split_sales_receipts' => $splitReceiptsResult,
         ];
     }
 
@@ -2526,6 +2611,37 @@ class AccurateService
             return $data['d'] ?? true;
         } else {
             Log::error("API Accurate Delete SI Error ({$databaseSource}): " . $response->body());
+            throw new \Exception('API Accurate HTTP Error: ' . $response->status() . ' - ' . $response->body());
+        }
+    }
+
+    /**
+     * Delete Sales Return in Accurate
+     *
+     * @param int|string $id
+     * @param string $databaseSource
+     * @return array|bool
+     * @throws \Exception
+     */
+    public function deleteSalesReturn($id, $databaseSource = 'syihab')
+    {
+        $config = $this->getHeaders($databaseSource);
+
+        $payload = is_numeric($id) ? ['id' => (int) $id] : ['number' => $id];
+        $response = Http::timeout(30)->retry(2, 500)->withHeaders($config['headers'])
+            ->post($config['host'] . '/sales-return/delete.do', $payload);
+
+        Log::info("API Accurate Delete Sales Return ({$databaseSource}) ID/No: {$id} Response: " . $response->body());
+
+        if ($response->successful()) {
+            $data = $response->json();
+            if (isset($data['s']) && $data['s'] === false) {
+                $errorMsg = isset($data['d']) && is_array($data['d']) ? implode(', ', $data['d']) : json_encode($data);
+                throw new \Exception('API Accurate Error Delete Sales Return: ' . $errorMsg);
+            }
+            return $data['d'] ?? true;
+        } else {
+            Log::error("API Accurate Delete Sales Return Error ({$databaseSource}): " . $response->body());
             throw new \Exception('API Accurate HTTP Error: ' . $response->status() . ' - ' . $response->body());
         }
     }
@@ -3161,13 +3277,46 @@ class AccurateService
         Log::info("Payload Pencairan Refund (Uang Keluar):", $receiptPayload);
 
         try {
-            $this->postSalesReceipt($receiptPayload, $businessUnitCode);
+            $resp = $this->postSalesReceipt($receiptPayload, $businessUnitCode);
         } catch (\Exception $e) {
             Log::error("Pencairan Refund Gagal: " . $e->getMessage());
             throw $e;
         }
 
-        return true;
+        $srId = $resp['r']['id'] ?? null;
+        $srNumber = $resp['r']['number'] ?? null;
+
+        // Simpan referensi SR Refund di claim & OrderAccurateDoc agar terlacak saat rollback/koreksi
+        try {
+            if ($srNumber || $srId) {
+                $claim->update([
+                    'downgrade_refund_sr_no' => $srNumber,
+                    'downgrade_refund_sr_id' => $srId ? (string) $srId : null,
+                ]);
+
+                $wrOrder = \App\Models\Order::where('order_number', 'like', 'WR-' . $claim->claim_number . '%')
+                    ->where('order_status', '!=', 'CANCELLED')
+                    ->latest('id')
+                    ->first();
+
+                if ($wrOrder) {
+                    \App\Models\OrderAccurateDoc::create([
+                        'order_id' => $wrOrder->id,
+                        'doc_type' => 'DOWNGRADE_REFUND_RECEIPT',
+                        'accurate_id' => $srId,
+                        'doc_number' => $srNumber ?? ('SR-REFUND-' . $claim->id),
+                        'status' => 'SUCCESS',
+                    ]);
+                }
+            }
+        } catch (\Throwable $trackEx) {
+            Log::warning("Gagal mencatat referensi SR refund downgrade #{$claim->id}: " . $trackEx->getMessage());
+        }
+
+        return [
+            'id' => $srId,
+            'number' => $srNumber,
+        ];
     }
 
     /**

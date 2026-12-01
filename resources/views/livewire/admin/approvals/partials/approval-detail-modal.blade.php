@@ -295,6 +295,114 @@
                                             <span class="text-gray-500 block text-[10px] font-bold">HARGA SETELAH CASHBACK</span>
                                             <span class="font-black text-blue-700 text-base">Rp {{ number_format(($detailRequest->payload['item_price'] ?? 0) - ($detailRequest->payload['amount'] ?? 0), 0, ',', '.') }}</span>
                                         </div>
+                                    @elseif($detailRequest->request_type === 'WARRANTY_REPLACEMENT')
+                                        @php
+                                            $wOrig = (float) ($detailRequest->payload['original_price'] ?? 0);
+                                            $wNew = (float) ($detailRequest->payload['replacement_price'] ?? $wOrig);
+                                            $wDiff = $wNew - $wOrig;
+                                        @endphp
+                                        @if(!empty($detailRequest->payload['is_finance_order']))
+                                            <div class="col-span-1 sm:col-span-2 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-900">
+                                                <span class="font-black uppercase text-[10px] block">PERHATIAN — TRANSAKSI ASLI VIA FINANCE ({{ $detailRequest->payload['finance_payment_method_name'] ?? 'FINANCE' }})</span>
+                                                <span class="text-[11px]">Customer Accurate: <strong class="font-mono">{{ $detailRequest->payload['finance_customer_no'] ?? '-' }}</strong>. Tambahan bayar masuk Kas/Bank Toko; Piutang Finance tetap Rp {{ number_format($wOrig, 0, ',', '.') }}.</span>
+                                            </div>
+                                        @endif
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">Produk Pengganti</span>
+                                            <span class="font-bold text-gray-800">{{ $detailRequest->payload['replacement_product_name'] ?? '-' }}</span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">IMEI Pengganti</span>
+                                            <span class="font-mono font-bold text-indigo-700">{{ $detailRequest->payload['replacement_imei'] ?? '-' }}</span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">Harga Unit Lama</span>
+                                            <span class="font-semibold text-gray-800">Rp {{ number_format($wOrig, 0, ',', '.') }}</span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">Harga Unit Pengganti</span>
+                                            <span class="font-black text-blue-700">Rp {{ number_format($wNew, 0, ',', '.') }}</span>
+                                        </div>
+                                        <div class="col-span-1 sm:col-span-2 border-t border-blue-100 pt-2">
+                                            <span class="text-gray-400 block text-[10px]">Selisih Pembayaran</span>
+                                            <span class="font-black text-sm {{ $wDiff > 0 ? 'text-emerald-600' : ($wDiff < 0 ? 'text-amber-600' : 'text-gray-700') }}">
+                                                @if($wDiff > 0)
+                                                    UPGRADE (+Rp {{ number_format($wDiff, 0, ',', '.') }} masuk Kas/Bank Toko)
+                                                @elseif($wDiff < 0)
+                                                    DOWNGRADE (-Rp {{ number_format(abs($wDiff), 0, ',', '.') }} masuk antrean Refund Finance)
+                                                @else
+                                                    IMPAS (Rp 0)
+                                                @endif
+                                            </span>
+                                        </div>
+                                        @if(!empty($detailRequest->payload['upgrade_payments']) && is_array($detailRequest->payload['upgrade_payments']))
+                                            <div class="col-span-1 sm:col-span-2 bg-emerald-50/70 p-2 rounded border border-emerald-200">
+                                                <span class="text-[10px] font-bold text-emerald-800 uppercase block mb-1">Rincian Bank Penerimaan Upgrade:</span>
+                                                @foreach($detailRequest->payload['upgrade_payments'] as $upRow)
+                                                    <div class="flex justify-between text-[11px] text-emerald-900 font-mono">
+                                                        <span>{{ $upRow['bank_label'] ?? $upRow['bank_no'] ?? '-' }}</span>
+                                                        <span class="font-bold">Rp {{ number_format((float) ($upRow['amount'] ?? 0), 0, ',', '.') }}</span>
+                                                    </div>
+                                                @endforeach
+                                            </div>
+                                        @endif
+                                    @elseif($detailRequest->request_type === 'WARRANTY_REPLACEMENT_ROLLBACK')
+                                        @if(!empty($detailRequest->payload['is_finance_order']))
+                                            <div class="col-span-1 sm:col-span-2 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-900">
+                                                <span class="font-black uppercase text-[10px] block">TRANSAKSI FINANCE ({{ $detailRequest->payload['finance_payment_method_name'] ?? 'FINANCE' }})</span>
+                                                <span class="text-[11px]">Hanya dokumen retur (SR Offset, SI Baru, Sales Return) yang dihapus. Faktur & pencairan Finance asli TIDAK disentuh.</span>
+                                            </div>
+                                        @endif
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">No. Klaim</span>
+                                            <span class="font-mono font-bold text-rose-700">{{ $detailRequest->payload['claim_number'] ?? '-' }}</span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">Order Terdampak</span>
+                                            <span class="font-mono font-semibold text-gray-800">{{ $detailRequest->payload['wr_order_number'] ?? '-' }} / {{ $detailRequest->payload['ret_order_number'] ?? '-' }}</span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">IMEI Pengganti (Akan Kembali Available)</span>
+                                            <span class="font-mono font-bold text-rose-600">{{ $detailRequest->payload['replacement_imei'] ?? '-' }}</span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">IMEI Lama (Garansi Dipulihkan)</span>
+                                            <span class="font-mono font-bold text-emerald-700">{{ $detailRequest->payload['old_imei'] ?? '-' }}</span>
+                                        </div>
+                                    @elseif($detailRequest->request_type === 'WARRANTY_REPLACEMENT_PRICE_CORRECTION')
+                                        @if(!empty($detailRequest->payload['is_finance_order']))
+                                            <div class="col-span-1 sm:col-span-2 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-900">
+                                                <span class="font-black uppercase text-[10px] block">TRANSAKSI FINANCE ({{ $detailRequest->payload['finance_payment_method_name'] ?? 'FINANCE' }})</span>
+                                                <span class="text-[11px]">Customer Accurate: <strong class="font-mono">{{ $detailRequest->payload['finance_customer_no'] ?? '-' }}</strong>. Piutang Finance dijaga tetap utuh sebesar harga awal (Rp {{ number_format((float) ($detailRequest->payload['original_price'] ?? 0), 0, ',', '.') }}).</span>
+                                            </div>
+                                        @endif
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">No. Klaim</span>
+                                            <span class="font-mono font-bold text-indigo-700">{{ $detailRequest->payload['claim_number'] ?? '-' }}</span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">Harga Lama (Unit Asli)</span>
+                                            <span class="font-semibold text-gray-800">Rp {{ number_format((float) ($detailRequest->payload['original_price'] ?? 0), 0, ',', '.') }}</span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">Harga Tercatat Sebelumnya</span>
+                                            <span class="font-semibold text-rose-600 line-through">Rp {{ number_format((float) ($detailRequest->payload['previous_price'] ?? 0), 0, ',', '.') }}</span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">Harga Baru (Koreksi)</span>
+                                            <span class="font-black text-emerald-700 text-sm">Rp {{ number_format((float) ($detailRequest->payload['new_price'] ?? 0), 0, ',', '.') }}</span>
+                                        </div>
+                                        @if(!empty($detailRequest->payload['payment_rows']) && is_array($detailRequest->payload['payment_rows']))
+                                            <div class="col-span-1 sm:col-span-2 bg-emerald-50/70 p-2 rounded border border-emerald-200">
+                                                <span class="text-[10px] font-bold text-emerald-800 uppercase block mb-1">Bank Penerimaan Selisih Upgrade:</span>
+                                                @foreach($detailRequest->payload['payment_rows'] as $pRow)
+                                                    <div class="flex justify-between text-[11px] text-emerald-900 font-mono">
+                                                        <span>{{ $pRow['bank_label'] ?? $pRow['bank_no'] ?? '-' }}</span>
+                                                        <span class="font-bold">Rp {{ number_format((float) ($pRow['amount'] ?? 0), 0, ',', '.') }}</span>
+                                                    </div>
+                                                @endforeach
+                                            </div>
+                                        @endif
                                     @elseif($detailRequest->request_type === 'WARRANTY_EXTRA_CLAIM')
                                         <div class="col-span-1 sm:col-span-2">
                                             <span class="text-gray-400 block text-[10px]">Perangkat / Produk</span>

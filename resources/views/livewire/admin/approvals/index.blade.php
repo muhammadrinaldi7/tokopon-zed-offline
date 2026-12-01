@@ -103,6 +103,35 @@
                                     @else
                                         Barang: <span class="font-semibold text-gray-700">{{ $req->approvable->product_name ?? ($req->payload['product_name'] ?? '-') }}</span>
                                     @endif
+                                @elseif($req->request_type === 'WARRANTY_REPLACEMENT')
+                                    @php
+                                        $wOrig = (float) ($req->payload['original_price'] ?? 0);
+                                        $wNew = (float) ($req->payload['replacement_price'] ?? $wOrig);
+                                        $wDiff = $wNew - $wOrig;
+                                    @endphp
+                                    Klaim: <span class="font-bold text-gray-800">{{ $req->approvable->claim_number ?? ('#' . $req->approvable_id) }}</span><br>
+                                    IMEI Baru: <span class="font-bold text-indigo-700">{{ $req->payload['replacement_imei'] ?? '-' }}</span><br>
+                                    Harga: Rp {{ number_format($wOrig, 0, ',', '.') }} &rarr; <span class="font-bold">Rp {{ number_format($wNew, 0, ',', '.') }}</span>
+                                    @if($wDiff != 0)
+                                        <span class="font-black {{ $wDiff > 0 ? 'text-emerald-600' : 'text-amber-600' }}">({{ $wDiff > 0 ? '+' : '-' }}Rp {{ number_format(abs($wDiff), 0, ',', '.') }})</span>
+                                    @endif
+                                    @if(!empty($req->payload['is_finance_order']))
+                                        <br><span class="inline-block mt-0.5 px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded text-[9px] font-black">FINANCE: {{ $req->payload['finance_payment_method_name'] ?? 'FINANCE' }}</span>
+                                    @endif
+                                @elseif($req->request_type === 'WARRANTY_REPLACEMENT_ROLLBACK')
+                                    Klaim: <span class="font-bold text-rose-700">{{ $req->payload['claim_number'] ?? ($req->approvable->claim_number ?? ('#' . $req->approvable_id)) }}</span><br>
+                                    Rollback IMEI: <span class="font-bold text-gray-800">{{ $req->payload['replacement_imei'] ?? '-' }}</span> &rarr; <span class="text-emerald-700 font-bold">{{ $req->payload['old_imei'] ?? '-' }}</span>
+                                    @if(!empty($req->payload['is_finance_order']))
+                                        <br><span class="inline-block mt-0.5 px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded text-[9px] font-black">FINANCE: {{ $req->payload['finance_payment_method_name'] ?? 'FINANCE' }}</span>
+                                    @endif
+                                @elseif($req->request_type === 'WARRANTY_REPLACEMENT_PRICE_CORRECTION')
+                                    Klaim: <span class="font-bold text-indigo-700">{{ $req->payload['claim_number'] ?? ($req->approvable->claim_number ?? ('#' . $req->approvable_id)) }}</span><br>
+                                    Koreksi: Rp {{ number_format($req->payload['previous_price'] ?? 0, 0, ',', '.') }} &rarr; <span class="font-black text-emerald-700">Rp {{ number_format($req->payload['new_price'] ?? 0, 0, ',', '.') }}</span>
+                                    @php $cDiff = (float) ($req->payload['new_diff'] ?? 0); @endphp
+                                    <br>Selisih Baru: <span class="font-black {{ $cDiff > 0 ? 'text-emerald-600' : ($cDiff < 0 ? 'text-amber-600' : 'text-gray-600') }}">{{ $cDiff >= 0 ? '+' : '-' }}Rp {{ number_format(abs($cDiff), 0, ',', '.') }}</span>
+                                    @if(!empty($req->payload['is_finance_order']))
+                                        <br><span class="inline-block mt-0.5 px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded text-[9px] font-black">FINANCE: {{ $req->payload['finance_payment_method_name'] ?? 'FINANCE' }}</span>
+                                    @endif
                                 @elseif($req->request_type === 'SWITCH_WARRANTY')
                                     SN: <span class="font-bold text-gray-800">{{ $req->payload['serial_number'] ?? '-' }}</span><br>
                                     Dari Order: <span class="text-rose-600 font-semibold">{{ $req->payload['old_order_number'] ?? '-' }}</span><br>
@@ -232,6 +261,30 @@
                     Menyetujui pengajuan ini akan otomatis mengeksekusi retur dan penggantian unit di Accurate (membuat <b>Sales Return</b>, <b>Sales Invoice</b>, dan <b>Sales Receipt</b>).
                     <br><br>Apakah Anda yakin ingin melanjutkan?
                 </p>
+                @elseif($confirmingRequestType === 'WARRANTY_REPLACEMENT_ROLLBACK')
+                <div class="w-16 h-16 rounded-full bg-rose-100 flex items-center justify-center mx-auto mb-4 border-4 border-rose-50">
+                    <svg class="w-8 h-8 text-rose-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                </div>
+                
+                <h3 class="mb-2 text-xl font-bold text-gray-900">Konfirmasi Batal / Reset Ganti Unit</h3>
+                <p class="text-sm text-gray-500 mb-6 font-medium leading-relaxed">
+                    Menyetujui ini akan otomatis <b>menghapus Sales Receipt, Sales Invoice baru, dan Sales Return</b> hasil ganti unit di Accurate (tanpa menyentuh faktur/pencairan Finance asli), mengembalikan stok IMEI pengganti ke <b>Available</b>, dan mereset klaim ke status <b>Approved</b>.
+                    <br><br>Apakah Anda yakin ingin melanjutkan rollback?
+                </p>
+                @elseif($confirmingRequestType === 'WARRANTY_REPLACEMENT_PRICE_CORRECTION')
+                <div class="w-16 h-16 rounded-full bg-indigo-100 flex items-center justify-center mx-auto mb-4 border-4 border-indigo-50">
+                    <svg class="w-8 h-8 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+                
+                <h3 class="mb-2 text-xl font-bold text-gray-900">Konfirmasi Koreksi Harga Ganti Unit</h3>
+                <p class="text-sm text-gray-500 mb-6 font-medium leading-relaxed">
+                    Menyetujui ini akan <b>memperbarui Sales Invoice & Sales Receipt pengganti</b> di Accurate sesuai harga & bank penerimaan baru (tanpa menghapus Sales Return / mengubah stok IMEI).
+                    <br><br>Apakah Anda yakin ingin mengeksekusi koreksi harga ini?
+                </p>
                 @elseif($confirmingRequestType === 'WARRANTY_EXTRA_CLAIM')
                 <div class="w-16 h-16 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4 border-4 border-amber-50">
                     <svg class="w-8 h-8 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -344,6 +397,14 @@
                     @elseif($confirmingRequestType === 'WARRANTY_REPLACEMENT')
                     <button wire:click="executeApprove" type="button" class="px-5 py-2.5 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 focus:ring-4 focus:ring-blue-300 transition-colors shadow-md shadow-blue-500/20 cursor-pointer">
                         Setujui Ganti Unit
+                    </button>
+                    @elseif($confirmingRequestType === 'WARRANTY_REPLACEMENT_ROLLBACK')
+                    <button wire:click="executeApprove" type="button" class="px-5 py-2.5 text-sm font-bold text-white bg-rose-600 rounded-xl hover:bg-rose-700 focus:ring-4 focus:ring-rose-300 transition-colors shadow-md shadow-rose-500/20 cursor-pointer">
+                        Setujui & Eksekusi Rollback
+                    </button>
+                    @elseif($confirmingRequestType === 'WARRANTY_REPLACEMENT_PRICE_CORRECTION')
+                    <button wire:click="executeApprove" type="button" class="px-5 py-2.5 text-sm font-bold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 focus:ring-4 focus:ring-indigo-300 transition-colors shadow-md shadow-indigo-500/20 cursor-pointer">
+                        Setujui Koreksi Harga
                     </button>
                     @elseif($confirmingRequestType === 'WARRANTY_EXTRA_CLAIM')
                     <button wire:click="executeApprove" type="button" class="px-5 py-2.5 text-sm font-bold text-white bg-amber-600 rounded-xl hover:bg-amber-700 focus:ring-4 focus:ring-amber-300 transition-colors shadow-md shadow-amber-500/20 cursor-pointer">

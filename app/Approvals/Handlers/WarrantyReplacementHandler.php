@@ -52,8 +52,11 @@ class WarrantyReplacementHandler implements ApprovalHandlerInterface
 
         $originalPrice = (float) $original_price;
         $newItemNo = $replacement_type === 'different' ? $replacement_item_no : null;
-        $newPrice = $replacement_type === 'different' ? (float) $replacement_price : $originalPrice;
+        // Izinkan perubahan harga (Upgrade/Downgrade) meskipun SKU sama (misal HP bekas beda kondisi/grade)
+        $hasExplicitReplacementPrice = array_key_exists('replacement_price', $payload) && $payload['replacement_price'] !== null && $payload['replacement_price'] !== '';
+        $newPrice = $hasExplicitReplacementPrice ? (float) $replacement_price : $originalPrice;
         $priceDifference = $newPrice - $originalPrice;
+        $upgradePayments = is_array($payload['upgrade_payments'] ?? null) ? $payload['upgrade_payments'] : [];
 
         $originalPriceForAccurate = $originalPrice > 0 ? $originalPrice : ($claim->warranty?->orderItem?->price_at_checkout ?? 0);
 
@@ -75,7 +78,8 @@ class WarrantyReplacementHandler implements ApprovalHandlerInterface
             $bank_no,
             $originalPriceForAccurate,
             $salesmanNo,
-            $branch_name
+            $branch_name,
+            $upgradePayments
         );
 
         $newVariant = null;
@@ -170,10 +174,18 @@ class WarrantyReplacementHandler implements ApprovalHandlerInterface
                     $claim->resolved_at = Carbon::now();
                 }
                 $claim->resolution = 'replaced';
-                $claim->resolution_type = $replacement_type === 'same' ? 'replacement_same' : 'replacement_different';
-                $claim->replacement_item_no = $newItemNo;
+                $claim->resolution_type = ($replacement_type === 'same' && abs($priceDifference) < 0.01) ? 'replacement_same' : 'replacement_different';
+                $claim->replacement_item_no = $newItemNo ?: ($payload['replacement_item_no'] ?? null);
                 $claim->replacement_product_name = $replacement_product_name;
-                $noteType = $replacement_type === 'same' ? 'Ganti Unit' : ($priceDifference > 0 ? 'Upgrade Unit' : 'Downgrade Unit');
+                $noteType = abs($priceDifference) < 0.01 && $replacement_type === 'same'
+                    ? 'Ganti Unit'
+                    : ($priceDifference > 0 ? 'Upgrade Unit' : ($priceDifference < 0 ? 'Downgrade Unit' : 'Ganti Unit Beda Tipe'));
+
+                // Simpan snapshot garansi sebelum diubah agar rollback 100% akurat (termasuk retur beruntun)
+                $warranty = $claim->warranty;
+                $claim->previous_warranty_order_item_id = $warranty->order_item_id;
+                $claim->previous_warranty_activated_at = $warranty->activated_at;
+                $claim->previous_warranty_expires_at = $warranty->expires_at;
 
                 $finalNotes = "{$noteType} ke IMEI: {$replacement_imei}" .
                     ($newItemNo ? " (Barang Baru: {$replacement_product_name})" : "");
@@ -186,16 +198,15 @@ class WarrantyReplacementHandler implements ApprovalHandlerInterface
                 $claim->approved_by = Auth::id() ?? $request->requested_by;
                 $claim->save();
 
-                $warranty = $claim->warranty;
                 $oldSn = $warranty->serial_number;
 
                 if (!$warranty->original_serial_number) {
                     $warranty->original_serial_number = $oldSn;
                 }
 
-                $reason = $replacement_type === 'same'
-                    ? 'replacement_same'
-                    : ($priceDifference > 0 ? 'replacement_upgrade' : 'replacement_downgrade');
+                $reason = $priceDifference > 0
+                    ? 'replacement_upgrade'
+                    : ($priceDifference < 0 ? 'replacement_downgrade' : ($replacement_type === 'same' ? 'replacement_same' : 'replacement_different'));
 
                 WarrantySerialLog::create([
                     'warranty_id' => $warranty->id,
@@ -228,9 +239,15 @@ class WarrantyReplacementHandler implements ApprovalHandlerInterface
                 }
                 $warranty->save();
 
-                // Rekaman Order Retur (Minus)
+                // Rekaman Order Retur (Minus) — collision-safe jika pernah di-rollback sebelumnya
                 $retInvoiceNo = $accurateResult['sales_return']['number'] ?? null;
-                $retOrderNumber = 'RET-' . $claim->claim_number;
+                $baseRetNumber = 'RET-' . $claim->claim_number;
+                $retOrderNumber = $baseRetNumber;
+                $revIdx = 2;
+                while (Order::where('order_number', $retOrderNumber)->exists()) {
+                    $retOrderNumber = $baseRetNumber . '-R' . $revIdx;
+                    $revIdx++;
+                }
 
                 $retOrder = Order::create([
                     'business_unit_id' => $claim->warranty->policy?->business_unit_id ?? $business_unit_id,
@@ -286,9 +303,15 @@ class WarrantyReplacementHandler implements ApprovalHandlerInterface
                     ]);
                 }
 
-                // Rekaman Order Pengganti (WR-XXX)
+                // Rekaman Order Pengganti (WR-XXX) — collision-safe jika pernah di-rollback sebelumnya
                 $newInvoiceNo = $accurateResult['sales_invoice']['number'] ?? null;
-                $newOrderNumber = 'WR-' . $claim->claim_number;
+                $baseWrNumber = 'WR-' . $claim->claim_number;
+                $newOrderNumber = $baseWrNumber;
+                $wrRevIdx = 2;
+                while (Order::where('order_number', $newOrderNumber)->exists()) {
+                    $newOrderNumber = $baseWrNumber . '-R' . $wrRevIdx;
+                    $wrRevIdx++;
+                }
 
                 $order = Order::create([
                     'business_unit_id' => $claim->warranty->policy?->business_unit_id ?? $business_unit_id,
@@ -337,6 +360,19 @@ class WarrantyReplacementHandler implements ApprovalHandlerInterface
                         'doc_number' => $accurateResult['sales_receipt']['number'],
                         'status' => 'SUCCESS',
                     ]);
+                }
+                if (!empty($accurateResult['split_sales_receipts']) && is_array($accurateResult['split_sales_receipts'])) {
+                    foreach ($accurateResult['split_sales_receipts'] as $spSr) {
+                        if (!empty($spSr['id']) || !empty($spSr['number'])) {
+                            OrderAccurateDoc::create([
+                                'order_id' => $order->id,
+                                'doc_type' => 'UPGRADE_SPLIT_RECEIPT',
+                                'accurate_id' => $spSr['id'] ?? null,
+                                'doc_number' => $spSr['number'] ?? ('SR-SPLIT-' . $order->id),
+                                'status' => 'SUCCESS',
+                            ]);
+                        }
+                    }
                 }
 
                 $targetVariant = $newVariant ?? $claim->warranty->orderItem?->variant;

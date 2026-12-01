@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Auth;
 use Carbon\Carbon;
 use App\Models\DeviceInspection;
 use App\Services\AccurateService;
+use App\Services\ApprovalService;
+use App\Services\WarrantyReplacementLifecycleService;
 use App\Models\Order;
 use App\Models\OrderItem;
 use Livewire\Attributes\Computed;
@@ -54,6 +56,23 @@ class ClaimManagement extends Component
 
     public $search_imei_query = '';
     public $imei_results = [];
+
+    // Smart Detection, Split Payment Upgrade, & Finance Context
+    public array $financeContext = [];
+    public string $smartPriceWarning = '';
+    public array $upgradePayments = [];
+
+    // Modal Pengajuan Approval: Batal / Reset Ganti Unit (Full Rollback)
+    public bool $showRollbackModal = false;
+    public string $rollbackReason = '';
+
+    // Modal Pengajuan Approval: Koreksi Harga / Upgrade Susulan
+    public bool $showPriceCorrectionModal = false;
+    public $correctionOriginalPrice = 0;
+    public $correctionPreviousPrice = 0;
+    public $correctionNewPrice = 0;
+    public string $correctionReason = '';
+    public array $correctionPaymentRows = [];
 
     protected $listeners = ['refreshClaims' => '$refresh'];
 
@@ -123,8 +142,58 @@ class ClaimManagement extends Component
         $this->replacement_imei = '';
         $this->search_imei_query = '';
         $this->imei_results = [];
+        $this->smartPriceWarning = '';
         if ($this->replacement_type === 'same') {
             $this->cancelReplacementProduct();
+            $this->replacement_price = (float) $this->original_price;
+            $this->syncUpgradePaymentsFromPrice();
+        }
+    }
+
+    public function updatedReplacementPrice()
+    {
+        $this->syncUpgradePaymentsFromPrice();
+    }
+
+    public function updatedOriginalPrice()
+    {
+        $this->syncUpgradePaymentsFromPrice();
+    }
+
+    protected function syncUpgradePaymentsFromPrice(): void
+    {
+        $diff = (float) ($this->replacement_price ?? 0) - (float) ($this->original_price ?? 0);
+        if ($diff > 0) {
+            if (empty($this->upgradePayments)) {
+                $this->upgradePayments = [[
+                    'bank_no' => $this->bank_no ?: '10.02.103',
+                    'amount'  => $diff,
+                ]];
+            } elseif (count($this->upgradePayments) === 1) {
+                $this->upgradePayments[0]['amount'] = $diff;
+            }
+        } else {
+            $this->upgradePayments = [];
+        }
+    }
+
+    public function addUpgradePaymentRow()
+    {
+        $diff = max(0, (float) ($this->replacement_price ?? 0) - (float) ($this->original_price ?? 0));
+        $allocated = collect($this->upgradePayments)->sum(fn($r) => (float) ($r['amount'] ?? 0));
+        $remaining = max(0, $diff - $allocated);
+
+        $this->upgradePayments[] = [
+            'bank_no' => $this->bank_no ?: '10.02.103',
+            'amount'  => $remaining,
+        ];
+    }
+
+    public function removeUpgradePaymentRow($index)
+    {
+        if (isset($this->upgradePayments[$index]) && count($this->upgradePayments) > 1) {
+            unset($this->upgradePayments[$index]);
+            $this->upgradePayments = array_values($this->upgradePayments);
         }
     }
 
@@ -136,6 +205,7 @@ class ClaimManagement extends Component
         $this->replacement_proyek = $proyek ?: (\App\Models\ProductAccurate::where('item_no', $itemNo)->value('proyek') ?? '');
         $this->search_product_query = '';
         $this->product_results = [];
+        $this->syncUpgradePaymentsFromPrice();
     }
 
     public function cancelReplacementProduct()
@@ -162,6 +232,9 @@ class ClaimManagement extends Component
         if ($claim) {
             $this->originalInspection = $claim->warranty->device_inspection_id ? DeviceInspection::with(['media', 'qcTemplate'])->find($claim->warranty->device_inspection_id) : null;
             $this->claimInspection = $claim->receiving_inspection_id ? DeviceInspection::with(['media', 'qcTemplate'])->find($claim->receiving_inspection_id) : null;
+            $this->financeContext = app(WarrantyReplacementLifecycleService::class)->detectFinanceContext($claim, false);
+        } else {
+            $this->financeContext = [];
         }
 
         $this->showModal = true;
@@ -184,6 +257,14 @@ class ClaimManagement extends Component
         $this->is_editing_replacement_price = false;
         $this->selected_sales_id = null;
         $this->search_sales_query = '';
+        $this->financeContext = [];
+        $this->smartPriceWarning = '';
+        $this->upgradePayments = [];
+        $this->showRollbackModal = false;
+        $this->rollbackReason = '';
+        $this->showPriceCorrectionModal = false;
+        $this->correctionReason = '';
+        $this->correctionPaymentRows = [];
     }
 
     public function viewQcDetails($type)
@@ -271,7 +352,7 @@ class ClaimManagement extends Component
             'replacement_imei' => 'required|min:3',
             'replacement_type' => 'required|in:same,different',
             'replacement_item_no' => 'required_if:replacement_type,different',
-            'replacement_price' => 'required_if:replacement_type,different|numeric|min:0',
+            'replacement_price' => 'required|numeric|min:0',
             'bank_no' => 'required',
             'original_price' => 'required|numeric|min:0',
             'selected_sales_id' => 'required'
@@ -322,20 +403,66 @@ class ClaimManagement extends Component
             return;
         }
 
+        $effectiveNewPrice = (float) ($this->replacement_price !== '' && $this->replacement_price !== null ? $this->replacement_price : $this->original_price);
+        $priceDiff = $effectiveNewPrice - (float) $this->original_price;
+
+        // Validasi Split Payment jika Upgrade (pelanggan tambah bayar)
+        $cleanUpgradePayments = [];
+        $buCode = $claim->warranty?->policy?->businessUnit?->code ?? 'syihab';
+        $bankLabels = \App\Models\AccurateGlAccount::where('account_type', 'CASH_BANK')
+            ->where('database_source', $buCode)
+            ->pluck('name', 'account_no');
+
+        if ($priceDiff > 0) {
+            if (empty($this->upgradePayments)) {
+                $this->upgradePayments = [[
+                    'bank_no' => $this->bank_no ?: '10.02.103',
+                    'amount'  => $priceDiff,
+                ]];
+            }
+
+            $sumUpgrade = 0.0;
+            foreach ($this->upgradePayments as $row) {
+                $bNo = trim((string) ($row['bank_no'] ?? ''));
+                $amt = (float) ($row['amount'] ?? 0);
+                if ($bNo === '' || $amt <= 0) {
+                    $this->addError('upgradePayments', 'Setiap baris pembayaran Upgrade wajib memilih Bank/Kas dan nominal > 0.');
+                    return;
+                }
+                $sumUpgrade += $amt;
+                $cleanUpgradePayments[] = [
+                    'bank_no'    => $bNo,
+                    'bank_label' => $bNo . ' - ' . ($bankLabels[$bNo] ?? $bNo),
+                    'amount'     => $amt,
+                ];
+            }
+
+            if (abs($sumUpgrade - $priceDiff) > 1) {
+                $this->addError('upgradePayments', 'Total pembayaran selisih (Rp ' . number_format($sumUpgrade, 0, ',', '.') . ') harus sama persis dengan kurang bayar (Rp ' . number_format($priceDiff, 0, ',', '.') . ').');
+                return;
+            }
+        }
+
+        $financeCtx = app(WarrantyReplacementLifecycleService::class)->detectFinanceContext($claim, false);
+
         $payload = [
             'replacement_imei' => $this->replacement_imei,
             'replacement_type' => $this->replacement_type,
             'replacement_item_no' => $this->replacement_type === 'different' ? $this->replacement_item_no : ($targetItemNo ?? $validImei->item_no),
-            'replacement_price' => $this->replacement_type === 'different' ? $this->replacement_price : $this->original_price,
-            'bank_no' => $this->bank_no,
-            'original_price' => $this->original_price,
+            'replacement_price' => $effectiveNewPrice,
+            'bank_no' => !empty($cleanUpgradePayments) ? $cleanUpgradePayments[0]['bank_no'] : $this->bank_no,
+            'upgrade_payments' => $cleanUpgradePayments,
+            'original_price' => (float) $this->original_price,
             'selected_sales_id' => $this->selected_sales_id,
             'manual_note' => $this->manual_note,
             'resolution_notes' => $this->resolution_notes,
             'replacement_product_name' => $this->replacement_type === 'different' ? $this->replacement_product_name : ($claim->warranty?->orderItem?->product_name ?? $validImei->product_name ?? 'Unit Pengganti Sama'),
             'branch_id' => Auth::user()->branch_id,
             'business_unit_id' => $buId,
-            'branch_name' => Auth::user()->branch->name ?? 'Toko'
+            'branch_name' => Auth::user()->branch->name ?? 'Toko',
+            'is_finance_order' => $financeCtx['is_finance'],
+            'finance_payment_method_name' => $financeCtx['finance_payment_method_name'],
+            'finance_customer_no' => $financeCtx['finance_customer_no'],
         ];
 
         \Illuminate\Support\Facades\DB::beginTransaction();
@@ -426,17 +553,24 @@ class ClaimManagement extends Component
     {
         $this->showReplacementForm = true;
         $this->replacement_type = 'same';
+        $this->smartPriceWarning = '';
+        $this->upgradePayments = [];
 
         $claim = WarrantyClaim::with('warranty.orderItem')->find($this->selectedClaimId);
 
-        if ($claim->warranty && $claim->warranty->orderItem) {
+        if ($claim && $claim->warranty && $claim->warranty->orderItem) {
             $item = $claim->warranty->orderItem;
             $this->original_price = $item->price_at_checkout - ($item->discount_amount ?? 0) - ($item->promo_discount_amount ?? 0);
         } else {
             $this->original_price = 0;
         }
 
+        if ($claim) {
+            $this->financeContext = app(WarrantyReplacementLifecycleService::class)->detectFinanceContext($claim, false);
+        }
+
         $this->cancelReplacementProduct();
+        $this->replacement_price = (float) $this->original_price;
     }
 
     public function closeReplacementForm()
@@ -565,8 +699,13 @@ class ClaimManagement extends Component
                 $query->where('business_unit_id', $buId);
             }
 
-            if ($targetItemNo) {
+            // Smart Detection: Jika mode 'different' dan produk sudah dipilih, filter sesuai SKU pilihan.
+            // Jika mode 'same', tetap tampilkan IMEI Available lain di BU yang sama (prioritaskan SKU sama di urutan atas)
+            // agar jika sales scan IMEI beda tipe, selectImei() otomatis mendeteksi dan beralih ke mode 'different'!
+            if ($this->replacement_type === 'different' && $targetItemNo) {
                 $query->where('item_no', $targetItemNo);
+            } elseif ($targetItemNo) {
+                $query->orderByRaw('CASE WHEN item_no = ? THEN 0 ELSE 1 END', [$targetItemNo]);
             }
 
             if ($userWarehouseId) {
@@ -575,7 +714,7 @@ class ClaimManagement extends Component
 
             $this->imei_results = $query->limit(10)
                 ->get()
-                ->map(function ($sn) use ($userWarehouseId) {
+                ->map(function ($sn) use ($userWarehouseId, $targetItemNo) {
                     $productName = $sn->product_name;
                     if (empty($productName) || $productName === '-') {
                         $productName = $sn->productAccurate->name ?? 'Produk Tidak Ditemukan';
@@ -586,6 +725,8 @@ class ClaimManagement extends Component
                         'product_name' => $productName,
                         'item_no' => $sn->item_no,
                         'proyek' => $sn->productAccurate->proyek ?? null,
+                        'base_price' => (float) ($sn->productAccurate->base_price ?? 0),
+                        'is_different_sku' => $targetItemNo ? ($sn->item_no !== $targetItemNo) : false,
                         'warehouse_name' => $sn->warehouse->name ?? 'Gudang Utama / -',
                         'warehouse_id' => $sn->warehouse_id,
                         'is_current_warehouse' => $userWarehouseId ? ($sn->warehouse_id == $userWarehouseId) : true,
@@ -602,6 +743,284 @@ class ClaimManagement extends Component
         $this->replacement_imei = $imei;
         $this->search_imei_query = '';
         $this->imei_results = [];
+        $this->smartPriceWarning = '';
+
+        $claim = $this->selectedClaimId
+            ? WarrantyClaim::with(['warranty.orderItem.variant', 'warranty.policy'])->find($this->selectedClaimId)
+            : null;
+        $originalItemNo = $this->getOriginalItemNo($claim);
+        $buId = $claim?->warranty?->policy?->business_unit_id ?? (Auth::user()->getActiveBusinessUnitId() ?? 1);
+
+        $snRecord = \App\Models\ProductSerialNumber::with('productAccurate')
+            ->where('serial_number', $imei)
+            ->when($buId, fn($q) => $q->where('business_unit_id', $buId))
+            ->first();
+
+        if ($snRecord) {
+            $snItemNo = $snRecord->item_no ?: ($snRecord->productAccurate?->item_no ?? null);
+            $snProductName = $snRecord->product_name && $snRecord->product_name !== '-'
+                ? $snRecord->product_name
+                : ($snRecord->productAccurate?->name ?? 'Produk Pengganti');
+            $catalogPrice = (float) ($snRecord->productAccurate?->base_price ?? 0);
+
+            // Auto-detect SKU berbeda -> otomatis switch ke 'different'
+            if ($this->replacement_type === 'same' && $originalItemNo && $snItemNo && $snItemNo !== $originalItemNo) {
+                $this->replacement_type = 'different';
+                $this->replacement_item_no = $snItemNo;
+                $this->replacement_product_name = $snProductName;
+                $this->replacement_proyek = $snRecord->productAccurate?->proyek ?? '';
+                $this->replacement_price = $catalogPrice > 0 ? $catalogPrice : (float) $this->original_price;
+                $this->syncUpgradePaymentsFromPrice();
+
+                $this->dispatch('toast', title: 'SKU Berbeda Terdeteksi', message: "IMEI ini bertipe {$snProductName} ({$snItemNo}). Mode otomatis diubah ke Unit Beda (Upgrade/Downgrade) — periksa harga baru!", type: 'warning');
+                return;
+            }
+
+            // Jika SKU sama tapi harga master katalog berbeda dengan harga faktur lama -> tampilkan peringatan
+            if ($catalogPrice > 0 && abs($catalogPrice - (float) $this->original_price) >= 1000 && $this->replacement_type === 'same') {
+                $this->smartPriceWarning = "Harga katalog unit ini Rp " . number_format($catalogPrice, 0, ',', '.') .
+                    " (berbeda dari harga faktur lama Rp " . number_format((float) $this->original_price, 0, ',', '.') .
+                    "). Jika pelanggan tambah/kurang bayar (misal beda grade/kondisi), klik ikon edit pada Harga Unit Pengganti di bawah!";
+            }
+        }
+    }
+
+    // ─── Pengajuan Approval: Batal / Reset Ganti Unit (Rollback) ────────────
+    public function openRollbackModal()
+    {
+        if (!$this->selectedClaimId) return;
+        $claim = WarrantyClaim::find($this->selectedClaimId);
+        if (!$claim) return;
+
+        $svc = app(WarrantyReplacementLifecycleService::class);
+        $guard = $svc->validateCanModifyReplacement($claim);
+        if (!$guard['ok']) {
+            $this->dispatch('toast', title: 'Tidak Dapat Dibatalkan', message: $guard['message'], type: 'error');
+            return;
+        }
+
+        $this->financeContext = $svc->detectFinanceContext($claim, false);
+        $this->rollbackReason = '';
+        $this->resetValidation(['rollbackReason']);
+        $this->showRollbackModal = true;
+    }
+
+    public function closeRollbackModal()
+    {
+        $this->showRollbackModal = false;
+        $this->rollbackReason = '';
+    }
+
+    public function submitRollbackApproval()
+    {
+        $this->validate([
+            'rollbackReason' => 'required|string|min:5|max:500',
+        ], [
+            'rollbackReason.required' => 'Alasan pembatalan/rollback wajib diisi.',
+            'rollbackReason.min' => 'Alasan minimal 5 karakter.',
+        ]);
+
+        $claim = WarrantyClaim::with(['warranty.policy', 'replacement'])->findOrFail($this->selectedClaimId);
+        $svc = app(WarrantyReplacementLifecycleService::class);
+        $guard = $svc->validateCanModifyReplacement($claim);
+        if (!$guard['ok']) {
+            $this->addError('rollbackReason', $guard['message']);
+            return;
+        }
+
+        $orders = $svc->findActiveReplacementOrders($claim);
+        $financeCtx = $svc->detectFinanceContext($claim, false);
+        $buId = $claim->warranty?->policy?->business_unit_id ?? (Auth::user()->getActiveBusinessUnitId() ?? 1);
+        $replacementImei = $claim->replacement?->new_imei
+            ?: $orders['wr_order']?->items?->first()?->serial_number
+            ?: $claim->warranty?->serial_number;
+
+        app(ApprovalService::class)->createRequest([
+            'approvable'       => $claim,
+            'request_type'     => 'WARRANTY_REPLACEMENT_ROLLBACK',
+            'requested_by'     => Auth::id(),
+            'business_unit_id' => $buId,
+            'branch_id'        => Auth::user()->branch_id,
+            'total_amount'     => (float) ($orders['wr_order']?->grand_total ?? $financeCtx['original_order_total'] ?? 0),
+            'reason'           => trim($this->rollbackReason),
+            'payload'          => [
+                'claim_number'                => $claim->claim_number,
+                'old_imei'                    => $claim->serial_number,
+                'replacement_imei'            => $replacementImei,
+                'wr_order_number'             => $orders['wr_order']?->order_number,
+                'ret_order_number'            => $orders['ret_order']?->order_number,
+                'is_finance_order'            => $financeCtx['is_finance'],
+                'finance_payment_method_name' => $financeCtx['finance_payment_method_name'],
+                'finance_customer_no'         => $financeCtx['finance_customer_no'],
+                'reason'                      => trim($this->rollbackReason),
+            ],
+        ]);
+
+        $this->closeRollbackModal();
+        $this->dispatch('toast', title: 'Pengajuan Terkirim', message: 'Pengajuan Batal / Reset Ganti Unit telah dikirim ke Approval Manajer.', type: 'success');
+    }
+
+    // ─── Pengajuan Approval: Koreksi Harga / Upgrade Susulan ────────────────
+    public function openPriceCorrectionModal()
+    {
+        if (!$this->selectedClaimId) return;
+        $claim = WarrantyClaim::with(['warranty.policy'])->find($this->selectedClaimId);
+        if (!$claim) return;
+
+        $svc = app(WarrantyReplacementLifecycleService::class);
+        $guard = $svc->validateCanModifyReplacement($claim);
+        if (!$guard['ok']) {
+            $this->dispatch('toast', title: 'Tidak Dapat Dikoreksi', message: $guard['message'], type: 'error');
+            return;
+        }
+
+        $orders = $svc->findActiveReplacementOrders($claim);
+        if (!$orders['wr_order']) {
+            $this->dispatch('toast', title: 'Order Tidak Ditemukan', message: 'Order pengganti (WR) tidak ditemukan. Gunakan Batal / Reset penuh.', type: 'error');
+            return;
+        }
+
+        $this->financeContext = $svc->detectFinanceContext($claim, false);
+        $this->correctionOriginalPrice = (float) ($orders['ret_order'] ? abs((float) $orders['ret_order']->grand_total) : $this->financeContext['original_order_total']);
+        $this->correctionPreviousPrice = (float) $orders['wr_order']->grand_total;
+        $this->correctionNewPrice = $this->correctionPreviousPrice;
+        $this->correctionReason = '';
+        $this->correctionPaymentRows = [];
+        $this->resetValidation(['correctionNewPrice', 'correctionReason', 'correctionPaymentRows']);
+        $this->showPriceCorrectionModal = true;
+    }
+
+    public function closePriceCorrectionModal()
+    {
+        $this->showPriceCorrectionModal = false;
+        $this->correctionReason = '';
+        $this->correctionPaymentRows = [];
+    }
+
+    public function updatedCorrectionNewPrice($val)
+    {
+        if (is_string($val)) {
+            $clean = preg_replace('/[^0-9]/', '', explode('.', $val)[0]);
+            $this->correctionNewPrice = $clean !== '' ? (float) $clean : 0;
+        }
+        $diff = (float) $this->correctionNewPrice - (float) $this->correctionOriginalPrice;
+        if ($diff > 0) {
+            if (empty($this->correctionPaymentRows)) {
+                $this->correctionPaymentRows = [[
+                    'bank_no' => $this->bank_no ?: '10.02.103',
+                    'amount'  => $diff,
+                ]];
+            } elseif (count($this->correctionPaymentRows) === 1) {
+                $this->correctionPaymentRows[0]['amount'] = $diff;
+            }
+        } else {
+            $this->correctionPaymentRows = [];
+        }
+    }
+
+    public function addCorrectionPaymentRow()
+    {
+        $diff = max(0, (float) $this->correctionNewPrice - (float) $this->correctionOriginalPrice);
+        $allocated = collect($this->correctionPaymentRows)->sum(fn($r) => (float) ($r['amount'] ?? 0));
+        $remaining = max(0, $diff - $allocated);
+        $this->correctionPaymentRows[] = [
+            'bank_no' => $this->bank_no ?: '10.02.103',
+            'amount'  => $remaining,
+        ];
+    }
+
+    public function removeCorrectionPaymentRow($index)
+    {
+        if (isset($this->correctionPaymentRows[$index]) && count($this->correctionPaymentRows) > 1) {
+            unset($this->correctionPaymentRows[$index]);
+            $this->correctionPaymentRows = array_values($this->correctionPaymentRows);
+        }
+    }
+
+    public function submitPriceCorrectionApproval()
+    {
+        $this->validate([
+            'correctionNewPrice' => 'required|numeric|min:0',
+            'correctionReason'   => 'required|string|min:5|max:500',
+        ], [
+            'correctionNewPrice.required' => 'Harga baru wajib diisi.',
+            'correctionReason.required'   => 'Alasan koreksi wajib diisi.',
+            'correctionReason.min'        => 'Alasan koreksi minimal 5 karakter.',
+        ]);
+
+        $newPrice = (float) $this->correctionNewPrice;
+        $prevPrice = (float) $this->correctionPreviousPrice;
+        $origPrice = (float) $this->correctionOriginalPrice;
+
+        if (abs($newPrice - $prevPrice) < 0.01) {
+            $this->addError('correctionNewPrice', 'Harga baru harus berbeda dari harga yang tercatat saat ini.');
+            return;
+        }
+
+        $claim = WarrantyClaim::with(['warranty.policy.businessUnit'])->findOrFail($this->selectedClaimId);
+        $svc = app(WarrantyReplacementLifecycleService::class);
+        $guard = $svc->validateCanModifyReplacement($claim);
+        if (!$guard['ok']) {
+            $this->addError('correctionReason', $guard['message']);
+            return;
+        }
+
+        $newDiff = $newPrice - $origPrice;
+        $buCode = $claim->warranty?->policy?->businessUnit?->code ?? 'syihab';
+        $bankLabels = \App\Models\AccurateGlAccount::where('account_type', 'CASH_BANK')
+            ->where('database_source', $buCode)
+            ->pluck('name', 'account_no');
+
+        $cleanRows = [];
+        if ($newDiff > 0) {
+            $sum = 0.0;
+            foreach ($this->correctionPaymentRows as $row) {
+                $bNo = trim((string) ($row['bank_no'] ?? ''));
+                $amt = (float) ($row['amount'] ?? 0);
+                if ($bNo === '' || $amt <= 0) {
+                    $this->addError('correctionPaymentRows', 'Setiap baris pembayaran wajib memilih Bank/Kas dan nominal > 0.');
+                    return;
+                }
+                $sum += $amt;
+                $cleanRows[] = [
+                    'bank_no'    => $bNo,
+                    'bank_label' => $bNo . ' - ' . ($bankLabels[$bNo] ?? $bNo),
+                    'amount'     => $amt,
+                ];
+            }
+            if (empty($cleanRows) || abs($sum - $newDiff) > 1) {
+                $this->addError('correctionPaymentRows', 'Total pembayaran bank (Rp ' . number_format($sum, 0, ',', '.') . ') harus sama dengan selisih Upgrade (Rp ' . number_format($newDiff, 0, ',', '.') . ').');
+                return;
+            }
+        }
+
+        $financeCtx = $svc->detectFinanceContext($claim, false);
+        $buId = $claim->warranty?->policy?->business_unit_id ?? (Auth::user()->getActiveBusinessUnitId() ?? 1);
+
+        app(ApprovalService::class)->createRequest([
+            'approvable'       => $claim,
+            'request_type'     => 'WARRANTY_REPLACEMENT_PRICE_CORRECTION',
+            'requested_by'     => Auth::id(),
+            'business_unit_id' => $buId,
+            'branch_id'        => Auth::user()->branch_id,
+            'total_amount'     => abs($newDiff) > 0 ? abs($newDiff) : $newPrice,
+            'reason'           => trim($this->correctionReason),
+            'payload'          => [
+                'claim_number'                => $claim->claim_number,
+                'original_price'              => $origPrice,
+                'previous_price'              => $prevPrice,
+                'new_price'                   => $newPrice,
+                'new_diff'                    => $newDiff,
+                'payment_rows'                => $cleanRows,
+                'is_finance_order'            => $financeCtx['is_finance'],
+                'finance_payment_method_name' => $financeCtx['finance_payment_method_name'],
+                'finance_customer_no'         => $financeCtx['finance_customer_no'],
+                'reason'                      => trim($this->correctionReason),
+            ],
+        ]);
+
+        $this->closePriceCorrectionModal();
+        $this->dispatch('toast', title: 'Pengajuan Terkirim', message: 'Pengajuan Koreksi Harga Ganti Unit telah dikirim ke Approval Manajer.', type: 'success');
     }
 
     public function render()
@@ -624,22 +1043,30 @@ class ClaimManagement extends Component
         $banks = collect();
         $selectedClaimObj = null;
         if ($this->selectedClaimId) {
-            $selectedClaimObj = $claims->firstWhere('id', $this->selectedClaimId)
-                ?? WarrantyClaim::with(['warranty.policy.businessUnit', 'customer', 'warranty.orderItem.order', 'warranty.orderItem.variant'])->find($this->selectedClaimId);
+            $selectedClaimObj = WarrantyClaim::with(['warranty.policy.businessUnit', 'customer', 'warranty.orderItem.order', 'warranty.orderItem.variant', 'resetLogs.actor', 'resetLogs.approver'])->find($this->selectedClaimId);
 
             if ($selectedClaimObj) {
                 $businessUnitCode = $selectedClaimObj->warranty->policy->businessUnit->code ?? 'syihab';
 
                 $banks = \App\Models\AccurateGlAccount::where('account_type', 'CASH_BANK')
                     ->where('database_source', $businessUnitCode)
+                    ->orderBy('name')
                     ->get();
             }
         }
 
         $hasPendingApproval = false;
+        $hasPendingLifecycleApproval = false;
         if ($selectedClaimObj) {
             $hasPendingApproval = \App\Models\ApprovalRequest::where('approvable_type', WarrantyClaim::class)
                 ->where('approvable_id', $selectedClaimObj->id)
+                ->where('request_type', 'WARRANTY_REPLACEMENT')
+                ->where('status', 'PENDING')
+                ->exists();
+
+            $hasPendingLifecycleApproval = \App\Models\ApprovalRequest::where('approvable_type', WarrantyClaim::class)
+                ->where('approvable_id', $selectedClaimObj->id)
+                ->whereIn('request_type', ['WARRANTY_REPLACEMENT_ROLLBACK', 'WARRANTY_REPLACEMENT_PRICE_CORRECTION'])
                 ->where('status', 'PENDING')
                 ->exists();
         }
@@ -648,7 +1075,8 @@ class ClaimManagement extends Component
             'claims' => $claims,
             'banks' => $banks,
             'selectedClaimObj' => $selectedClaimObj,
-            'hasPendingApproval' => $hasPendingApproval
+            'hasPendingApproval' => $hasPendingApproval,
+            'hasPendingLifecycleApproval' => $hasPendingLifecycleApproval,
         ])->layout('layouts.z');
     }
 }

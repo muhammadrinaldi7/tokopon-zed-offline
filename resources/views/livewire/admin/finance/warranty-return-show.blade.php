@@ -270,6 +270,35 @@
                     </p>
                 </div>
 
+                {{-- GUARD KHUSUS PEMBAYARAN FINANCE --}}
+                @if (!empty($financeContext['is_finance']))
+                    @php
+                        $finPaid = $financeContext['is_finance_paid'] ?? null;
+                        $finOwing = (float) ($financeContext['invoice_prime_owing'] ?? 0);
+                    @endphp
+                    <div class="rounded-3xl p-5 border-2 shadow-sm {{ $finPaid === false ? 'bg-rose-50 border-rose-300' : 'bg-amber-50 border-amber-300' }} space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider {{ $finPaid === false ? 'bg-rose-600 text-white' : 'bg-amber-600 text-white' }}">
+                                TRANSAKSI ASLI FINANCE: {{ $financeContext['finance_payment_method_name'] ?? 'FINANCE' }}
+                            </span>
+                            @if ($finPaid === true)
+                                <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase">Sudah Cair / Lunas</span>
+                            @elseif ($finPaid === false)
+                                <span class="px-2 py-0.5 rounded bg-rose-200 text-rose-900 text-[10px] font-black uppercase animate-pulse">Piutang Belum Cair</span>
+                            @endif
+                        </div>
+                        <p class="text-xs {{ $finPaid === false ? 'text-rose-900' : 'text-amber-900' }} leading-relaxed">
+                            Faktur Asli: <strong class="font-mono">{{ $financeContext['original_invoice_no'] ?? '-' }}</strong>
+                            (Customer Accurate: <strong class="font-mono">{{ $financeContext['finance_customer_no'] ?? '-' }}</strong>).
+                            @if ($finPaid === false)
+                                <br><strong>PERINGATAN KERAS:</strong> Sisa piutang Finance di Accurate masih <strong>Rp {{ number_format($finOwing, 0, ',', '.') }}</strong>. Jangan cairkan refund tunai ke customer jika kontrak Finance sedang dibatalkan/direvisi!
+                            @elseif ($finPaid === true)
+                                <br>Dana dari pihak Finance pada faktur asli sudah berstatus <strong>Lunas/Cair</strong> di Accurate sehingga aman diproses refund selisih ke customer.
+                            @endif
+                        </p>
+                    </div>
+                @endif
+
                 @if ($claim->status === 'completed')
                     {{-- Detail Transaksi Selesai --}}
                     <div class="bg-white rounded-3xl shadow-xl shadow-neutral-200/40 border border-neutral-100 overflow-hidden">
@@ -482,6 +511,21 @@
                                         <span class="text-xs text-rose-500 mt-1 block font-bold">{{ $message }}</span>
                                     @enderror
                                 </div>
+
+                                @if (($financeContext['is_finance'] ?? false) && ($financeContext['is_finance_paid'] === false))
+                                    <div class="p-4 bg-rose-50 border-2 border-rose-300 rounded-2xl">
+                                        <label class="flex items-start gap-3 cursor-pointer">
+                                            <input type="checkbox" wire:model.live="confirmFinanceDowngrade"
+                                                class="mt-1 w-4 h-4 text-rose-600 border-rose-400 rounded focus:ring-rose-500">
+                                            <span class="text-xs font-bold text-rose-900 leading-relaxed">
+                                                Saya telah memverifikasi bahwa kontrak <strong>{{ $financeContext['finance_payment_method_name'] ?? 'Finance' }}</strong> tetap dicairkan penuh ke toko dan tidak dibatalkan/direvisi oleh pihak Finance, sehingga aman mentransfer refund Rp {{ number_format($refundAmount, 0, ',', '.') }} ke customer.
+                                            </span>
+                                        </label>
+                                        @error('confirmFinanceDowngrade')
+                                            <span class="text-xs text-rose-600 mt-1.5 block font-black">{{ $message }}</span>
+                                        @enderror
+                                    </div>
+                                @endif
                             @endif
 
                             <div class="pt-4 border-t border-neutral-100">

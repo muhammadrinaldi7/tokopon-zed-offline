@@ -10,6 +10,8 @@ use App\Approvals\Handlers\WarrantyExtensionHandler;
 use App\Approvals\Handlers\StockAdjustmentApprovalHandler;
 use App\Approvals\Handlers\StockOpnameApprovalHandler;
 use App\Approvals\Handlers\WarrantyReplacementHandler;
+use App\Approvals\Handlers\WarrantyReplacementRollbackHandler;
+use App\Approvals\Handlers\WarrantyReplacementPriceCorrectionHandler;
 use App\Approvals\Handlers\WarrantyExtraClaimHandler;
 use App\Approvals\Handlers\SwitchWarrantyApprovalHandler;
 use App\Http\Controllers\ApprovalController;
@@ -31,9 +33,11 @@ class ApprovalService
         'ORDER_CANCELLATION'   => OrderCancellationHandler::class,
         'cancellation'         => OrderCancellationHandler::class,
         'SELL_PHONE_APPROVAL'  => SellPhoneApprovalHandler::class,
-        'WARRANTY_EXTENSION'   => WarrantyExtensionHandler::class,
-        'WARRANTY_EXTRA_CLAIM' => WarrantyExtraClaimHandler::class,
-        'WARRANTY_REPLACEMENT' => WarrantyReplacementHandler::class,
+        'WARRANTY_EXTENSION'                   => WarrantyExtensionHandler::class,
+        'WARRANTY_EXTRA_CLAIM'                 => WarrantyExtraClaimHandler::class,
+        'WARRANTY_REPLACEMENT'                 => WarrantyReplacementHandler::class,
+        'WARRANTY_REPLACEMENT_ROLLBACK'        => WarrantyReplacementRollbackHandler::class,
+        'WARRANTY_REPLACEMENT_PRICE_CORRECTION'=> WarrantyReplacementPriceCorrectionHandler::class,
         'CUSTOM_CASHBACK'      => CustomCashbackHandler::class,
         'STOCK_OPNAME_REPORT'  => StockOpnameApprovalHandler::class,
         'STOCK_ADJUSTMENT'     => StockAdjustmentApprovalHandler::class,
@@ -72,7 +76,7 @@ class ApprovalService
         }
 
         // 2. Fallback: Ambil aturan Global Default (business_unit_id IS NULL)
-        return ApprovalRule::with('role')
+        $globalRules = ApprovalRule::with('role')
             ->where('module', $module)
             ->whereNull('business_unit_id')
             ->when($amount !== null, function ($q) use ($amount) {
@@ -88,6 +92,21 @@ class ApprovalService
             })
             ->orderBy('level', 'asc')
             ->get();
+
+        if ($globalRules->isNotEmpty()) {
+            return $globalRules;
+        }
+
+        // 3. Fallback modul turunan Warranty Replacement -> WARRANTY_REPLACEMENT -> ORDER_CANCELLATION
+        if (in_array($module, ['WARRANTY_REPLACEMENT_ROLLBACK', 'WARRANTY_REPLACEMENT_PRICE_CORRECTION'], true)) {
+            $fallback = $this->resolveRules('WARRANTY_REPLACEMENT', $businessUnitId, $amount, $branchId);
+            if ($fallback->isNotEmpty()) {
+                return $fallback;
+            }
+            return $this->resolveRules('ORDER_CANCELLATION', $businessUnitId, $amount, $branchId);
+        }
+
+        return $globalRules;
     }
 
     /**

@@ -10,6 +10,7 @@ use App\Models\AccurateGlAccount;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use App\Services\AccurateService;
+use App\Services\WarrantyReplacementLifecycleService;
 
 class WarrantyReturnShow extends Component
 {
@@ -29,12 +30,17 @@ class WarrantyReturnShow extends Component
     public $isDowngrade = false;
     public $refundAmount = 0;
 
+    // Guard Khusus Pembayaran FINANCE
+    public array $financeContext = [];
+    public bool $confirmFinanceDowngrade = false;
+
     public function mount(WarrantyClaim $claim)
     {
-        $this->claim = $claim->load(['warranty.orderItem.variant', 'customer.profile', 'customer.bankAccounts', 'warranty.policy.businessUnit', 'claimedBy.branch']);
+        $this->claim = $claim->load(['warranty.orderItem.variant', 'customer.profile', 'customer.bankAccounts', 'warranty.policy.businessUnit', 'claimedBy.branch', 'resetLogs.actor', 'resetLogs.approver']);
 
         $this->isDowngrade = $this->claim->status === 'waiting_refund';
         $this->refundAmount = $this->claim->refund_amount ?? 0;
+        $this->financeContext = app(WarrantyReplacementLifecycleService::class)->detectFinanceContext($this->claim, true);
 
         // Load bank based on Business Unit
         $businessUnitCode = $this->claim->warranty->policy->businessUnit->code ?? 'syihab';
@@ -115,13 +121,20 @@ class WarrantyReturnShow extends Component
         // Jika Refund (Uang Keluar), wajib upload bukti transfer sesuai diskusi ("refund saja")
         if ($this->isDowngrade) {
             $rules['paymentReceipt'] = 'required|image|max:5120'; // max 5MB
+
+            // Guard Khusus Finance: jika transaksi asli Finance dan piutang Finance di Accurate BELUM LUNAS (primeOwing > 0),
+            // wajib mencentang konfirmasi eksplisit agar tidak terjadi kerugian dobel!
+            if (($this->financeContext['is_finance'] ?? false) && ($this->financeContext['is_finance_paid'] === false)) {
+                $rules['confirmFinanceDowngrade'] = 'accepted';
+            }
         }
 
         $this->validate($rules, [
             'selectedBankNo.required' => 'Pilih akun bank asal toko terlebih dahulu.',
             'paymentReceipt.required' => 'Bukti transfer wajib diunggah untuk proses refund.',
             'paymentReceipt.image' => 'File harus berupa gambar.',
-            'paymentReceipt.max' => 'Ukuran gambar maksimal 5MB.'
+            'paymentReceipt.max' => 'Ukuran gambar maksimal 5MB.',
+            'confirmFinanceDowngrade.accepted' => 'Wajib centang konfirmasi status kontrak Finance sebelum mencairkan refund.',
         ]);
 
         try {
