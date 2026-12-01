@@ -567,8 +567,7 @@
                 $maxQcStep = $categories->count() + 1;
             @endphp
 
-            <div x-data="{ qcStep: 0 }"
-                @set-qc-step.window="qcStep = $event.detail.qcStep"
+            <div x-data="{ qcStep: 0 }" @set-qc-step.window="qcStep = $event.detail.qcStep"
                 class="bg-white p-4 md:p-6 rounded-2xl shadow-sm border border-neutral-100 relative">
 
                 {{-- Progress Bar QC --}}
@@ -624,15 +623,15 @@
                                 @endphp
 
                                 <div x-data="{
-                                        localPreview: null,
-                                        triggerCamera() {
-                                            this.localPreview = null;
-                                            if (this.$refs.fileInput) {
-                                                this.$refs.fileInput.value = '';
-                                                this.$refs.fileInput.click();
-                                            }
+                                    localPreview: null,
+                                    triggerCamera() {
+                                        this.localPreview = null;
+                                        if (this.$refs.fileInput) {
+                                            this.$refs.fileInput.value = '';
+                                            this.$refs.fileInput.click();
                                         }
-                                    }"
+                                    }
+                                }"
                                     @reset-missing-photo-previews.window="if ($event.detail.slots && $event.detail.slots.includes('{{ $propertyName }}')) { localPreview = null; }"
                                     @reset-photo-slot.window="if ($event.detail.property === '{{ $propertyName }}') { localPreview = null; }"
                                     class="relative aspect-square rounded-3xl overflow-hidden transition-all duration-300 group
@@ -682,7 +681,8 @@
                                     {{-- TOMBOL UPLOAD KAMERA --}}
                                     <label x-show="!localPreview || {{ $hasError ? 'true' : 'false' }}"
                                         class="absolute inset-0 flex flex-col items-center justify-center p-3 text-center select-none overflow-hidden cursor-pointer z-10">
-                                        <input type="file" x-ref="fileInput" accept="image/*" capture="environment" class="hidden"
+                                        <input type="file" x-ref="fileInput" accept="image/*"
+                                            capture="environment" class="hidden"
                                             @change="if($event.target.files.length > 0) { localPreview = URL.createObjectURL($event.target.files[0]); } customCompressHandler($event, '{{ $propertyName }}')">
                                         <div
                                             class="absolute inset-0 flex items-center justify-center z-0 group-hover:scale-110 transition-transform duration-300">
@@ -701,18 +701,23 @@
 
                                     {{-- OVERLAY JIKA TERJADI ERROR (DILENGKAPI TOMBOL ULANGI UPLOAD) --}}
                                     @error($propertyName)
-                                        <div
-                                            @click="triggerCamera(); $wire.removePhoto('{{ $propertyName }}')"
+                                        <div @click="triggerCamera(); $wire.removePhoto('{{ $propertyName }}')"
                                             class="absolute inset-0 bg-rose-950/85 backdrop-blur-xs text-white p-3 z-40 flex flex-col items-center justify-center text-center cursor-pointer transition-all duration-200 hover:bg-rose-900/90"
                                             title="Klik untuk ambil ulang foto">
-                                            <div class="w-7 h-7 rounded-full bg-rose-500 text-white flex items-center justify-center mb-1 shadow-sm shrink-0">
-                                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"
+                                            <div
+                                                class="w-7 h-7 rounded-full bg-rose-500 text-white flex items-center justify-center mb-1 shadow-sm shrink-0">
+                                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor"
+                                                    viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round"
+                                                        stroke-width="2.5"
                                                         d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                                                 </svg>
                                             </div>
-                                            <span class="text-[9.5px] font-black uppercase text-rose-300 tracking-wider">Gagal Upload</span>
-                                            <span class="text-[9.5px] font-bold text-white leading-tight mt-0.5 line-clamp-2 px-1 max-w-full">
+                                            <span
+                                                class="text-[9.5px] font-black uppercase text-rose-300 tracking-wider">Gagal
+                                                Upload</span>
+                                            <span
+                                                class="text-[9.5px] font-bold text-white leading-tight mt-0.5 line-clamp-2 px-1 max-w-full">
                                                 {{ $message }}
                                             </span>
 
@@ -720,8 +725,10 @@
                                             <button type="button"
                                                 @click.stop="triggerCamera(); $wire.removePhoto('{{ $propertyName }}')"
                                                 class="mt-2 px-2.5 py-1 bg-white text-rose-700 hover:bg-rose-50 rounded-xl text-[10px] font-black shadow-md flex items-center gap-1.5 transition-all hover:scale-105 active:scale-95 cursor-pointer shrink-0">
-                                                <svg class="w-3 h-3 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"
+                                                <svg class="w-3 h-3 text-rose-600" fill="none" stroke="currentColor"
+                                                    viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round"
+                                                        stroke-width="2.5"
                                                         d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                                                 </svg>
                                                 <span>Ambil Ulang</span>
@@ -1299,13 +1306,15 @@
                         </div>
 
                         {{-- Section: Pilihan Mode Transaksi (Jual Putus vs Tukar Tambah / Trade-In) --}}
-                        <div class="p-5 bg-linear-to-br from-indigo-50/80 to-purple-50/70 rounded-3xl border border-indigo-200/70 space-y-3">
+                        <div
+                            class="p-5 bg-linear-to-br from-indigo-50/80 to-purple-50/70 rounded-3xl border border-indigo-200/70 space-y-3">
                             <div class="flex items-center justify-between">
                                 <p class="text-xs font-black text-indigo-800 uppercase tracking-widest">
                                     Jenis Transaksi Pembelian
                                 </p>
                                 @if ($isTradeIn)
-                                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-600 text-white uppercase tracking-wider">
+                                    <span
+                                        class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-600 text-white uppercase tracking-wider">
                                         Mode Trade-In Aktif
                                     </span>
                                 @endif
@@ -1313,18 +1322,27 @@
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <button type="button" wire:click="$set('isTradeIn', false)"
                                     class="p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer {{ !$isTradeIn ? 'bg-white border-neutral-900 shadow-sm' : 'bg-white/60 border-neutral-200 hover:bg-white text-neutral-600' }}">
-                                    <div class="font-black text-sm text-neutral-900">Jual Putus (SellPhone Biasa)</div>
-                                    <div class="text-[11px] text-neutral-500 mt-0.5">Uang ditransfer penuh oleh Finance ke rekening customer.</div>
+                                    <div class="font-black text-sm text-neutral-900">Jual Saja</div>
+                                    <div class="text-[11px] text-neutral-500 mt-0.5">Uang ditransfer penuh oleh Finance
+                                        ke rekening customer.</div>
                                 </button>
                                 <button type="button" wire:click="$set('isTradeIn', true)"
                                     class="p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer {{ $isTradeIn ? 'bg-indigo-600 border-indigo-700 text-white shadow-md shadow-indigo-600/20' : 'bg-white/60 border-indigo-200 hover:bg-white text-neutral-700' }}">
-                                    <div class="font-black text-sm {{ $isTradeIn ? 'text-white' : 'text-indigo-900' }}">Tukar Tambah (Trade-In GSK)</div>
-                                    <div class="text-[11px] {{ $isTradeIn ? 'text-indigo-100' : 'text-neutral-500' }} mt-0.5">Potong langsung di POS Kasir tanpa transfer bolak-balik.</div>
+                                    <div
+                                        class="font-black text-sm {{ $isTradeIn ? 'text-white' : 'text-indigo-900' }}">
+                                        Tukar Tambah</div>
+                                    <div
+                                        class="text-[11px] {{ $isTradeIn ? 'text-indigo-100' : 'text-neutral-500' }} mt-0.5">
+                                        Potong langsung di POS Kasir tanpa transfer bolak-balik.</div>
                                 </button>
                             </div>
                             @if ($isTradeIn)
-                                <div class="text-xs text-indigo-900 bg-white/80 border border-indigo-200 rounded-xl p-3 leading-relaxed">
-                                    <strong>Alur Trade-In:</strong> Setelah pengajuan ini disetujui (Approved), status menjadi <strong>Siap Trade-In</strong> dan langsung bisa ditarik di layar <strong>POS Kasir</strong>. Rekening bank customer di bawah bersifat <strong>opsional</strong> (hanya diperlukan jika HP target lebih murah / Downgrade).
+                                <div
+                                    class="text-xs text-indigo-900 bg-white/80 border border-indigo-200 rounded-xl p-3 leading-relaxed">
+                                    <strong>Alur Trade-In:</strong> Setelah pengajuan ini disetujui (Approved), status
+                                    menjadi <strong>Siap Trade-In</strong> dan langsung bisa ditarik di layar
+                                    <strong>POS Kasir</strong>. Rekening bank customer di bawah bersifat
+                                    <strong>opsional</strong> (hanya diperlukan jika HP target lebih murah / Downgrade).
                                 </div>
                             @endif
                         </div>
@@ -1333,7 +1351,9 @@
                         <div class="p-6 bg-neutral-50 rounded-3xl border border-neutral-100 space-y-4">
                             <div class="flex items-center justify-between">
                                 <p class="text-xs font-black text-neutral-400 uppercase tracking-widest">
-                                    Informasi Rekening Transfer User @if($isTradeIn) <span class="text-indigo-600">(Opsional untuk Upgrade/Impas)</span> @endif
+                                    Informasi Rekening Transfer User @if ($isTradeIn)
+                                        <span class="text-indigo-600">(Opsional untuk Upgrade/Impas)</span>
+                                    @endif
                                 </p>
                                 @if ($isExistingUserFound)
                                     <span class="text-[10px] font-bold text-neutral-500">
@@ -1353,7 +1373,8 @@
                                             @php
                                                 $isSelectedBank =
                                                     (!empty($bankItem['id']) && $selectedBankId == $bankItem['id']) ||
-                                                    ($bank_name === $bankItem['bank_name'] && $account_number == $bankItem['account_number']);
+                                                    ($bank_name === $bankItem['bank_name'] &&
+                                                        $account_number == $bankItem['account_number']);
                                             @endphp
                                             <button type="button"
                                                 wire:click="selectBankAccount({{ $bankItem['id'] ?? 'null' }})"
@@ -1383,8 +1404,12 @@
                                 <div class="flex flex-col gap-1">
                                     <label for="bank_name"
                                         class="text-[10px] font-black text-neutral-500 uppercase tracking-widest">Nama
-                                        Bank @if(!$isTradeIn)<span class="text-rose-500">*</span>@endif</label>
-                                    <input type="text" id="bank_name" wire:model="bank_name" @if(!$isTradeIn) required @endif
+                                        Bank @if (!$isTradeIn)
+                                            <span class="text-rose-500">*</span>
+                                        @endif
+                                    </label>
+                                    <input type="text" id="bank_name" wire:model="bank_name"
+                                        @if (!$isTradeIn) required @endif
                                         class="w-full px-4 py-3 text-sm bg-white border @error('bank_name') border-red-500 @else border-neutral-200 @enderror rounded-xl focus:outline-none focus:border-[#D3AD7B] focus:ring-4 focus:ring-[#D3AD7B]/20 transition-colors"
                                         placeholder="Masukkan Nama Bank">
                                     @error('bank_name')
@@ -1396,8 +1421,12 @@
                                 <div class="flex flex-col gap-1">
                                     <label for="account_number"
                                         class="text-[10px] font-black text-neutral-500 uppercase tracking-widest">Nomor
-                                        Rekening @if(!$isTradeIn)<span class="text-rose-500">*</span>@endif</label>
-                                    <input type="number" id="account_number" wire:model="account_number" @if(!$isTradeIn) required @endif
+                                        Rekening @if (!$isTradeIn)
+                                            <span class="text-rose-500">*</span>
+                                        @endif
+                                    </label>
+                                    <input type="number" id="account_number" wire:model="account_number"
+                                        @if (!$isTradeIn) required @endif
                                         class="w-full px-4 py-3 text-sm bg-white border @error('account_number') border-red-500 @else border-neutral-200 @enderror rounded-xl focus:outline-none focus:border-[#D3AD7B] focus:ring-4 focus:ring-[#D3AD7B]/20 transition-colors"
                                         placeholder="Contoh: 3121321312312">
                                     @error('account_number')
@@ -1409,8 +1438,12 @@
                                 <div class="flex flex-col gap-1 md:col-span-2">
                                     <label for="account_name"
                                         class="text-[10px] font-black text-neutral-500 uppercase tracking-widest">Nama
-                                        Pemilik Rekening @if(!$isTradeIn)<span class="text-rose-500">*</span>@endif</label>
-                                    <input type="text" id="account_name" wire:model="account_name" @if(!$isTradeIn) required @endif
+                                        Pemilik Rekening @if (!$isTradeIn)
+                                            <span class="text-rose-500">*</span>
+                                        @endif
+                                    </label>
+                                    <input type="text" id="account_name" wire:model="account_name"
+                                        @if (!$isTradeIn) required @endif
                                         class="w-full px-4 py-3 text-sm bg-white border @error('account_name') border-red-500 @else border-neutral-200 @enderror rounded-xl focus:outline-none focus:border-[#D3AD7B] focus:ring-4 focus:ring-[#D3AD7B]/20 transition-colors"
                                         placeholder="Contoh: Nama Pemilik Rekening">
                                     @error('account_name')
@@ -1609,15 +1642,22 @@
                             </ul>
                             @php
                                 $hasPhotoErrors = false;
-                                foreach (['depan', 'belakang', 'kiri', 'kanan', 'atas', 'bawah', 'box', 'kelengkapan'] as $k) {
-                                    if ($errors->has('photo_' . $k)) { $hasPhotoErrors = true; break; }
+                                foreach (
+                                    ['depan', 'belakang', 'kiri', 'kanan', 'atas', 'bawah', 'box', 'kelengkapan']
+                                    as $k
+                                ) {
+                                    if ($errors->has('photo_' . $k)) {
+                                        $hasPhotoErrors = true;
+                                        break;
+                                    }
                                 }
                             @endphp
                             @if ($hasPhotoErrors)
                                 <div class="mt-2.5 pt-2 border-t border-rose-200/80 flex justify-end">
                                     <button type="button" @click="step = 2; $dispatch('set-qc-step', { qcStep: 0 })"
                                         class="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-800 bg-rose-100 hover:bg-rose-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer">
-                                        <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor"
+                                            viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                                 d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"

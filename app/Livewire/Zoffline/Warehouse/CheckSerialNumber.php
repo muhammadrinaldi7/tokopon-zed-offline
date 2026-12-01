@@ -28,10 +28,17 @@ class CheckSerialNumber extends Component
         ]);
 
         $this->hasSearched = true;
+        $trimmed = trim($this->keyword);
+        $activeBuId = \Illuminate\Support\Facades\Auth::user()?->getActiveBusinessUnitId();
 
-        $this->result = ProductSerialNumber::with(['warehouse', 'productAccurate', 'businessUnit'])
-            ->where('serial_number', trim($this->keyword))
-            ->first();
+        $matches = ProductSerialNumber::with(['warehouse', 'productAccurate', 'businessUnit'])
+            ->where('serial_number', $trimmed)
+            ->orderByDesc('id')
+            ->get();
+
+        $this->result = $activeBuId
+            ? ($matches->firstWhere('business_unit_id', $activeBuId) ?? $matches->first())
+            : $matches->first();
 
         // Reset the input so scanner can scan the next one easily
         $this->keyword = '';

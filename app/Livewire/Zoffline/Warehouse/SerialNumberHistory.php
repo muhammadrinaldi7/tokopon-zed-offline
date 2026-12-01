@@ -2,117 +2,82 @@
 
 namespace App\Livewire\Zoffline\Warehouse;
 
-use App\Models\ProductSerialNumber;
-use App\Models\OrderItem;
-use App\Models\MigrationInvoiceItem;
-use Livewire\Component;
+use App\Services\SerialNumberHistoryService;
+use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Component;
 
 #[Layout('layouts.z', ['title' => 'Riwayat Serial Number'])]
 class SerialNumberHistory extends Component
 {
-    public $sn = '';
+    public string $sn = '';
     public $productSn = null;
-    public $history = [];
+    public $allProductSns = [];
+    public array $history = [];
+    public ?array $latestStockEvent = null;
+    public $latestWarranty = null;
+    public array $anomalies = [];
+    public array $summary = [];
 
+    // Filter & Urutan Timeline
+    public string $filterMode = 'valid'; // valid | all | qc_warranty | warehouse
+    public string $sortOrder = 'desc';   // desc (Terbaru di Atas) | asc (Terlama di Atas)
 
     public function mount()
     {
-        $this->sn = request()->query('sn', '');
+        $this->sn = trim((string) request()->query('sn', ''));
         $this->loadHistory();
     }
 
     public function loadHistory()
     {
-        $this->history = [];
+        $activeBuId = Auth::user()?->getActiveBusinessUnitId();
+        $data = app(SerialNumberHistoryService::class)->build($this->sn, $activeBuId);
 
-        // 1. Dapatkan data awal (Inbound / Beli) dari product_serial_numbers
-        $this->productSn = ProductSerialNumber::with(['vendor', 'warehouse', 'productAccurate'])
-            ->where('serial_number', $this->sn)
-            ->first();
+        $this->productSn = $data['product_sn'];
+        $this->allProductSns = $data['all_product_sns'];
+        $this->history = $data['events'];
+        $this->latestStockEvent = $data['latest_stock_event'];
+        $this->latestWarranty = $data['latest_warranty'];
+        $this->anomalies = $data['anomalies'];
+        $this->summary = $data['summary'];
+    }
 
-        if ($this->productSn) {
-            $this->history[] = [
-                'type' => 'inbound',
-                'title' => 'Barang Masuk / Terdaftar',
-                'date' => $this->productSn->created_at,
-                'price' => $this->productSn->hpp,
-                'actor' => $this->productSn->vendor ? $this->productSn->vendor->vendor_name : 'Vendor Tidak Diketahui',
-                'notes' => 'Tercatat di gudang: ' . ($this->productSn->warehouse ? $this->productSn->warehouse->name : '-'),
-                'doc_link' => null,
-                'icon' => 'login' // just a flag for blade
-            ];
+    public function setFilterMode(string $mode): void
+    {
+        if (in_array($mode, ['valid', 'all', 'qc_warranty', 'warehouse'], true)) {
+            $this->filterMode = $mode;
+        }
+    }
+
+    public function toggleSortOrder(): void
+    {
+        $this->sortOrder = $this->sortOrder === 'desc' ? 'asc' : 'desc';
+    }
+
+    #[Computed]
+    public function filteredHistory(): array
+    {
+        $items = collect($this->history);
+
+        if ($this->filterMode === 'valid') {
+            $items = $items->filter(fn($item) => $item['group'] === 'valid');
+        } elseif ($this->filterMode === 'qc_warranty') {
+            $items = $items->filter(fn($item) => $item['group'] === 'qc_warranty' || in_array($item['type'], ['warranty_replacement', 'return_in'], true));
+        } elseif ($this->filterMode === 'warehouse') {
+            $items = $items->filter(fn($item) => $item['group'] === 'warehouse' || $item['type'] === 'inbound');
         }
 
-        // 2. Dapatkan data Penjualan dari OrderItem
-        $orderItems = OrderItem::with(['order.user', 'order.handledBy'])
-            ->where('serial_number', 'like', '%' . $this->sn . '%')
-            ->get();
+        $items = $items->values()->all();
 
-        foreach ($orderItems as $item) {
-            $sns = array_map('trim', explode(',', $item->serial_number ?? ''));
-            if (in_array($this->sn, $sns)) {
-                $sellingPrice = (float)$item->price_at_checkout;
-                $profit = null;
-                if ($this->productSn && $this->productSn->hpp > 0) {
-                    $profit = $sellingPrice - $this->productSn->hpp;
-                }
-
-                $customerName = $item->order && $item->order->user ? $item->order->user->name : 'Pelanggan Umum';
-                $soNumber = $item->order ? $item->order->accurate_so_number : '-';
-
-                $orderDate = $item->order ? $item->order->created_at : $item->created_at;
-
-                $this->history[] = [
-                    'type' => 'outbound',
-                    'title' => 'Penjualan',
-                    'date' => $orderDate,
-                    'price' => $sellingPrice,
-                    'profit' => $profit,
-                    'actor' => $customerName,
-                    'notes' => "Nomor Invoice Accurate: {$soNumber}",
-                    'doc_link' => $item->order ? route('admin.sales-orders.show', $item->order->id) : null,
-                    'icon' => 'logout'
-                ];
-            }
-        }
-
-        // 3. Dapatkan data Penjualan Lama dari MigrationInvoiceItem
-        $legacyItems = MigrationInvoiceItem::with('invoice')
-            ->where('serial_numbers', 'like', '%' . $this->sn . '%')
-            ->get();
-
-        foreach ($legacyItems as $item) {
-            $sns = array_map('trim', explode(',', $item->serial_numbers ?? ''));
-            if (in_array($this->sn, $sns)) {
-                $sellingPrice = (float)$item->unit_price;
-                $profit = null;
-                if ($this->productSn && $this->productSn->hpp > 0) {
-                    $profit = $sellingPrice - $this->productSn->hpp;
-                }
-
-                $customerName = $item->invoice ? $item->invoice->customer_name : 'Pelanggan Lama';
-                $invNumber = $item->invoice ? $item->invoice->invoice_number : '-';
-                $invDate = $item->invoice && $item->invoice->invoice_date ? \Carbon\Carbon::parse($item->invoice->invoice_date) : $item->created_at;
-
-                $this->history[] = [
-                    'type' => 'outbound_legacy',
-                    'title' => 'Penjualan Lama (Invoice Migrasi)',
-                    'date' => $invDate,
-                    'price' => $sellingPrice,
-                    'profit' => $profit,
-                    'actor' => $customerName,
-                    'notes' => "Nomor Invoice: {$invNumber}",
-                    'doc_link' => null,
-                    'icon' => 'logout'
-                ];
-            }
-        }
-
-        // Urutkan berdasarkan tanggal (ascending - dari lama ke baru)
-        usort($this->history, function ($a, $b) {
-            return $a['date'] <=> $b['date'];
+        usort($items, function ($a, $b) {
+            $ta = $a['date'] instanceof \Carbon\Carbon ? $a['date']->timestamp : strtotime((string) $a['date']);
+            $tb = $b['date'] instanceof \Carbon\Carbon ? $b['date']->timestamp : strtotime((string) $b['date']);
+            return $this->sortOrder === 'desc' ? ($tb <=> $ta) : ($ta <=> $tb);
         });
+
+        return $items;
     }
 
     public function render()
