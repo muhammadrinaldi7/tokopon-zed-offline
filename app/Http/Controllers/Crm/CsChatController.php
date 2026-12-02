@@ -465,6 +465,62 @@ class CsChatController extends Controller
     }
 
     /**
+     * Format kartu produk secara konsisten untuk load riwayat, sendMessage, broadcast, & polling.
+     */
+    protected function formatMessageProduct(?ProductAccurate $prod): ?array
+    {
+        if (!$prod) {
+            return null;
+        }
+
+        $imageUrl = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
+        if ($prod->product && $prod->product->hasMedia('cover')) {
+            $imageUrl = $prod->product->getFirstMediaUrl('cover');
+        } elseif ($prod->productVariants && $prod->productVariants->isNotEmpty()) {
+            $first = $prod->productVariants->first();
+            if ($first && $first->hasMedia('variant_image')) {
+                $imageUrl = $first->getFirstMediaUrl('variant_image');
+            }
+        }
+
+        $numericPrice = (float) ($prod->base_price ?? 0);
+
+        return [
+            'id' => $prod->id,
+            'name' => $prod->name,
+            'brand' => $prod->brandName ?? '',
+            'price' => $numericPrice,
+            'formatted_price' => 'Rp ' . number_format($numericPrice, 0, ',', '.'),
+            'thumbnail' => $imageUrl,
+            'image_url' => $imageUrl,
+        ];
+    }
+
+    /**
+     * Format lampiran pesan secara konsisten untuk frontend CRM ChatStream.
+     */
+    protected function formatMessageAttachments(Message $msg): array
+    {
+        $attachmentUrls = [];
+        foreach ($msg->getMedia('attachments') as $media) {
+            $mime = (string) ($media->mime_type ?? '');
+            $attachmentUrls[] = [
+                'id' => $media->id,
+                'name' => $media->file_name,
+                'fileName' => $media->file_name,
+                'file_name' => $media->file_name,
+                'url' => $media->getFullUrl(),
+                'mime' => $mime,
+                'mimeType' => $mime,
+                'mime_type' => $mime,
+                'isImage' => str_starts_with($mime, 'image/'),
+            ];
+        }
+
+        return $attachmentUrls;
+    }
+
+    /**
      * Memuat riwayat pesan percakapan
      */
     protected function loadConversationMessages(int $conversationId, string $guestName): array
@@ -481,39 +537,6 @@ class CsChatController extends Controller
             $isCs = $msg->sender_type === 'cs' || ($msg->user && $msg->user->hasRole('cs'));
             $senderName = $msg->user?->name ?? ($isCs ? 'CS Support' : $guestName);
 
-            $productInfo = null;
-            if ($msg->productAccurate) {
-                $prod = $msg->productAccurate;
-                $imageUrl = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
-                if ($prod->product && $prod->product->hasMedia('cover')) {
-                    $imageUrl = $prod->product->getFirstMediaUrl('cover');
-                } elseif ($prod->productVariants && $prod->productVariants->isNotEmpty()) {
-                    $first = $prod->productVariants->first();
-                    if ($first && $first->hasMedia('variant_image')) {
-                        $imageUrl = $first->getFirstMediaUrl('variant_image');
-                    }
-                }
-
-                $productInfo = [
-                    'id' => $prod->id,
-                    'name' => $prod->name,
-                    'brand' => $prod->brandName ?? '',
-                    'price' => 'Rp ' . number_format($prod->base_price, 0, ',', '.'),
-                    'thumbnail' => $imageUrl,
-                ];
-            }
-
-            $attachmentUrls = [];
-            foreach ($msg->getMedia('attachments') as $media) {
-                $attachmentUrls[] = [
-                    'id' => $media->id,
-                    'fileName' => $media->file_name,
-                    'url' => $media->getFullUrl(),
-                    'mimeType' => $media->mime_type,
-                    'isImage' => str_starts_with($media->mime_type ?? '', 'image/'),
-                ];
-            }
-
             return [
                 'id' => $msg->id,
                 'user' => $senderName,
@@ -521,8 +544,8 @@ class CsChatController extends Controller
                 'time' => $msg->created_at?->format('H:i') ?? '',
                 'userId' => $msg->user_id,
                 'isCs' => $isCs,
-                'product' => $productInfo,
-                'attachments' => $attachmentUrls,
+                'product' => $this->formatMessageProduct($msg->productAccurate),
+                'attachments' => $this->formatMessageAttachments($msg),
             ];
         })->toArray();
     }
@@ -659,16 +682,22 @@ class CsChatController extends Controller
             }
         }
 
-        // Broadcast WebSockets Reverb
+        $message->load(['media', 'productAccurate.product', 'productAccurate.productVariants']);
+        $productInfo = $this->formatMessageProduct($message->productAccurate);
+        $attachmentUrls = $this->formatMessageAttachments($message);
+
+        // Broadcast WebSockets Reverb (sertakan kartu produk & lampiran agar tampil instan tanpa refresh)
         try {
             broadcast(new MessageSent(
                 user: $user->name,
-                message: $message->message ?: 'Mengirim lampiran...',
+                message: $message->message,
                 time: now()->format('H:i'),
                 userId: $user->id,
                 conversationId: $conversationId,
                 senderType: 'cs',
-                id: (int) $message->id
+                id: (int) $message->id,
+                product: $productInfo,
+                attachments: $attachmentUrls
             ))->toOthers();
         } catch (\Throwable $e) {}
 
@@ -682,6 +711,8 @@ class CsChatController extends Controller
                 'time' => now()->format('H:i'),
                 'created_at' => now()->format('H:i'),
                 'isCs' => true,
+                'product' => $productInfo,
+                'attachments' => $attachmentUrls,
             ],
         ]);
     }
@@ -1077,40 +1108,8 @@ class CsChatController extends Controller
             $senderName = $msg->user?->name 
                 ?? ($msg->conversation?->guest_name ?: 'Pelanggan');
 
-            $productInfo = null;
-            if ($msg->productAccurate) {
-                $prod = $msg->productAccurate;
-                $imageUrl = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
-                if ($prod->product && $prod->product->hasMedia('cover')) {
-                    $imageUrl = $prod->product->getFirstMediaUrl('cover');
-                } elseif ($prod->productVariants && $prod->productVariants->isNotEmpty()) {
-                    $first = $prod->productVariants->first();
-                    if ($first && $first->hasMedia('variant_image')) {
-                        $imageUrl = $first->getFirstMediaUrl('variant_image');
-                    }
-                }
-                $formattedPrice = 'Rp ' . number_format((float) ($prod->base_price ?? 0), 0, ',', '.');
-                $productInfo = [
-                    'id' => $prod->id,
-                    'name' => $prod->name,
-                    'brand' => $prod->brandName ?? '',
-                    'price' => $formattedPrice,
-                    'formatted_price' => $formattedPrice,
-                    'thumbnail' => $imageUrl,
-                    'image_url' => $imageUrl,
-                ];
-            }
-
-            $attachments = [];
-            foreach ($msg->getMedia('attachments') as $media) {
-                $attachments[] = [
-                    'id' => $media->id,
-                    'url' => $media->getFullUrl(),
-                    'fileName' => $media->file_name,
-                    'mime_type' => $media->mime_type,
-                    'isImage' => str_starts_with((string) $media->mime_type, 'image/'),
-                ];
-            }
+            $productInfo = $this->formatMessageProduct($msg->productAccurate);
+            $attachments = $this->formatMessageAttachments($msg);
 
             return [
                 'id' => $msg->id,

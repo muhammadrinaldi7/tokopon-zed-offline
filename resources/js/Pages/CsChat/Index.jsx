@@ -139,7 +139,7 @@ export default function CsChatIndex({
                     const exists = prev.some(
                         (m) =>
                             (e.id && m.id && parseInt(m.id) === parseInt(e.id)) ||
-                            (msgTime && m.time === msgTime && (m.text === msgText || m.message === msgText))
+                            (msgText !== '' && msgTime && m.time === msgTime && (m.text === msgText || m.message === msgText))
                     );
                     if (exists) return prev;
 
@@ -203,7 +203,7 @@ export default function CsChatIndex({
                     const exists = prev.some(
                         (m) =>
                             (e.id && m.id && parseInt(m.id) === parseInt(e.id)) ||
-                            (msgTime && m.time === msgTime && (m.text === msgText || m.message === msgText))
+                            (msgText !== '' && msgTime && m.time === msgTime && (m.text === msgText || m.message === msgText))
                     );
                     if (exists) return prev;
 
@@ -519,7 +519,7 @@ export default function CsChatIndex({
             const exists = prev.some(
                 (m) =>
                     (sentMsg.id && m.id && parseInt(m.id) === parseInt(sentMsg.id)) ||
-                    (msgTime && m.time === msgTime && (m.text === msgText || m.message === msgText))
+                    (msgText !== '' && msgTime && m.time === msgTime && (m.text === msgText || m.message === msgText))
             );
             if (exists) return prev;
 
@@ -538,12 +538,18 @@ export default function CsChatIndex({
         });
 
         // Update preview di sidebar list & reset SLA awaiting timer karena CS sudah membalas
+        const previewText =
+            msgText ||
+            (sentMsg.product?.name ? `Produk: ${sentMsg.product.name}` : '') ||
+            (sentMsg.attachments?.length > 0 ? 'Mengirim lampiran' : '');
+
         setConvList((prev) => {
             const targetIndex = prev.findIndex((c) => c.id === activeConv?.id);
             if (targetIndex !== -1) {
                 const target = { ...prev[targetIndex] };
-                target.lastMessage = msgText;
+                target.lastMessage = previewText;
                 target.lastMessageTime = msgTime;
+                target.lastTime = msgTime;
                 target.awaitingReply = false;
                 target.waitingSinceIso = null;
                 target.waitingMinutes = 0;

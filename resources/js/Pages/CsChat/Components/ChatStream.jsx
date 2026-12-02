@@ -602,9 +602,12 @@ export default function ChatStream({
                                         </p>
                                         <p className="text-xs font-extrabold text-emerald-600 mt-0.5">
                                             {msg.product.formatted_price ||
-                                                `Rp ${Number(
-                                                    msg.product.price || 0
-                                                ).toLocaleString('id-ID')}`}
+                                                (typeof msg.product.price === 'string' &&
+                                                msg.product.price.trim().toLowerCase().startsWith('rp')
+                                                    ? msg.product.price
+                                                    : `Rp ${Number(
+                                                          msg.product.price || 0
+                                                      ).toLocaleString('id-ID')}`)}
                                         </p>
                                     </div>
                                 </div>
@@ -614,8 +617,11 @@ export default function ChatStream({
                             {msg.attachments && msg.attachments.length > 0 && (
                                 <div className="mb-1.5 flex flex-wrap gap-2">
                                     {msg.attachments.map((att, aIdx) => {
+                                        const attMime = att.mime || att.mime_type || att.mimeType || '';
+                                        const attName = att.name || att.fileName || att.file_name || 'Dokumen';
                                         const isImg =
-                                            att.mime?.startsWith('image') ||
+                                            att.isImage ||
+                                            attMime.startsWith('image') ||
                                             /\.(jpg|jpeg|png|gif|webp)$/i.test(att.url || '');
                                         return isImg ? (
                                             <a
@@ -627,7 +633,7 @@ export default function ChatStream({
                                             >
                                                 <img
                                                     src={att.url}
-                                                    alt={att.name}
+                                                    alt={attName}
                                                     className="max-h-52 object-cover hover:opacity-95 transition-opacity"
                                                 />
                                             </a>
@@ -641,7 +647,7 @@ export default function ChatStream({
                                             >
                                                 <FileText className="w-4 h-4 shrink-0" />
                                                 <span className="truncate max-w-[180px]">
-                                                    {att.name || 'Dokumen'}
+                                                    {attName}
                                                 </span>
                                             </a>
                                         );
