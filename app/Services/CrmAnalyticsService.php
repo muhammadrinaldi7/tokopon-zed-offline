@@ -11,6 +11,7 @@ use App\Models\ProductAccurate;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 
 class CrmAnalyticsService
@@ -23,6 +24,27 @@ class CrmAnalyticsService
         'whatsapp' => 'WhatsApp',
         'walk_in' => 'Walk-in Store',
         'manual' => 'Input Manual',
+    ];
+
+    public const UTM_SOURCE_LABELS = [
+        'tiktok' => 'TikTok',
+        'instagram' => 'Instagram',
+        'facebook' => 'Facebook',
+        'google' => 'Google Search / Ads',
+        'youtube' => 'YouTube',
+        'whatsapp' => 'WhatsApp',
+        'qr_store' => 'QR Code Store',
+        'direct' => 'Direct / Ketik Langsung',
+        'mobile_app' => 'Aplikasi Mobile',
+        'other' => 'Lainnya',
+    ];
+
+    public const DEVICE_LABELS = [
+        'mobile_web' => 'Mobile Web',
+        'desktop_web' => 'Desktop Web',
+        'android_app' => 'Android App',
+        'ios_app' => 'iOS App',
+        'unknown' => 'Tidak Terdeteksi',
     ];
 
     /**
@@ -533,6 +555,371 @@ class CrmAnalyticsService
                 'repeat_buyer_rate' => $uniqueBuyers > 0 ? round(($repeatBuyers / $uniqueBuyers) * 100, 1) : 0,
             ],
             'channels' => $channels,
+        ];
+    }
+
+    /**
+     * Fase 2: Laporan Jangkauan & Marketing ROI berdasarkan UTM Source, Campaign Iklan, dan Perangkat.
+     */
+    public function computeAttributionMetrics(Collection $conversations, Collection $allLeads): array
+    {
+        $sourceBuckets = [];
+        $campaignBuckets = [];
+        $deviceBuckets = [];
+
+        $normalizeSource = function (?string $utmSource, ?string $leadSource): string {
+            $u = strtolower(trim((string) $utmSource));
+            if ($u !== '') {
+                if (str_contains($u, 'tiktok')) return 'tiktok';
+                if (str_contains($u, 'insta') || $u === 'ig') return 'instagram';
+                if (str_contains($u, 'face') || $u === 'fb') return 'facebook';
+                if (str_contains($u, 'google')) return 'google';
+                if (str_contains($u, 'youtube') || $u === 'yt') return 'youtube';
+                if (str_contains($u, 'wa') || str_contains($u, 'whatsapp')) return 'whatsapp';
+                return $u;
+            }
+            if ($leadSource === 'mobile_chat') return 'mobile_app';
+            if ($leadSource === 'whatsapp') return 'whatsapp';
+            return 'direct';
+        };
+
+        // 1. Hitung volume chat & perangkat dari conversations
+        $convById = $conversations->keyBy('id');
+        foreach ($conversations as $conv) {
+            $srcKey = $normalizeSource($conv->utm_source ?? null, null);
+            if (!isset($sourceBuckets[$srcKey])) {
+                $sourceBuckets[$srcKey] = [
+                    'source_key' => $srcKey,
+                    'label' => self::UTM_SOURCE_LABELS[$srcKey] ?? ucfirst(str_replace('_', ' ', $srcKey)),
+                    'chats_count' => 0,
+                    'leads_count' => 0,
+                    'won_count' => 0,
+                    'lost_count' => 0,
+                    'revenue' => 0.0,
+                ];
+            }
+            $sourceBuckets[$srcKey]['chats_count']++;
+
+            $devKey = !empty($conv->device_type) ? strtolower((string) $conv->device_type) : 'unknown';
+            if (!isset($deviceBuckets[$devKey])) {
+                $deviceBuckets[$devKey] = [
+                    'device_key' => $devKey,
+                    'label' => self::DEVICE_LABELS[$devKey] ?? ucfirst(str_replace('_', ' ', $devKey)),
+                    'chats_count' => 0,
+                    'won_count' => 0,
+                    'leads_count' => 0,
+                    'revenue' => 0.0,
+                ];
+            }
+            $deviceBuckets[$devKey]['chats_count']++;
+        }
+
+        // 2. Hitung leads, WON, LOST & omset per UTM Source, Campaign, dan Device
+        foreach ($allLeads as $lead) {
+            $conv = $lead->conversation_id ? $convById->get($lead->conversation_id) : null;
+            $rawUtmSource = $lead->utm_source ?: $conv?->utm_source;
+            $rawCampaign = trim((string) ($lead->utm_campaign ?: $conv?->utm_campaign ?: ''));
+            $rawDevice = $lead->device_type ?: $conv?->device_type;
+
+            $srcKey = $normalizeSource($rawUtmSource, $lead->source);
+            if (!isset($sourceBuckets[$srcKey])) {
+                $sourceBuckets[$srcKey] = [
+                    'source_key' => $srcKey,
+                    'label' => self::UTM_SOURCE_LABELS[$srcKey] ?? ucfirst(str_replace('_', ' ', $srcKey)),
+                    'chats_count' => 0,
+                    'leads_count' => 0,
+                    'won_count' => 0,
+                    'lost_count' => 0,
+                    'revenue' => 0.0,
+                ];
+            }
+
+            $isWon = $lead->stage?->stage_type === CrmPipelineStage::TYPE_WON;
+            $isLost = $lead->stage?->stage_type === CrmPipelineStage::TYPE_LOST;
+            $amt = $isWon ? (float) ($lead->won_amount ?? $lead->estimated_value ?? 0) : 0.0;
+
+            $sourceBuckets[$srcKey]['leads_count']++;
+            if ($isWon) {
+                $sourceBuckets[$srcKey]['won_count']++;
+                $sourceBuckets[$srcKey]['revenue'] += $amt;
+            } elseif ($isLost) {
+                $sourceBuckets[$srcKey]['lost_count']++;
+            }
+
+            if ($rawCampaign !== '') {
+                $campKey = strtolower($rawCampaign);
+                if (!isset($campaignBuckets[$campKey])) {
+                    $campaignBuckets[$campKey] = [
+                        'campaign' => $rawCampaign,
+                        'utm_source' => self::UTM_SOURCE_LABELS[$srcKey] ?? ucfirst($srcKey),
+                        'leads_count' => 0,
+                        'won_count' => 0,
+                        'lost_count' => 0,
+                        'revenue' => 0.0,
+                    ];
+                }
+                $campaignBuckets[$campKey]['leads_count']++;
+                if ($isWon) {
+                    $campaignBuckets[$campKey]['won_count']++;
+                    $campaignBuckets[$campKey]['revenue'] += $amt;
+                } elseif ($isLost) {
+                    $campaignBuckets[$campKey]['lost_count']++;
+                }
+            }
+
+            $devKey = !empty($rawDevice) ? strtolower((string) $rawDevice) : 'unknown';
+            if (!isset($deviceBuckets[$devKey])) {
+                $deviceBuckets[$devKey] = [
+                    'device_key' => $devKey,
+                    'label' => self::DEVICE_LABELS[$devKey] ?? ucfirst(str_replace('_', ' ', $devKey)),
+                    'chats_count' => 0,
+                    'won_count' => 0,
+                    'leads_count' => 0,
+                    'revenue' => 0.0,
+                ];
+            }
+            $deviceBuckets[$devKey]['leads_count']++;
+            if ($isWon) {
+                $deviceBuckets[$devKey]['won_count']++;
+                $deviceBuckets[$devKey]['revenue'] += $amt;
+            }
+        }
+
+        $utmSources = collect($sourceBuckets)->map(function ($row) {
+            $denom = $row['leads_count'] > 0 ? $row['leads_count'] : $row['chats_count'];
+            $row['conversion_rate'] = $denom > 0 ? round(($row['won_count'] / $denom) * 100, 1) : 0;
+            $avg = $row['won_count'] > 0 ? round($row['revenue'] / $row['won_count']) : 0;
+            $row['avg_deal_size'] = $avg;
+            $row['formatted_avg_deal_size'] = 'Rp ' . number_format($avg, 0, ',', '.');
+            $row['formatted_revenue'] = 'Rp ' . number_format($row['revenue'], 0, ',', '.');
+            return $row;
+        })->sortByDesc('revenue')->sortByDesc('leads_count')->values()->all();
+
+        // Urutkan ulang utmSources: omset tertinggi dulu, lalu jumlah leads
+        usort($utmSources, fn ($a, $b) => $b['revenue'] <=> $a['revenue'] ?: $b['leads_count'] <=> $a['leads_count']);
+
+        $campaigns = collect($campaignBuckets)->map(function ($row) {
+            $row['conversion_rate'] = $row['leads_count'] > 0
+                ? round(($row['won_count'] / $row['leads_count']) * 100, 1)
+                : 0;
+            $row['formatted_revenue'] = 'Rp ' . number_format($row['revenue'], 0, ',', '.');
+            return $row;
+        })->values()->all();
+        usort($campaigns, fn ($a, $b) => $b['revenue'] <=> $a['revenue'] ?: $b['leads_count'] <=> $a['leads_count']);
+        $campaigns = array_slice($campaigns, 0, 10);
+
+        $totalDevChats = max(1, (int) collect($deviceBuckets)->sum('chats_count'));
+        $devices = collect($deviceBuckets)->map(function ($row) use ($totalDevChats) {
+            $denom = $row['leads_count'] > 0 ? $row['leads_count'] : $row['chats_count'];
+            $row['share_percent'] = round(($row['chats_count'] / $totalDevChats) * 100, 1);
+            $row['conversion_rate'] = $denom > 0 ? round(($row['won_count'] / $denom) * 100, 1) : 0;
+            $row['formatted_revenue'] = 'Rp ' . number_format($row['revenue'], 0, ',', '.');
+            return $row;
+        })->values()->all();
+        usort($devices, fn ($a, $b) => $b['chats_count'] <=> $a['chats_count']);
+
+        return [
+            'utm_sources' => $utmSources,
+            'campaigns' => $campaigns,
+            'devices' => $devices,
+        ];
+    }
+
+    /**
+     * Susun ringkasan Rekap Harian CRM (untuk Telegram Bot / Webhook n8n / WA Gateway).
+     */
+    public function buildDailyDigestPayload(?Carbon $date = null): array
+    {
+        $op = self::getOperationalHoursStatus();
+        $tz = $op['timezone'] ?? 'Asia/Makassar';
+        $targetDate = ($date ? $date->copy() : Carbon::now($tz));
+        $start = $targetDate->copy()->startOfDay();
+        $end = $targetDate->copy()->endOfDay();
+
+        $convs = Conversation::whereBetween('created_at', [$start, $end])
+            ->get(['id', 'user_id', 'business_unit_id', 'utm_source', 'utm_campaign', 'device_type']);
+        $convIds = $convs->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        $leads = Schema::hasTable('crm_leads')
+            ? CrmLead::with(['stage', 'wonBy:id,name', 'assignedTo:id,name', 'businessUnit:id,name'])
+                ->whereBetween('created_at', [$start, $end])
+                ->get()
+            : collect();
+
+        // Hitung juga transaksi WON yang di-closing hari ini (meskipun lead dibuat kemarin)
+        $wonTodayLeads = Schema::hasTable('crm_leads')
+            ? CrmLead::with(['stage', 'wonBy:id,name', 'assignedTo:id,name', 'businessUnit:id,name'])
+                ->whereHas('stage', fn ($q) => $q->where('stage_type', CrmPipelineStage::TYPE_WON))
+                ->whereBetween('won_at', [$start, $end])
+                ->get()
+            : collect();
+
+        $sla = $this->computeSlaMetrics($convIds)['summary'];
+        $demand = $this->computeProductDemand($convIds, $leads);
+        $attr = $this->computeAttributionMetrics($convs, $leads);
+
+        $totalWon = $wonTodayLeads->count();
+        $totalRevenue = (float) $wonTodayLeads->sum(fn ($l) => (float) ($l->won_amount ?? $l->estimated_value ?? 0));
+
+        // Breakdown omset hari ini per Unit Bisnis
+        $buLines = [];
+        $byBu = $wonTodayLeads->groupBy(fn ($l) => $l->businessUnit?->name ?: 'Umum');
+        foreach ($byBu as $buName => $group) {
+            $rev = (float) $group->sum(fn ($l) => (float) ($l->won_amount ?? $l->estimated_value ?? 0));
+            $buLines[] = [
+                'name' => $buName,
+                'won_count' => $group->count(),
+                'revenue' => $rev,
+                'formatted_revenue' => 'Rp ' . number_format($rev, 0, ',', '.'),
+            ];
+        }
+        usort($buLines, fn ($a, $b) => $b['revenue'] <=> $a['revenue']);
+
+        // Top 3 CS hari ini
+        $csMap = [];
+        foreach ($wonTodayLeads as $wl) {
+            $agent = $wl->wonBy ?: $wl->assignedTo;
+            $name = $agent?->name ?: 'Admin CS';
+            if (!isset($csMap[$name])) {
+                $csMap[$name] = ['name' => $name, 'won_count' => 0, 'revenue' => 0.0];
+            }
+            $csMap[$name]['won_count']++;
+            $csMap[$name]['revenue'] += (float) ($wl->won_amount ?? $wl->estimated_value ?? 0);
+        }
+        usort($csMap, fn ($a, $b) => $b['revenue'] <=> $a['revenue']);
+        $topCs = array_slice(array_values($csMap), 0, 3);
+
+        $topSource = $attr['utm_sources'][0] ?? null;
+        $topCampaign = $attr['campaigns'][0] ?? null;
+        $topProduct = $demand[0] ?? null;
+
+        $webCount = $convs->filter(fn ($c) => in_array($c->device_type, ['mobile_web', 'desktop_web'], true))->count();
+        $appCount = max(0, $convs->count() - $webCount);
+
+        $dateLabel = $targetDate->locale('id')->translatedFormat('l, d M Y');
+        $lines = [
+            "📊 REKAP HARIAN CRM & LIVE CHAT",
+            "📅 {$dateLabel}",
+            "",
+            "💬 Operasional Chat & SLA",
+            "• Chat Masuk: {$convs->count()} chat ({$webCount} Web, {$appCount} App/Lainnya)",
+            "• Menunggu Balasan: {$sla['waiting_now_count']} chat (>15m: {$sla['waiting_over_15m_count']})",
+            "• Rata-rata Respon (FRT): {$sla['avg_frt_minutes']} menit ({$sla['fast_reply_under_5m_percent']}% < 5 mnt)",
+            "",
+            "💰 Hasil Closing Hari Ini",
+            "• Total WON: {$totalWon} transaksi | Omset: Rp " . number_format($totalRevenue, 0, ',', '.'),
+        ];
+
+        foreach ($buLines as $b) {
+            $lines[] = "  - {$b['name']}: {$b['won_count']} WON ({$b['formatted_revenue']})";
+        }
+
+        if (!empty($topCs)) {
+            $lines[] = "";
+            $lines[] = "🏆 Top CS Hari Ini";
+            foreach ($topCs as $i => $cs) {
+                $rank = $i + 1;
+                $lines[] = "{$rank}. {$cs['name']} — {$cs['won_count']} WON (Rp " . number_format($cs['revenue'], 0, ',', '.') . ")";
+            }
+        }
+
+        if ($topSource || $topCampaign || $topProduct) {
+            $lines[] = "";
+            $lines[] = "📣 Jangkauan & Minat Produk";
+            if ($topSource) {
+                $lines[] = "• Sumber Teratas: {$topSource['label']} ({$topSource['chats_count']} chat, {$topSource['won_count']} WON)";
+            }
+            if ($topCampaign) {
+                $lines[] = "• Campaign Terbaik: {$topCampaign['campaign']} ({$topCampaign['leads_count']} leads, {$topCampaign['formatted_revenue']})";
+            }
+            if ($topProduct) {
+                $lines[] = "• Produk Terbanyak Ditanya: {$topProduct['name']} ({$topProduct['inquiry_count']} chat)";
+            }
+        }
+
+        $formattedText = implode("\n", $lines);
+
+        return [
+            'date' => $targetDate->toDateString(),
+            'date_label' => $dateLabel,
+            'summary' => [
+                'total_chats' => $convs->count(),
+                'web_chats' => $webCount,
+                'app_chats' => $appCount,
+                'sla' => $sla,
+                'total_won' => $totalWon,
+                'total_revenue' => $totalRevenue,
+                'formatted_revenue' => 'Rp ' . number_format($totalRevenue, 0, ',', '.'),
+                'by_business_unit' => $buLines,
+                'top_cs' => $topCs,
+                'top_source' => $topSource,
+                'top_campaign' => $topCampaign,
+                'top_product' => $topProduct,
+            ],
+            'formatted_text' => $formattedText,
+        ];
+    }
+
+    /**
+     * Kirim Rekap Harian ke Telegram Bot API dan/atau Webhook URL (n8n / WA Gateway) sesuai pengaturan CRM.
+     */
+    public function sendDailyDigest(?Carbon $date = null, bool $isTest = false, ?SettingService $settingService = null): array
+    {
+        $settingService = $settingService ?: app(SettingService::class);
+        $payload = $this->buildDailyDigestPayload($date);
+
+        $botToken = trim((string) $settingService->get('crm_daily_digest_telegram_bot_token', ''));
+        $chatId = trim((string) $settingService->get('crm_daily_digest_telegram_chat_id', ''));
+        $webhookUrl = trim((string) $settingService->get('crm_daily_digest_webhook_url', ''));
+
+        $textToSend = ($isTest ? "[TES REKAP HARIAN]\n" : '') . $payload['formatted_text'];
+
+        $sentChannels = [];
+        $errors = [];
+
+        if ($botToken !== '' && $chatId !== '') {
+            try {
+                $resp = Http::timeout(10)->post("https://api.telegram.org/bot{$botToken}/sendMessage", [
+                    'chat_id' => $chatId,
+                    'text' => $textToSend,
+                    'disable_web_page_preview' => true,
+                ]);
+                if ($resp->successful()) {
+                    $sentChannels[] = 'telegram';
+                } else {
+                    $errors[] = 'Telegram gagal (' . $resp->status() . '): ' . mb_substr($resp->body(), 0, 150);
+                }
+            } catch (\Throwable $e) {
+                $errors[] = 'Telegram error: ' . $e->getMessage();
+            }
+        }
+
+        if ($webhookUrl !== '') {
+            try {
+                $resp = Http::timeout(10)->post($webhookUrl, [
+                    'event' => 'crm.daily_digest',
+                    'is_test' => $isTest,
+                    'date' => $payload['date'],
+                    'date_label' => $payload['date_label'],
+                    'summary' => $payload['summary'],
+                    'formatted_text' => $textToSend,
+                ]);
+                if ($resp->successful()) {
+                    $sentChannels[] = 'webhook';
+                } else {
+                    $errors[] = 'Webhook gagal (' . $resp->status() . '): ' . mb_substr($resp->body(), 0, 150);
+                }
+            } catch (\Throwable $e) {
+                $errors[] = 'Webhook error: ' . $e->getMessage();
+            }
+        }
+
+        return [
+            'success' => !empty($sentChannels) && empty($errors),
+            'has_target' => ($botToken !== '' && $chatId !== '') || $webhookUrl !== '',
+            'sent_channels' => $sentChannels,
+            'errors' => $errors,
+            'payload' => $payload,
         ];
     }
 

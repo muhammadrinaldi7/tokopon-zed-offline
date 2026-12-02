@@ -22,6 +22,13 @@ class Conversation extends Model
         'closed_at',
         'assigned_to_user_id',
         'assigned_at',
+        'utm_source',
+        'utm_medium',
+        'utm_campaign',
+        'utm_content',
+        'referrer_url',
+        'landing_page',
+        'device_type',
     ];
 
     protected $casts = [

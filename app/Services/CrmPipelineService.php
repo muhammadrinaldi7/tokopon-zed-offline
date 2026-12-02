@@ -294,6 +294,13 @@ class CrmPipelineService
             'source' => $overrides['source'] ?? 'mobile_chat',
             'estimated_value' => $estimatedValue,
             'notes' => $overrides['notes'] ?? null,
+            'utm_source' => $overrides['utm_source'] ?? $conv->utm_source,
+            'utm_medium' => $overrides['utm_medium'] ?? $conv->utm_medium,
+            'utm_campaign' => $overrides['utm_campaign'] ?? $conv->utm_campaign,
+            'utm_content' => $overrides['utm_content'] ?? $conv->utm_content,
+            'referrer_url' => $overrides['referrer_url'] ?? $conv->referrer_url,
+            'landing_page' => $overrides['landing_page'] ?? $conv->landing_page,
+            'device_type' => $overrides['device_type'] ?? $conv->device_type,
         ]);
 
         // Pastikan status percakapan kembali open agar siap ditangani untuk transaksi baru
@@ -428,6 +435,12 @@ class CrmPipelineService
                     $updates['estimated_value'] = $estimatedValue;
                 }
             }
+            // Sinkronkan atribusi UTM & device secara first-touch (isi jika belum tercatat di lead)
+            foreach (['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'referrer_url', 'landing_page', 'device_type'] as $attrCol) {
+                if (!empty($conv->{$attrCol}) && empty($openLead->{$attrCol})) {
+                    $updates[$attrCol] = $conv->{$attrCol};
+                }
+            }
             if (!empty($updates)) {
                 $openLead->update($updates);
             }
@@ -472,6 +485,13 @@ class CrmPipelineService
             'lost_at' => $stage->isLost() ? ($conv->closed_at ?? $conv->updated_at ?? now()) : null,
             'lost_reason' => $stage->isLost() ? ($conv->closing_notes ?: 'Lainnya') : null,
             'notes' => $conv->closing_notes,
+            'utm_source' => $conv->utm_source,
+            'utm_medium' => $conv->utm_medium,
+            'utm_campaign' => $conv->utm_campaign,
+            'utm_content' => $conv->utm_content,
+            'referrer_url' => $conv->referrer_url,
+            'landing_page' => $conv->landing_page,
+            'device_type' => $conv->device_type,
         ]);
 
         CrmLeadActivity::create([

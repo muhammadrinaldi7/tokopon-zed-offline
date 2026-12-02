@@ -21,6 +21,9 @@ import {
     Plus,
     Tag,
     Store,
+    Radio,
+    Smartphone,
+    Globe,
 } from 'lucide-react';
 
 export default function Customer360Drawer({
@@ -197,6 +200,70 @@ export default function Customer360Drawer({
                         </div>
                     )}
                 </section>
+
+                {/* 1.5 Sumber & Jangkauan Pengunjung (UTM Iklan / Channel / Perangkat) */}
+                {activeConv?.attribution &&
+                    (activeConv.attribution.source ||
+                        activeConv.attribution.utmSource ||
+                        activeConv.attribution.utmCampaign ||
+                        activeConv.attribution.deviceType ||
+                        activeConv.attribution.landingPage) && (
+                        <section className="p-3 rounded-xl bg-indigo-50/45 border border-indigo-200/70 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10.5px] font-bold uppercase tracking-wider text-indigo-800 inline-flex items-center gap-1">
+                                    <Radio className="w-3 h-3 text-indigo-600" />
+                                    <span>Sumber & Jangkauan</span>
+                                </span>
+                                {activeConv.attribution.deviceType && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white text-slate-600 border border-indigo-100">
+                                        <Smartphone className="w-2.5 h-2.5 text-indigo-500" />
+                                        {activeConv.attribution.deviceType.replace('_', ' ')}
+                                    </span>
+                                )}
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5 text-[10.5px]">
+                                {activeConv.attribution.source && (
+                                    <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200/80 text-indigo-700 font-semibold">
+                                        Channel: {activeConv.attribution.source}
+                                    </span>
+                                )}
+                                {activeConv.attribution.utmSource && (
+                                    <span className="px-2 py-0.5 rounded-md bg-indigo-600 text-white font-semibold">
+                                        UTM: {activeConv.attribution.utmSource}
+                                        {activeConv.attribution.utmMedium
+                                            ? ` / ${activeConv.attribution.utmMedium}`
+                                            : ''}
+                                    </span>
+                                )}
+                                {activeConv.attribution.utmCampaign && (
+                                    <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+                                        Campaign: {activeConv.attribution.utmCampaign}
+                                    </span>
+                                )}
+                                {activeConv.attribution.utmContent && (
+                                    <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 font-medium">
+                                        Konten: {activeConv.attribution.utmContent}
+                                    </span>
+                                )}
+                            </div>
+
+                            {activeConv.attribution.landingPage && (
+                                <a
+                                    href={activeConv.attribution.landingPage}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex items-center gap-1 text-[10.5px] text-indigo-700 hover:underline truncate"
+                                    title={activeConv.attribution.landingPage}
+                                >
+                                    <Globe className="w-3 h-3 shrink-0" />
+                                    <span className="truncate">
+                                        {activeConv.attribution.landingPage}
+                                    </span>
+                                </a>
+                            )}
+                        </section>
+                    )}
 
                 {/* 2. Penanganan CS & Pipeline CRM */}
                 <section className="p-3 rounded-xl bg-white border border-slate-200/80 space-y-2.5">

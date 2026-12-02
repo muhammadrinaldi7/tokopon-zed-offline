@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Head, router, usePage, Link } from '@inertiajs/react';
+import axios from 'axios';
 import EcommerceLayout from '@/Layouts/EcommerceLayout';
 import {
     Settings,
@@ -26,7 +27,8 @@ import {
     ShieldCheck,
     ArrowUpRight,
     Repeat,
-    Clock
+    Clock,
+    Send
 } from 'lucide-react';
 
 export default function EcommerceSettingsIndex({
@@ -84,8 +86,41 @@ export default function EcommerceSettingsIndex({
         crm_away_autoreply_message:
             globalSettings?.crm_away_autoreply_message ||
             'Terima kasih sudah menghubungi kami! Saat ini tim CS sedang di luar jam operasional (09:00 - 21:00 WITA). Pesan Anda sudah kami terima dan akan kami balas prioritas saat toko buka kembali.',
+        crm_daily_digest_enabled: Boolean(globalSettings?.crm_daily_digest_enabled ?? false),
+        crm_daily_digest_time: globalSettings?.crm_daily_digest_time || '21:00',
+        crm_daily_digest_telegram_bot_token: globalSettings?.crm_daily_digest_telegram_bot_token || '',
+        crm_daily_digest_telegram_chat_id: globalSettings?.crm_daily_digest_telegram_chat_id || '',
+        crm_daily_digest_webhook_url: globalSettings?.crm_daily_digest_webhook_url || '',
     });
     const [isSavingGlobal, setIsSavingGlobal] = useState(false);
+    const [isTestingDigest, setIsTestingDigest] = useState(false);
+    const [digestTestResult, setDigestTestResult] = useState(null);
+
+    const handleTestDigest = async () => {
+        if (isTestingDigest) return;
+        setIsTestingDigest(true);
+        setDigestTestResult(null);
+        try {
+            const res = await axios.post('/crm/settings/test-digest', {
+                crm_daily_digest_telegram_bot_token: globalForm.crm_daily_digest_telegram_bot_token,
+                crm_daily_digest_telegram_chat_id: globalForm.crm_daily_digest_telegram_chat_id,
+                crm_daily_digest_webhook_url: globalForm.crm_daily_digest_webhook_url,
+            });
+            setDigestTestResult({
+                ok: Boolean(res.data?.success),
+                message: res.data?.message || 'Tes rekap berhasil dikirim.',
+                preview: res.data?.preview || '',
+            });
+        } catch (err) {
+            setDigestTestResult({
+                ok: false,
+                message: err.response?.data?.message || 'Gagal mengirim tes rekap harian.',
+                preview: err.response?.data?.preview || '',
+            });
+        } finally {
+            setIsTestingDigest(false);
+        }
+    };
 
     // 2. Form Business Unit Settings
     const [activeBuId, setActiveBuId] = useState(selectedBuId || buList?.[0]?.id || null);
@@ -194,6 +229,11 @@ export default function EcommerceSettingsIndex({
                 crm_away_autoreply_message:
                     globalSettings?.crm_away_autoreply_message ||
                     'Terima kasih sudah menghubungi kami! Saat ini tim CS sedang di luar jam operasional (09:00 - 21:00 WITA). Pesan Anda sudah kami terima dan akan kami balas prioritas saat toko buka kembali.',
+                crm_daily_digest_enabled: Boolean(globalSettings?.crm_daily_digest_enabled ?? false),
+                crm_daily_digest_time: globalSettings?.crm_daily_digest_time || '21:00',
+                crm_daily_digest_telegram_bot_token: globalSettings?.crm_daily_digest_telegram_bot_token || '',
+                crm_daily_digest_telegram_chat_id: globalSettings?.crm_daily_digest_telegram_chat_id || '',
+                crm_daily_digest_webhook_url: globalSettings?.crm_daily_digest_webhook_url || '',
             });
         }
     }, [globalSettings]);
@@ -1286,6 +1326,157 @@ export default function EcommerceSettingsIndex({
                                         />
                                     </div>
                                 </div>
+                            </div>
+
+                            {/* Pengaturan Rekap Harian CRM Otomatis (Telegram Bot & Webhook n8n / WA) */}
+                            <div className="p-5 bg-emerald-50/50 rounded-2xl border border-emerald-200/80 space-y-4">
+                                <div className="flex items-start justify-between gap-3 flex-wrap">
+                                    <div>
+                                        <h3 className="text-sm font-black text-emerald-950 flex items-center gap-2">
+                                            <Send className="w-4 h-4 text-emerald-600" />
+                                            Rekap Harian CRM Otomatis (Owner Daily Digest)
+                                        </h3>
+                                        <p className="text-xs text-emerald-900/75 mt-0.5">
+                                            Kirim ringkasan otomatis setiap hari (Chat masuk, SLA FRT, Omset per Toko, Top CS, & Top Campaign Iklan) ke Telegram Bot dan/atau Webhook n8n/WA.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleTestDigest}
+                                        disabled={isTestingDigest}
+                                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs disabled:opacity-50 cursor-pointer shrink-0"
+                                    >
+                                        {isTestingDigest ? (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                            <Send className="w-3.5 h-3.5" />
+                                        )}
+                                        <span>Kirim Tes Rekap Sekarang</span>
+                                    </button>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                    <div className="p-3.5 bg-white rounded-xl border border-emerald-100 flex items-start gap-2.5">
+                                        <input
+                                            type="checkbox"
+                                            id="crm_daily_digest_enabled"
+                                            checked={Boolean(globalForm.crm_daily_digest_enabled)}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_daily_digest_enabled: e.target.checked,
+                                                })
+                                            }
+                                            className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 mt-0.5"
+                                        />
+                                        <div>
+                                            <label
+                                                htmlFor="crm_daily_digest_enabled"
+                                                className="text-xs font-bold text-slate-900 cursor-pointer block"
+                                            >
+                                                Aktifkan Rekap Harian Otomatis
+                                            </label>
+                                            <p className="text-[11px] text-slate-500 mt-0.5">
+                                                Berjalan 1x sehari via scheduler sesuai jam kirim di samping.
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="p-3.5 bg-white rounded-xl border border-emerald-100 space-y-1.5">
+                                        <label className="block text-xs font-bold text-slate-900">
+                                            Jam Kirim Harian
+                                        </label>
+                                        <input
+                                            type="time"
+                                            value={globalForm.crm_daily_digest_time}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_daily_digest_time: e.target.value,
+                                                })
+                                            }
+                                            className="w-full px-3 py-1.5 font-mono font-bold text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                                        />
+                                        {globalSettings?.crm_daily_digest_last_sent_date && (
+                                            <p className="text-[10.5px] text-emerald-700 font-medium">
+                                                Terakhir terkirim: {globalSettings.crm_daily_digest_last_sent_date}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    <div className="p-3.5 bg-white rounded-xl border border-emerald-100 space-y-1.5">
+                                        <label className="block text-xs font-bold text-slate-900">
+                                            Webhook URL (n8n / WA Gateway)
+                                        </label>
+                                        <input
+                                            type="url"
+                                            value={globalForm.crm_daily_digest_webhook_url}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_daily_digest_webhook_url: e.target.value,
+                                                })
+                                            }
+                                            placeholder="https://n8n.domainanda.com/webhook/crm-digest"
+                                            className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                    <div className="p-3.5 bg-white rounded-xl border border-emerald-100 space-y-1.5">
+                                        <label className="block text-xs font-bold text-slate-900">
+                                            Telegram Bot Token (Opsional)
+                                        </label>
+                                        <input
+                                            type="password"
+                                            value={globalForm.crm_daily_digest_telegram_bot_token}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_daily_digest_telegram_bot_token: e.target.value,
+                                                })
+                                            }
+                                            placeholder="123456789:ABCdefGHIjklMNO..."
+                                            className="w-full px-3 py-1.5 font-mono text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                                        />
+                                    </div>
+
+                                    <div className="p-3.5 bg-white rounded-xl border border-emerald-100 space-y-1.5">
+                                        <label className="block text-xs font-bold text-slate-900">
+                                            Telegram Chat ID / Group ID (Opsional)
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={globalForm.crm_daily_digest_telegram_chat_id}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_daily_digest_telegram_chat_id: e.target.value,
+                                                })
+                                            }
+                                            placeholder="-1001234567890"
+                                            className="w-full px-3 py-1.5 font-mono text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                                        />
+                                    </div>
+                                </div>
+
+                                {digestTestResult && (
+                                    <div
+                                        className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+                                            digestTestResult.ok
+                                                ? 'bg-emerald-100/70 border-emerald-300 text-emerald-900'
+                                                : 'bg-rose-50 border-rose-200 text-rose-800'
+                                        }`}
+                                    >
+                                        <div className="font-bold">{digestTestResult.message}</div>
+                                        {digestTestResult.preview && (
+                                            <pre className="p-2.5 rounded-lg bg-white/90 border border-slate-200 text-[11px] font-mono text-slate-700 whitespace-pre-wrap overflow-x-auto">
+                                                {digestTestResult.preview}
+                                            </pre>
+                                        )}
+                                    </div>
+                                )}
                             </div>
 
                             <div className="pt-4 border-t border-slate-100 flex justify-end">

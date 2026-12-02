@@ -127,6 +127,27 @@ class ChatController extends Controller
         $businessUnitId = $request->input('business_unit_id')
             ?: $this->resolveBusinessUnitIdFromProduct($productAccurateId ? (int) $productAccurateId : null);
 
+        // Tangkap metadata atribusi UTM / Jangkauan iklan (First-Touch, nullable)
+        $cleanAttr = static function ($val, int $maxLen, bool $lower = false): ?string {
+            if ($val === null) return null;
+            $s = trim((string) $val);
+            if ($s === '') return null;
+            $s = mb_substr($s, 0, $maxLen);
+            return $lower ? mb_strtolower($s) : $s;
+        };
+        $allowedDevices = ['mobile_web', 'desktop_web', 'android_app', 'ios_app'];
+        $rawDevice = $cleanAttr($request->input('device_type'), 20, true);
+        $deviceType = in_array($rawDevice, $allowedDevices, true) ? $rawDevice : null;
+        $attributionData = array_filter([
+            'utm_source' => $cleanAttr($request->input('utm_source'), 80, true),
+            'utm_medium' => $cleanAttr($request->input('utm_medium'), 80, true),
+            'utm_campaign' => $cleanAttr($request->input('utm_campaign'), 120),
+            'utm_content' => $cleanAttr($request->input('utm_content'), 120),
+            'referrer_url' => $cleanAttr($request->input('referrer_url'), 500),
+            'landing_page' => $cleanAttr($request->input('landing_page'), 500),
+            'device_type' => $deviceType,
+        ], fn ($v) => $v !== null);
+
         $conversation = null;
 
         // 1. Skenario Customer Login
@@ -157,14 +178,14 @@ class ChatController extends Controller
             }
 
             if (!$conversation) {
-                $conversation = Conversation::create([
+                $conversation = Conversation::create(array_merge([
                     'user_id' => $user->id,
                     'guest_token' => $guestToken,
                     'business_unit_id' => $businessUnitId,
                     'product_accurate_id' => $productAccurateId,
                     'push_token' => $pushToken,
                     'status' => 'open',
-                ]);
+                ], $attributionData));
                 $this->sendAutoGreeting($conversation);
             } else {
                 $updateData = [];
@@ -177,6 +198,11 @@ class ChatController extends Controller
                 }
                 if (!empty($pushToken) && $conversation->push_token !== $pushToken) {
                     $updateData['push_token'] = $pushToken;
+                }
+                foreach ($attributionData as $k => $v) {
+                    if (empty($conversation->{$k})) {
+                        $updateData[$k] = $v;
+                    }
                 }
                 if (!empty($updateData)) {
                     $conversation->update($updateData);
@@ -206,7 +232,7 @@ class ChatController extends Controller
             if (!$conversation) {
                 // Selalu generate token kriptografis acak di server (jangan pernah terima token buatan klien yang belum terdaftar)
                 $serverGuestToken = 'guest_' . bin2hex(random_bytes(24));
-                $conversation = Conversation::create([
+                $conversation = Conversation::create(array_merge([
                     'guest_token' => $serverGuestToken,
                     'guest_name' => $guestName ?: 'Tamu Mobile',
                     'guest_phone' => $guestPhone,
@@ -214,7 +240,7 @@ class ChatController extends Controller
                     'business_unit_id' => $businessUnitId,
                     'product_accurate_id' => $productAccurateId,
                     'status' => 'open',
-                ]);
+                ], $attributionData));
                 $this->sendAutoGreeting($conversation);
             } else {
                 $updateData = [];
@@ -223,6 +249,11 @@ class ChatController extends Controller
                 if (!empty($pushToken) && $conversation->push_token !== $pushToken) $updateData['push_token'] = $pushToken;
                 if ($productAccurateId) $updateData['product_accurate_id'] = $productAccurateId;
                 if ($businessUnitId && $conversation->business_unit_id != $businessUnitId) $updateData['business_unit_id'] = $businessUnitId;
+                foreach ($attributionData as $k => $v) {
+                    if (empty($conversation->{$k})) {
+                        $updateData[$k] = $v;
+                    }
+                }
                 if (!empty($updateData)) {
                     $conversation->update($updateData);
                 }
@@ -584,6 +615,61 @@ class ChatController extends Controller
         }
 
         abort(403, 'Akses ke percakapan ini ditolak.');
+    }
+
+    /**
+     * Perbarui kontak WhatsApp / nama tamu di tengah percakapan (In-Chat WA Opt-In).
+     */
+    public function updateContact(Request $request, int $conversationId): JsonResponse
+    {
+        $conversation = Conversation::find($conversationId);
+        if (!$conversation) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Percakapan tidak ditemukan.',
+            ], 404);
+        }
+
+        $this->authorizeConversationAccess($request, $conversation);
+
+        $request->validate([
+            'guest_phone' => 'required|string|min:8|max:25',
+            'guest_name' => 'nullable|string|max:100',
+        ]);
+
+        $cleanPhone = preg_replace('/[^0-9+]/', '', (string) $request->input('guest_phone'));
+        if (strlen($cleanPhone) < 8) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Format nomor WhatsApp tidak valid.',
+            ], 422);
+        }
+
+        $updates = ['guest_phone' => $cleanPhone];
+        if ($request->filled('guest_name')) {
+            $cleanName = InputSanitizer::cleanPlainText((string) $request->input('guest_name'), 100);
+            if ($cleanName !== '') {
+                $updates['guest_name'] = $cleanName;
+            }
+        }
+
+        $conversation->update($updates);
+
+        try {
+            app(\App\Services\CrmPipelineService::class)->syncLeadFromConversation($conversation);
+        } catch (\Throwable $e) {
+            // Ignore pipeline sync failure
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Nomor WhatsApp berhasil disimpan.',
+            'data' => [
+                'conversation_id' => $conversation->id,
+                'guest_phone' => $conversation->guest_phone,
+                'guest_name' => $conversation->guest_name,
+            ],
+        ]);
     }
 
     /**

@@ -84,6 +84,11 @@ Artisan::command('mail:test-mailtrap {email=test@example.com}', function (string
     ->dailyAt('01:00')
     ->withoutOverlapping();
 
+// Rekap Harian CRM & Live Chat otomatis ke Telegram / Webhook n8n Owner (cek jadwal dinamis tiap 5 menit)
+\Illuminate\Support\Facades\Schedule::command('crm:send-daily-digest')
+    ->everyFiveMinutes()
+    ->withoutOverlapping();
+
 // Otomatisasi retry transaksi penjualan POS yang tertunda (pending/gagal sync) ke Accurate
 // Frekuensi dinamis dapat diatur melalui menu Admin > Log & Antrean Sinkronisasi Accurate
 \Illuminate\Support\Facades\Schedule::command('accurate:retry-pending-sales')

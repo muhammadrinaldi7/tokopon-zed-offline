@@ -72,6 +72,12 @@ class EcommerceSettingsController extends Controller
                         'crm_away_autoreply_message',
                         'Terima kasih sudah menghubungi kami! Saat ini tim CS sedang di luar jam operasional (09:00 - 21:00 WITA). Pesan Anda sudah kami terima dan akan kami balas prioritas saat toko buka kembali.'
                     ),
+                    'crm_daily_digest_enabled' => filter_var($settingService->get('crm_daily_digest_enabled', false), FILTER_VALIDATE_BOOLEAN),
+                    'crm_daily_digest_time' => (string) $settingService->get('crm_daily_digest_time', '21:00'),
+                    'crm_daily_digest_telegram_bot_token' => (string) $settingService->get('crm_daily_digest_telegram_bot_token', ''),
+                    'crm_daily_digest_telegram_chat_id' => (string) $settingService->get('crm_daily_digest_telegram_chat_id', ''),
+                    'crm_daily_digest_webhook_url' => (string) $settingService->get('crm_daily_digest_webhook_url', ''),
+                    'crm_daily_digest_last_sent_date' => (string) $settingService->get('crm_daily_digest_last_sent_date', ''),
                 ];
 
                 $referralSettings = [
@@ -545,6 +551,11 @@ class EcommerceSettingsController extends Controller
             'crm_operational_days.*' => 'integer|min:1|max:7',
             'crm_away_autoreply_enabled' => 'nullable|boolean',
             'crm_away_autoreply_message' => 'nullable|string|max:1000',
+            'crm_daily_digest_enabled' => 'nullable|boolean',
+            'crm_daily_digest_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
+            'crm_daily_digest_telegram_bot_token' => 'nullable|string|max:255',
+            'crm_daily_digest_telegram_chat_id' => 'nullable|string|max:100',
+            'crm_daily_digest_webhook_url' => 'nullable|url|max:500',
         ]);
 
         $settingService->set('ecommerce_cs_phone', $validated['cs_phone']);
@@ -582,8 +593,61 @@ class EcommerceSettingsController extends Controller
         if (array_key_exists('crm_away_autoreply_message', $validated) && $validated['crm_away_autoreply_message'] !== null) {
             $settingService->set('crm_away_autoreply_message', trim((string) $validated['crm_away_autoreply_message']), 'string', 'crm');
         }
+        if (array_key_exists('crm_daily_digest_enabled', $validated)) {
+            $settingService->set('crm_daily_digest_enabled', $validated['crm_daily_digest_enabled'] ? '1' : '0', 'boolean', 'crm');
+        }
+        if (!empty($validated['crm_daily_digest_time'])) {
+            $settingService->set('crm_daily_digest_time', $validated['crm_daily_digest_time'], 'string', 'crm');
+        }
+        if (array_key_exists('crm_daily_digest_telegram_bot_token', $validated)) {
+            $settingService->set('crm_daily_digest_telegram_bot_token', trim((string) ($validated['crm_daily_digest_telegram_bot_token'] ?? '')), 'string', 'crm');
+        }
+        if (array_key_exists('crm_daily_digest_telegram_chat_id', $validated)) {
+            $settingService->set('crm_daily_digest_telegram_chat_id', trim((string) ($validated['crm_daily_digest_telegram_chat_id'] ?? '')), 'string', 'crm');
+        }
+        if (array_key_exists('crm_daily_digest_webhook_url', $validated)) {
+            $settingService->set('crm_daily_digest_webhook_url', trim((string) ($validated['crm_daily_digest_webhook_url'] ?? '')), 'string', 'crm');
+        }
 
-        return redirect()->back()->with('success', 'Pengaturan global E-Commerce, Jam Operasional & Smart Cooldown CRM berhasil disimpan.');
+        return redirect()->back()->with('success', 'Pengaturan global E-Commerce, Jam Operasional, Rekap Harian & Smart Cooldown CRM berhasil disimpan.');
+    }
+
+    /**
+     * Kirim tes Rekap Harian CRM langsung ke Telegram Bot / Webhook n8n yang terkonfigurasi.
+     */
+    public function testDailyDigest(Request $request, SettingService $settingService): JsonResponse
+    {
+        // Simpan sementara nilai yang dikirim dari form jika user menguji sebelum klik Simpan
+        if ($request->has('crm_daily_digest_telegram_bot_token')) {
+            $settingService->set('crm_daily_digest_telegram_bot_token', trim((string) $request->input('crm_daily_digest_telegram_bot_token', '')), 'string', 'crm');
+        }
+        if ($request->has('crm_daily_digest_telegram_chat_id')) {
+            $settingService->set('crm_daily_digest_telegram_chat_id', trim((string) $request->input('crm_daily_digest_telegram_chat_id', '')), 'string', 'crm');
+        }
+        if ($request->has('crm_daily_digest_webhook_url')) {
+            $settingService->set('crm_daily_digest_webhook_url', trim((string) $request->input('crm_daily_digest_webhook_url', '')), 'string', 'crm');
+        }
+
+        $analyticsService = app(\App\Services\CrmAnalyticsService::class);
+        $result = $analyticsService->sendDailyDigest(null, true, $settingService);
+
+        if (!$result['has_target']) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Isi minimal Telegram Bot Token + Chat ID, atau Webhook URL n8n/WA terlebih dahulu.',
+                'preview' => $result['payload']['formatted_text'],
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => $result['success'],
+            'sent_channels' => $result['sent_channels'],
+            'errors' => $result['errors'],
+            'message' => $result['success']
+                ? 'Tes Rekap Harian berhasil dikirim ke: ' . implode(', ', $result['sent_channels'])
+                : 'Pengiriman selesai dengan kendala: ' . implode(' | ', $result['errors']),
+            'preview' => $result['payload']['formatted_text'],
+        ], $result['success'] ? 200 : 502);
     }
 
     /**

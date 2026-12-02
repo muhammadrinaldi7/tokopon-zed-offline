@@ -151,6 +151,7 @@ Route::middleware(['auth'])->group(function () {
 
         // ─── Sub-Modul: Analitik Closing CS ───
         Route::get('/analytics', [\App\Http\Controllers\Crm\ClosingAnalyticsController::class, 'index'])->name('analytics');
+        Route::get('/analytics/export', [\App\Http\Controllers\Crm\ClosingAnalyticsController::class, 'export'])->name('analytics.export');
 
         // ─── Sub-Modul: Flash Sale Kilat ───
         Route::get('/flash-sale', [\App\Http\Controllers\Crm\FlashSaleController::class, 'index'])->name('flash-sale');
@@ -199,6 +200,7 @@ Route::middleware(['auth'])->group(function () {
         // ─── Sub-Modul: Pengaturan E-Commerce ───
         Route::get('/settings', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'index'])->name('settings');
         Route::post('/settings/global', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveGlobalSettings'])->name('settings.global');
+        Route::post('/settings/test-digest', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'testDailyDigest'])->name('settings.test-digest');
         Route::post('/settings/business-unit', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveBusinessUnitSettings'])->name('settings.business-unit');
         Route::post('/settings/referral', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveReferralSettings'])->name('settings.referral');
         Route::post('/settings/trade-in', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveTradeInSettings'])->name('settings.trade-in');

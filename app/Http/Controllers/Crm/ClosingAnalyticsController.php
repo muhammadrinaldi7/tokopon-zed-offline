@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ClosingAnalyticsController extends Controller
 {
@@ -27,6 +28,7 @@ class ClosingAnalyticsController extends Controller
     {
         $period = $request->input('period', 'this_month'); // today, this_week, this_month, all, custom
         $filterBu = $request->input('bu', null);
+        $filterSource = trim((string) $request->input('source', ''));
         $startDate = $request->input('start_date');
         $endDate = $request->input('end_date');
 
@@ -37,6 +39,16 @@ class ClosingAnalyticsController extends Controller
             $query->whereNull('business_unit_id');
         } elseif (!empty($filterBu)) {
             $query->where('business_unit_id', $filterBu);
+        }
+
+        // Filter sumber trafik / channel (mendukung utm_source maupun crm_leads.source)
+        if ($filterSource !== '') {
+            $query->where(function ($sq) use ($filterSource) {
+                $sq->where('utm_source', $filterSource)
+                   ->orWhereHas('leads', function ($lq) use ($filterSource) {
+                       $lq->where('source', $filterSource)->orWhere('utm_source', $filterSource);
+                   });
+            });
         }
 
         // Filter periode tanggal
@@ -156,6 +168,11 @@ class ClosingAnalyticsController extends Controller
                 $leadQuery->whereNull('business_unit_id');
             } elseif (!empty($filterBu)) {
                 $leadQuery->where('business_unit_id', $filterBu);
+            }
+            if ($filterSource !== '') {
+                $leadQuery->where(function ($sq) use ($filterSource) {
+                    $sq->where('source', $filterSource)->orWhere('utm_source', $filterSource);
+                });
             }
             if ($period === 'today') {
                 $leadQuery->whereDate('created_at', Carbon::today());
@@ -328,9 +345,15 @@ class ClosingAnalyticsController extends Controller
             }
         }
 
-        // ─── Fase 1 Quick Wins: SLA FRT/ART, Top Produk Ditanyakan, Heatmap Jam Sibuk, Perbandingan BU & Retensi ───
+        // ─── Fase 1 & 2: SLA FRT/ART, Top Produk Ditanyakan, Heatmap Jam Sibuk, Perbandingan BU, Retensi & ROI UTM ───
         $analyticsService = app(CrmAnalyticsService::class);
-        $filteredConversations = (clone $query)->get(['id', 'user_id', 'business_unit_id']);
+        $convSelectCols = ['id', 'user_id', 'business_unit_id'];
+        foreach (['utm_source', 'utm_medium', 'utm_campaign', 'device_type'] as $attrCol) {
+            if (Schema::hasColumn('conversations', $attrCol)) {
+                $convSelectCols[] = $attrCol;
+            }
+        }
+        $filteredConversations = (clone $query)->get($convSelectCols);
         $filteredConvIds = $filteredConversations->pluck('id')->map(fn ($id) => (int) $id)->all();
 
         $opStatus = CrmAnalyticsService::getOperationalHoursStatus();
@@ -356,7 +379,7 @@ class ClosingAnalyticsController extends Controller
 
         // Untuk perbandingan antar BU side-by-side, hitung FRT lintas semua BU pada periode sama jika filter BU sedang aktif
         $buPerConvFrt = $slaResult['per_conversation_frt'];
-        if (!empty($filterBu)) {
+        if (!empty($filterBu) || $filterSource !== '') {
             $allPeriodQuery = Conversation::query();
             if ($period === 'today') {
                 $allPeriodQuery->whereDate('created_at', Carbon::today());
@@ -375,6 +398,7 @@ class ClosingAnalyticsController extends Controller
         }
         $buComparison = $analyticsService->computeBusinessUnitComparison($period, $startDate, $endDate, $buPerConvFrt);
         $retentionAndChannels = $analyticsService->computeRetentionAndChannels($filteredConversations, $allLeads);
+        $attributionMetrics = $analyticsService->computeAttributionMetrics($filteredConversations, $allLeads);
 
         return Inertia::render('Analytics/Index', [
             'metrics' => [
@@ -394,6 +418,7 @@ class ClosingAnalyticsController extends Controller
             'buComparison' => $buComparison,
             'retentionMetrics' => $retentionAndChannels['retention'],
             'channelBreakdown' => $retentionAndChannels['channels'],
+            'attributionMetrics' => $attributionMetrics,
             'csLeaderboard' => $csLeaderboard,
             'recentDeals' => $recentDeals,
             'funnelStages' => $funnelStages,
@@ -402,9 +427,179 @@ class ClosingAnalyticsController extends Controller
             'filters' => [
                 'period' => $period,
                 'bu' => $filterBu,
+                'source' => $filterSource,
                 'start_date' => $startDate,
                 'end_date' => $endDate,
             ],
+        ]);
+    }
+
+    /**
+     * Fase 2: Export Laporan Analitik CRM ke CSV (Excel-ready dengan UTF-8 BOM)
+     * Mendukung type = cs | attribution | products | deals
+     */
+    public function export(Request $request): StreamedResponse
+    {
+        $type = in_array($request->input('type'), ['cs', 'attribution', 'products', 'deals'], true)
+            ? (string) $request->input('type')
+            : 'deals';
+        $period = (string) $request->input('period', 'this_month');
+        $filterBu = $request->input('bu', null);
+        $filterSource = trim((string) $request->input('source', ''));
+        $startDate = $request->input('start_date');
+        $endDate = $request->input('end_date');
+
+        $now = Carbon::now();
+        $applyPeriod = function ($q) use ($period, $startDate, $endDate, $now) {
+            if ($period === 'today') {
+                $q->whereDate('created_at', Carbon::today());
+            } elseif ($period === 'this_week') {
+                $q->whereBetween('created_at', [$now->copy()->startOfWeek(), $now->copy()->endOfWeek()]);
+            } elseif ($period === 'this_month') {
+                $q->whereMonth('created_at', $now->month)->whereYear('created_at', $now->year);
+            } elseif ($period === 'custom' && !empty($startDate) && !empty($endDate)) {
+                $q->whereBetween('created_at', [
+                    Carbon::parse($startDate)->startOfDay(),
+                    Carbon::parse($endDate)->endOfDay(),
+                ]);
+            }
+        };
+
+        $convQuery = Conversation::query();
+        if ($filterBu === 'unassigned') {
+            $convQuery->whereNull('business_unit_id');
+        } elseif (!empty($filterBu)) {
+            $convQuery->where('business_unit_id', $filterBu);
+        }
+        if ($filterSource !== '') {
+            $convQuery->where(function ($sq) use ($filterSource) {
+                $sq->where('utm_source', $filterSource)
+                   ->orWhereHas('leads', fn ($lq) => $lq->where('source', $filterSource)->orWhere('utm_source', $filterSource));
+            });
+        }
+        $applyPeriod($convQuery);
+
+        $convSelectCols = ['id', 'user_id', 'business_unit_id'];
+        foreach (['utm_source', 'utm_medium', 'utm_campaign', 'device_type'] as $attrCol) {
+            if (Schema::hasColumn('conversations', $attrCol)) {
+                $convSelectCols[] = $attrCol;
+            }
+        }
+        $conversations = $convQuery->get($convSelectCols);
+        $convIds = $conversations->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        $allLeads = collect();
+        if (Schema::hasTable('crm_leads') && Schema::hasTable('crm_pipeline_stages')) {
+            $leadQuery = CrmLead::visibleTo(Auth::user())
+                ->with(['stage', 'wonBy:id,name', 'assignedTo:id,name', 'businessUnit:id,name', 'productAccurate:id,name']);
+            if ($filterBu === 'unassigned') {
+                $leadQuery->whereNull('business_unit_id');
+            } elseif (!empty($filterBu)) {
+                $leadQuery->where('business_unit_id', $filterBu);
+            }
+            if ($filterSource !== '') {
+                $leadQuery->where(function ($sq) use ($filterSource) {
+                    $sq->where('source', $filterSource)->orWhere('utm_source', $filterSource);
+                });
+            }
+            $applyPeriod($leadQuery);
+            $allLeads = $leadQuery->get();
+        }
+
+        $analyticsService = app(CrmAnalyticsService::class);
+        $filename = sprintf('laporan-crm-%s-%s-%s.csv', $type, $period, now()->format('Ymd-His'));
+
+        return response()->streamDownload(function () use ($type, $conversations, $convIds, $allLeads, $analyticsService) {
+            $out = fopen('php://output', 'w');
+            // UTF-8 BOM agar Microsoft Excel langsung mengenali aksen & simbol tanpa berantakan
+            fwrite($out, "\xEF\xBB\xBF");
+
+            if ($type === 'cs') {
+                fputcsv($out, ['Peringkat', 'Nama CS', 'Total Leads Ditangani', 'Deals (WON)', 'Follow-Up', 'LOST', 'Closing Rate (%)', 'Rata-rata FRT (Menit)', 'Total Omset (Rp)']);
+                $slaPerAgent = $analyticsService->computeSlaMetrics($convIds)['per_agent'];
+                $agentStats = [];
+                foreach ($allLeads as $l) {
+                    $isWon = $l->stage?->stage_type === CrmPipelineStage::TYPE_WON;
+                    $isLost = $l->stage?->stage_type === CrmPipelineStage::TYPE_LOST;
+                    $aid = $isWon ? ($l->won_by_user_id ?: $l->assigned_to_user_id) : $l->assigned_to_user_id;
+                    if (!$aid) continue;
+                    if (!isset($agentStats[$aid])) {
+                        $agentStats[$aid] = ['handled' => 0, 'won' => 0, 'open' => 0, 'lost' => 0, 'omset' => 0.0];
+                    }
+                    $agentStats[$aid]['handled']++;
+                    if ($isWon) {
+                        $agentStats[$aid]['won']++;
+                        $agentStats[$aid]['omset'] += (float) ($l->won_amount ?? $l->estimated_value ?? 0);
+                    } elseif ($isLost) {
+                        $agentStats[$aid]['lost']++;
+                    } else {
+                        $agentStats[$aid]['open']++;
+                    }
+                }
+                uasort($agentStats, fn ($a, $b) => $b['omset'] <=> $a['omset']);
+                $users = User::whereIn('id', array_keys($agentStats))->pluck('name', 'id');
+                $rank = 1;
+                foreach ($agentStats as $uid => $st) {
+                    $rate = $st['handled'] > 0 ? round(($st['won'] / $st['handled']) * 100, 1) : 0;
+                    $frt = $slaPerAgent[$uid]['avg_frt_minutes'] ?? '-';
+                    fputcsv($out, [$rank++, $users[$uid] ?? "CS #{$uid}", $st['handled'], $st['won'], $st['open'], $st['lost'], $rate, $frt, round($st['omset'])]);
+                }
+            } elseif ($type === 'attribution') {
+                $attr = $analyticsService->computeAttributionMetrics($conversations, $allLeads);
+                fputcsv($out, ['Tipe', 'Sumber / Campaign', 'Sub-Sumber', 'Chat Masuk', 'Total Leads', 'WON', 'LOST', 'Closing Rate (%)', 'Total Omset (Rp)']);
+                foreach ($attr['utm_sources'] as $row) {
+                    fputcsv($out, ['Sumber Trafik', $row['label'], $row['source_key'], $row['chats_count'], $row['leads_count'], $row['won_count'], $row['lost_count'], $row['conversion_rate'], round($row['revenue'])]);
+                }
+                foreach ($attr['campaigns'] as $row) {
+                    fputcsv($out, ['Campaign Iklan', $row['campaign'], $row['utm_source'], '-', $row['leads_count'], $row['won_count'], $row['lost_count'], $row['conversion_rate'], round($row['revenue'])]);
+                }
+            } elseif ($type === 'products') {
+                $products = $analyticsService->computeProductDemand($convIds, $allLeads);
+                fputcsv($out, ['Nama Produk', 'SKU / Item No', 'Unit Bisnis', 'Harga (Rp)', 'Stok Live', 'Chat Bertanya', 'WON', 'LOST', 'Konversi (%)', 'Omset (Rp)', 'Alasan Batal Terbanyak', 'Peluang Terlewat']);
+                foreach ($products as $p) {
+                    fputcsv($out, [
+                        $p['name'],
+                        $p['item_no'],
+                        $p['business_unit'],
+                        round($p['price']),
+                        $p['current_stock'],
+                        $p['inquiry_count'],
+                        $p['won_count'],
+                        $p['lost_count'],
+                        $p['conversion_rate'],
+                        round($p['won_revenue']),
+                        $p['top_lost_reason'] ?? '-',
+                        $p['is_missed_opportunity'] ? 'Ya' : 'Tidak',
+                    ]);
+                }
+            } else {
+                // deals (WON)
+                fputcsv($out, ['Tanggal Closing', 'Nama Pelanggan', 'No HP', 'Unit Bisnis', 'Channel', 'UTM Source', 'UTM Campaign', 'Perangkat', 'Produk', 'CS Closing', 'Nominal (Rp)', 'Catatan']);
+                $wonLeads = $allLeads
+                    ->filter(fn ($l) => $l->stage?->stage_type === CrmPipelineStage::TYPE_WON)
+                    ->sortByDesc(fn ($l) => $l->won_at ?? $l->updated_at);
+                foreach ($wonLeads as $d) {
+                    $closer = $d->wonBy ?: $d->assignedTo;
+                    fputcsv($out, [
+                        $d->won_at ? $d->won_at->format('Y-m-d H:i') : ($d->updated_at?->format('Y-m-d H:i') ?? '-'),
+                        $d->customer_name ?: 'Pelanggan',
+                        $d->customer_phone ?: '-',
+                        $d->businessUnit?->name ?: 'Umum',
+                        $d->source ?: 'mobile_chat',
+                        $d->utm_source ?: '-',
+                        $d->utm_campaign ?: '-',
+                        $d->device_type ?: '-',
+                        $d->productAccurate?->name ?: '-',
+                        $closer?->name ?: 'Admin',
+                        round((float) ($d->won_amount ?? $d->estimated_value ?? 0)),
+                        $d->notes ?: '',
+                    ]);
+                }
+            }
+
+            fclose($out);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
     }
 }

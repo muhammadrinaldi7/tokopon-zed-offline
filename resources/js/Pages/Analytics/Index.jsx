@@ -24,7 +24,11 @@ import {
     Flame,
     Package,
     Repeat,
-    Radio
+    Radio,
+    Download,
+    Megaphone,
+    Smartphone,
+    ChevronDown
 } from 'lucide-react';
 
 const formatFrtLabel = (minutes) => {
@@ -46,6 +50,7 @@ export default function ClosingAnalyticsIndex({
     buComparison = [],
     retentionMetrics = {},
     channelBreakdown = [],
+    attributionMetrics = {},
     csLeaderboard = [],
     recentDeals = [],
     funnelStages = [],
@@ -56,14 +61,16 @@ export default function ClosingAnalyticsIndex({
     const { businessUnits } = usePage().props;
     const [selectedPeriod, setSelectedPeriod] = useState(filters?.period || 'this_month');
     const [selectedBu, setSelectedBu] = useState(filters?.bu || '');
+    const [selectedSource, setSelectedSource] = useState(filters?.source || '');
+    const [isExportOpen, setIsExportOpen] = useState(false);
 
-    const handlePeriodChange = (p) => {
-        setSelectedPeriod(p);
+    const navigateFilters = (nextPeriod, nextBu, nextSource) => {
         router.get(
             '/crm/analytics',
             {
-                period: p,
-                bu: selectedBu,
+                period: nextPeriod,
+                bu: nextBu,
+                source: nextSource,
             },
             {
                 preserveState: true,
@@ -72,19 +79,28 @@ export default function ClosingAnalyticsIndex({
         );
     };
 
+    const handlePeriodChange = (p) => {
+        setSelectedPeriod(p);
+        navigateFilters(p, selectedBu, selectedSource);
+    };
+
     const handleBuChange = (buId) => {
         setSelectedBu(buId);
-        router.get(
-            '/crm/analytics',
-            {
-                period: selectedPeriod,
-                bu: buId,
-            },
-            {
-                preserveState: true,
-                preserveScroll: true,
-            }
-        );
+        navigateFilters(selectedPeriod, buId, selectedSource);
+    };
+
+    const handleSourceChange = (src) => {
+        setSelectedSource(src);
+        navigateFilters(selectedPeriod, selectedBu, src);
+    };
+
+    const buildExportUrl = (type) => {
+        const params = new URLSearchParams();
+        params.set('type', type);
+        params.set('period', selectedPeriod);
+        if (selectedBu) params.set('bu', selectedBu);
+        if (selectedSource) params.set('source', selectedSource);
+        return `/crm/analytics/export?${params.toString()}`;
     };
 
     const periodLabels = {
@@ -145,6 +161,72 @@ export default function ClosingAnalyticsIndex({
                                 </option>
                             ))}
                         </select>
+
+                        {/* Channel / UTM Source Filter */}
+                        <select
+                            value={selectedSource}
+                            onChange={(e) => handleSourceChange(e.target.value)}
+                            className="bg-white border border-slate-200 text-slate-700 text-xs font-semibold rounded-xl px-3 py-2 shadow-2xs focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                        >
+                            <option value="">Semua Sumber / Channel</option>
+                            <option value="web_syihab">Web Syihab Store</option>
+                            <option value="web_gsk">Web GSK</option>
+                            <option value="mobile_chat">Aplikasi Mobile</option>
+                            <option value="tiktok">UTM: TikTok</option>
+                            <option value="instagram">UTM: Instagram</option>
+                            <option value="facebook">UTM: Facebook</option>
+                            <option value="google">UTM: Google</option>
+                            <option value="whatsapp">WhatsApp</option>
+                        </select>
+
+                        {/* Export CSV / Excel Dropdown */}
+                        <div className="relative">
+                            <button
+                                type="button"
+                                onClick={() => setIsExportOpen((prev) => !prev)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                            >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>Export CSV</span>
+                                <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+                            </button>
+
+                            {isExportOpen && (
+                                <div
+                                    className="absolute right-0 mt-1.5 w-60 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-30 text-xs"
+                                    onMouseLeave={() => setIsExportOpen(false)}
+                                >
+                                    <a
+                                        href={buildExportUrl('deals')}
+                                        onClick={() => setIsExportOpen(false)}
+                                        className="block px-3.5 py-2 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 font-semibold"
+                                    >
+                                        Detail Transaksi Closing (WON)
+                                    </a>
+                                    <a
+                                        href={buildExportUrl('cs')}
+                                        onClick={() => setIsExportOpen(false)}
+                                        className="block px-3.5 py-2 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 font-semibold"
+                                    >
+                                        Ringkasan Performa CS & SLA
+                                    </a>
+                                    <a
+                                        href={buildExportUrl('attribution')}
+                                        onClick={() => setIsExportOpen(false)}
+                                        className="block px-3.5 py-2 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 font-semibold"
+                                    >
+                                        Laporan Jangkauan UTM & Campaign
+                                    </a>
+                                    <a
+                                        href={buildExportUrl('products')}
+                                        onClick={() => setIsExportOpen(false)}
+                                        className="block px-3.5 py-2 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 font-semibold"
+                                    >
+                                        Top Produk Demand Gap
+                                    </a>
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
 
@@ -938,6 +1020,154 @@ export default function ClosingAnalyticsIndex({
                         )}
                     </div>
                 )}
+
+                {/* 9. Fase 2: Jangkauan & Marketing ROI (Sumber Trafik UTM, Top Campaign Iklan & Perangkat) */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                    {/* Tabel Performa per Sumber Trafik UTM (2 Kolom) */}
+                    <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+                        <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                                <span className="p-1.5 rounded-lg bg-indigo-50 text-indigo-600">
+                                    <Megaphone className="w-4 h-4" />
+                                </span>
+                                <div>
+                                    <h3 className="text-sm font-extrabold text-slate-900 tracking-tight">
+                                        Jangkauan & ROI per Sumber Trafik (UTM / Channel)
+                                    </h3>
+                                    <p className="text-[11px] text-slate-500">
+                                        Ukur efektivitas iklan TikTok, Instagram, Google, QR Store, & Direct hingga nilai closing
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        {!attributionMetrics?.utm_sources || attributionMetrics.utm_sources.length === 0 ? (
+                            <div className="p-8 text-center text-xs text-slate-400">
+                                Belum ada data atribusi trafik pada periode ini.
+                            </div>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left border-collapse text-xs">
+                                    <thead>
+                                        <tr className="bg-slate-50/80 border-b border-slate-100 text-slate-400 uppercase tracking-wider text-[10.5px]">
+                                            <th className="py-3 px-4 font-bold">Sumber Trafik</th>
+                                            <th className="py-3 px-3 font-bold text-center">Chat</th>
+                                            <th className="py-3 px-3 font-bold text-center">Leads</th>
+                                            <th className="py-3 px-3 font-bold text-center">WON</th>
+                                            <th className="py-3 px-3 font-bold text-center">Closing Rate</th>
+                                            <th className="py-3 px-4 font-bold text-right">Total Omset</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {attributionMetrics.utm_sources.map((src) => (
+                                            <tr key={src.source_key} className="hover:bg-slate-50/60">
+                                                <td className="py-3 px-4">
+                                                    <div className="font-bold text-slate-900">{src.label}</div>
+                                                    <div className="text-[10px] font-mono text-slate-400">
+                                                        {src.source_key}
+                                                    </div>
+                                                </td>
+                                                <td className="py-3 px-3 text-center font-semibold text-slate-700">
+                                                    {src.chats_count}
+                                                </td>
+                                                <td className="py-3 px-3 text-center font-semibold text-slate-700">
+                                                    {src.leads_count}
+                                                </td>
+                                                <td className="py-3 px-3 text-center font-bold text-emerald-600">
+                                                    {src.won_count}
+                                                </td>
+                                                <td className="py-3 px-3 text-center">
+                                                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700">
+                                                        {src.conversion_rate}%
+                                                    </span>
+                                                </td>
+                                                <td className="py-3 px-4 text-right font-black text-slate-900">
+                                                    {src.formatted_revenue}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Top Campaign & Breakdown Perangkat (1 Kolom) */}
+                    <div className="space-y-5">
+                        {/* Top Campaign Iklan */}
+                        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3">
+                            <div className="border-b border-slate-100 pb-2.5">
+                                <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                                    <TrendingUp className="w-4 h-4 text-emerald-600" />
+                                    <span>Top Campaign Iklan (UTM)</span>
+                                </h3>
+                                <p className="text-[11px] text-slate-500 mt-0.5">
+                                    Otomatis tertangkap dari parameter <code className="text-[10px] bg-slate-100 px-1 rounded">?utm_campaign=</code>
+                                </p>
+                            </div>
+
+                            {!attributionMetrics?.campaigns || attributionMetrics.campaigns.length === 0 ? (
+                                <p className="text-xs text-slate-400 py-4 text-center">
+                                    Belum ada trafik dengan parameter <span className="font-mono">utm_campaign</span> pada periode ini.
+                                </p>
+                            ) : (
+                                <div className="space-y-2">
+                                    {attributionMetrics.campaigns.map((camp, idx) => (
+                                        <div
+                                            key={idx}
+                                            className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-2 text-xs"
+                                        >
+                                            <div className="min-w-0">
+                                                <div className="font-bold text-slate-900 truncate">
+                                                    {camp.campaign}
+                                                </div>
+                                                <div className="text-[10.5px] text-slate-500">
+                                                    {camp.utm_source} • {camp.leads_count} leads • {camp.won_count} WON ({camp.conversion_rate}%)
+                                                </div>
+                                            </div>
+                                            <span className="font-mono font-bold text-emerald-700 shrink-0">
+                                                {camp.formatted_revenue}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Breakdown Perangkat */}
+                        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3">
+                            <div className="border-b border-slate-100 pb-2.5">
+                                <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                                    <Smartphone className="w-4 h-4 text-indigo-600" />
+                                    <span>Perangkat Pengunjung</span>
+                                </h3>
+                            </div>
+
+                            {!attributionMetrics?.devices || attributionMetrics.devices.length === 0 ? (
+                                <p className="text-xs text-slate-400 py-3 text-center">Belum ada data perangkat.</p>
+                            ) : (
+                                <div className="space-y-2.5">
+                                    {attributionMetrics.devices.map((dev) => (
+                                        <div key={dev.device_key} className="space-y-1">
+                                            <div className="flex items-center justify-between text-xs">
+                                                <span className="font-bold text-slate-800">{dev.label}</span>
+                                                <span className="text-slate-500 font-semibold">
+                                                    {dev.chats_count} ({dev.share_percent}%) • {dev.won_count} WON
+                                                </span>
+                                            </div>
+                                            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                                <div
+                                                    className="h-full bg-indigo-500 rounded-full"
+                                                    style={{ width: `${Math.max(6, dev.share_percent)}%` }}
+                                                />
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
             </div>
         </EcommerceLayout>
     );

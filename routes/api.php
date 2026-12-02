@@ -255,6 +255,9 @@ Route::prefix('v1/mobile')->middleware('throttle:120,1')->group(function () {
         ->name('api.mobile.chat.send');
     Route::post('/chat/conversations/{conversationId}/read', [\App\Http\Controllers\Api\Mobile\ChatController::class, 'markAsRead'])
         ->name('api.mobile.chat.read');
+    Route::post('/chat/conversations/{conversationId}/contact', [\App\Http\Controllers\Api\Mobile\ChatController::class, 'updateContact'])
+        ->middleware('throttle:20,1,mobile_chat_contact')
+        ->name('api.mobile.chat.contact');
     Route::post('/broadcasting/auth', [\App\Http\Controllers\Api\Mobile\ChatController::class, 'broadcastAuth'])
         ->name('api.mobile.broadcasting.auth');
 

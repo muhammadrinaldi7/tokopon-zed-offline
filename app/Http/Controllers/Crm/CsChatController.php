@@ -454,6 +454,16 @@ class CsChatController extends Controller
             'totalWonAmount' => $totalWonAmount,
             'formattedTotalWonAmount' => 'Rp ' . number_format($totalWonAmount, 0, ',', '.'),
             'dealHistory' => $dealHistory,
+            'attribution' => [
+                'source' => $activeLead?->source ?: null,
+                'utmSource' => $conv->utm_source ?: $activeLead?->utm_source,
+                'utmMedium' => $conv->utm_medium ?: $activeLead?->utm_medium,
+                'utmCampaign' => $conv->utm_campaign ?: $activeLead?->utm_campaign,
+                'utmContent' => $conv->utm_content ?: $activeLead?->utm_content,
+                'referrerUrl' => $conv->referrer_url ?: $activeLead?->referrer_url,
+                'landingPage' => $conv->landing_page ?: $activeLead?->landing_page,
+                'deviceType' => $conv->device_type ?: $activeLead?->device_type,
+            ],
             'product' => $conv->productAccurate ? [
                 'id' => $conv->productAccurate->id,
                 'name' => $conv->productAccurate->name,

@@ -44,6 +44,13 @@ class CrmLead extends Model
         'won_at',
         'lost_at',
         'notes',
+        'utm_source',
+        'utm_medium',
+        'utm_campaign',
+        'utm_content',
+        'referrer_url',
+        'landing_page',
+        'device_type',
     ];
 
     protected $casts = [
