@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\CrmLead;
 use App\Models\CrmPipelineStage;
 use App\Models\User;
+use App\Services\CrmAnalyticsService;
 use App\Services\CrmPipelineService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -146,6 +147,7 @@ class ClosingAnalyticsController extends Controller
             'overdue_follow_ups' => 0,
         ];
 
+        $allLeads = collect();
         if (Schema::hasTable('crm_leads') && Schema::hasTable('crm_pipeline_stages')) {
             app(CrmPipelineService::class)->ensureDefaultStagesExist();
 
@@ -326,6 +328,54 @@ class ClosingAnalyticsController extends Controller
             }
         }
 
+        // ─── Fase 1 Quick Wins: SLA FRT/ART, Top Produk Ditanyakan, Heatmap Jam Sibuk, Perbandingan BU & Retensi ───
+        $analyticsService = app(CrmAnalyticsService::class);
+        $filteredConversations = (clone $query)->get(['id', 'user_id', 'business_unit_id']);
+        $filteredConvIds = $filteredConversations->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        $opStatus = CrmAnalyticsService::getOperationalHoursStatus();
+        $slaResult = $analyticsService->computeSlaMetrics($filteredConvIds);
+        $slaMetrics = $slaResult['summary'];
+        $perAgentSla = $slaResult['per_agent'];
+
+        // Enrich leaderboard CS dengan rata-rata First Response Time (FRT)
+        $csLeaderboard = $csLeaderboard->map(function ($row) use ($perAgentSla) {
+            $uid = (int) ($row['user_id'] ?? 0);
+            $agentSla = $perAgentSla[$uid] ?? null;
+            $row['avg_frt_minutes'] = $agentSla['avg_frt_minutes'] ?? null;
+            $row['sla_under_5m_percent'] = $agentSla['sla_under_5m_percent'] ?? null;
+            return $row;
+        })->values();
+
+        $productDemand = $analyticsService->computeProductDemand($filteredConvIds, $allLeads);
+        $peakHours = $analyticsService->computePeakHours(
+            $filteredConvIds,
+            $opStatus['open_time'],
+            $opStatus['close_time']
+        );
+
+        // Untuk perbandingan antar BU side-by-side, hitung FRT lintas semua BU pada periode sama jika filter BU sedang aktif
+        $buPerConvFrt = $slaResult['per_conversation_frt'];
+        if (!empty($filterBu)) {
+            $allPeriodQuery = Conversation::query();
+            if ($period === 'today') {
+                $allPeriodQuery->whereDate('created_at', Carbon::today());
+            } elseif ($period === 'this_week') {
+                $allPeriodQuery->whereBetween('created_at', [$now->copy()->startOfWeek(), $now->copy()->endOfWeek()]);
+            } elseif ($period === 'this_month') {
+                $allPeriodQuery->whereMonth('created_at', $now->month)->whereYear('created_at', $now->year);
+            } elseif ($period === 'custom' && !empty($startDate) && !empty($endDate)) {
+                $allPeriodQuery->whereBetween('created_at', [
+                    Carbon::parse($startDate)->startOfDay(),
+                    Carbon::parse($endDate)->endOfDay(),
+                ]);
+            }
+            $allPeriodConvIds = $allPeriodQuery->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $buPerConvFrt = $analyticsService->computeSlaMetrics($allPeriodConvIds)['per_conversation_frt'];
+        }
+        $buComparison = $analyticsService->computeBusinessUnitComparison($period, $startDate, $endDate, $buPerConvFrt);
+        $retentionAndChannels = $analyticsService->computeRetentionAndChannels($filteredConversations, $allLeads);
+
         return Inertia::render('Analytics/Index', [
             'metrics' => [
                 'total_chats' => $totalChats,
@@ -338,6 +388,12 @@ class ClosingAnalyticsController extends Controller
                 'avg_deal_size' => $avgDealSize,
                 'formatted_avg_deal_size' => 'Rp ' . number_format($avgDealSize, 0, ',', '.'),
             ],
+            'slaMetrics' => $slaMetrics,
+            'productDemand' => $productDemand,
+            'peakHours' => $peakHours,
+            'buComparison' => $buComparison,
+            'retentionMetrics' => $retentionAndChannels['retention'],
+            'channelBreakdown' => $retentionAndChannels['channels'],
             'csLeaderboard' => $csLeaderboard,
             'recentDeals' => $recentDeals,
             'funnelStages' => $funnelStages,

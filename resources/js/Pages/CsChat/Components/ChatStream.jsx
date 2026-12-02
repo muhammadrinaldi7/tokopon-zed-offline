@@ -51,6 +51,7 @@ export default function ChatStream({
 }) {
     const [inputText, setInputText] = useState('');
     const [attachment, setAttachment] = useState(null);
+    const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState(null);
     const [isSending, setIsSending] = useState(false);
     const [copiedPhone, setCopiedPhone] = useState(false);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -187,6 +188,43 @@ export default function ChatStream({
             e.preventDefault();
             setIsQuickReplyOpen(false);
             if (isSlashActive) setInputText('');
+        }
+    };
+
+    // Kelola object URL thumbnail untuk lampiran gambar (upload & Ctrl+V paste)
+    useEffect(() => {
+        if (!attachment || !attachment.type?.startsWith('image/')) {
+            setAttachmentPreviewUrl(null);
+            return;
+        }
+        const url = URL.createObjectURL(attachment);
+        setAttachmentPreviewUrl(url);
+        return () => URL.revokeObjectURL(url);
+    }, [attachment]);
+
+    // Paste gambar langsung dari clipboard (Ctrl+V screenshot) ke kolom chat
+    const handlePaste = (e) => {
+        const items = e.clipboardData?.items;
+        if (!items) return;
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            if (item.type && item.type.startsWith('image/')) {
+                const file = item.getAsFile();
+                if (!file) continue;
+                if (file.size > 5 * 1024 * 1024) {
+                    alert('Ukuran gambar tempel maksimal 5 MB.');
+                    e.preventDefault();
+                    return;
+                }
+                const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+                const namedFile =
+                    file.name && file.name !== 'image.png'
+                        ? file
+                        : new File([file], `screenshot-${Date.now()}.${ext}`, { type: file.type });
+                setAttachment(namedFile);
+                e.preventDefault();
+                return;
+            }
         }
     };
 
@@ -659,7 +697,15 @@ export default function ChatStream({
 
                     {attachment && (
                         <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-indigo-200 shadow-2xs">
-                            <ImageIcon className="w-4 h-4 text-indigo-600" />
+                            {attachmentPreviewUrl ? (
+                                <img
+                                    src={attachmentPreviewUrl}
+                                    alt={attachment.name}
+                                    className="w-7 h-7 rounded-lg object-cover border border-slate-100"
+                                />
+                            ) : (
+                                <ImageIcon className="w-4 h-4 text-indigo-600" />
+                            )}
                             <span className="text-[11px] font-medium text-slate-700 max-w-[200px] truncate">
                                 {attachment.name}
                             </span>
@@ -854,14 +900,15 @@ export default function ChatStream({
                         />
                     </div>
 
-                    {/* Text Input */}
+                    {/* Text Input (Mendukung "/" Slash Command & Ctrl+V Paste Screenshot) */}
                     <input
                         ref={inputRef}
                         type="text"
                         value={inputText}
                         onChange={(e) => setInputText(e.target.value)}
                         onKeyDown={handleInputKeyDown}
-                        placeholder='Ketik pesan atau "/" untuk balas cepat...'
+                        onPaste={handlePaste}
+                        placeholder='Ketik pesan, "/" balas cepat, atau Ctrl+V tempel gambar...'
                         className="flex-1 px-3.5 py-2 bg-slate-100/90 border border-slate-200/80 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30 transition-all outline-none"
                     />
 

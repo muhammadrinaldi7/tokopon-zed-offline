@@ -45,6 +45,16 @@ class EcommerceSettingsController extends Controller
 
             // 1. Pengaturan Global
             try {
+                $opDaysRaw = $settingService->get('crm_operational_days', [1, 2, 3, 4, 5, 6, 7]);
+                if (is_string($opDaysRaw)) {
+                    $decodedDays = json_decode($opDaysRaw, true);
+                    $opDays = is_array($decodedDays) ? array_values(array_map('intval', $decodedDays)) : [1, 2, 3, 4, 5, 6, 7];
+                } elseif (is_array($opDaysRaw)) {
+                    $opDays = array_values(array_map('intval', $opDaysRaw));
+                } else {
+                    $opDays = [1, 2, 3, 4, 5, 6, 7];
+                }
+
                 $globalSettings = [
                     'dynamic_shipping' => filter_var($settingService->get('ecommerce_dynamic_shipping', false), FILTER_VALIDATE_BOOLEAN),
                     'instant_payment' => filter_var($settingService->get('ecommerce_instant_payment', false), FILTER_VALIDATE_BOOLEAN),
@@ -52,6 +62,16 @@ class EcommerceSettingsController extends Controller
                     'crm_auto_reopen_after_won' => filter_var($settingService->get('crm_auto_reopen_after_won', true), FILTER_VALIDATE_BOOLEAN),
                     'crm_repeat_lead_cooldown_minutes' => (int) $settingService->get('crm_repeat_lead_cooldown_minutes', 120),
                     'crm_auto_unassign_on_reopen' => filter_var($settingService->get('crm_auto_unassign_on_reopen', true), FILTER_VALIDATE_BOOLEAN),
+                    'crm_operational_hours_enabled' => filter_var($settingService->get('crm_operational_hours_enabled', false), FILTER_VALIDATE_BOOLEAN),
+                    'crm_operational_open_time' => (string) $settingService->get('crm_operational_open_time', '09:00'),
+                    'crm_operational_close_time' => (string) $settingService->get('crm_operational_close_time', '21:00'),
+                    'crm_operational_timezone' => (string) $settingService->get('crm_operational_timezone', 'Asia/Makassar'),
+                    'crm_operational_days' => $opDays,
+                    'crm_away_autoreply_enabled' => filter_var($settingService->get('crm_away_autoreply_enabled', true), FILTER_VALIDATE_BOOLEAN),
+                    'crm_away_autoreply_message' => (string) $settingService->get(
+                        'crm_away_autoreply_message',
+                        'Terima kasih sudah menghubungi kami! Saat ini tim CS sedang di luar jam operasional (09:00 - 21:00 WITA). Pesan Anda sudah kami terima dan akan kami balas prioritas saat toko buka kembali.'
+                    ),
                 ];
 
                 $referralSettings = [
@@ -517,6 +537,14 @@ class EcommerceSettingsController extends Controller
             'crm_auto_reopen_after_won' => 'nullable|boolean',
             'crm_repeat_lead_cooldown_minutes' => 'nullable|integer|min:0|max:10080',
             'crm_auto_unassign_on_reopen' => 'nullable|boolean',
+            'crm_operational_hours_enabled' => 'nullable|boolean',
+            'crm_operational_open_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
+            'crm_operational_close_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
+            'crm_operational_timezone' => 'nullable|in:Asia/Jakarta,Asia/Makassar,Asia/Jayapura',
+            'crm_operational_days' => 'nullable|array',
+            'crm_operational_days.*' => 'integer|min:1|max:7',
+            'crm_away_autoreply_enabled' => 'nullable|boolean',
+            'crm_away_autoreply_message' => 'nullable|string|max:1000',
         ]);
 
         $settingService->set('ecommerce_cs_phone', $validated['cs_phone']);
@@ -531,8 +559,31 @@ class EcommerceSettingsController extends Controller
         if (array_key_exists('crm_auto_unassign_on_reopen', $validated)) {
             $settingService->set('crm_auto_unassign_on_reopen', $validated['crm_auto_unassign_on_reopen'] ? '1' : '0', 'boolean', 'crm');
         }
+        if (array_key_exists('crm_operational_hours_enabled', $validated)) {
+            $settingService->set('crm_operational_hours_enabled', $validated['crm_operational_hours_enabled'] ? '1' : '0', 'boolean', 'crm');
+        }
+        if (!empty($validated['crm_operational_open_time'])) {
+            $settingService->set('crm_operational_open_time', $validated['crm_operational_open_time'], 'string', 'crm');
+        }
+        if (!empty($validated['crm_operational_close_time'])) {
+            $settingService->set('crm_operational_close_time', $validated['crm_operational_close_time'], 'string', 'crm');
+        }
+        if (!empty($validated['crm_operational_timezone'])) {
+            $settingService->set('crm_operational_timezone', $validated['crm_operational_timezone'], 'string', 'crm');
+        }
+        if (array_key_exists('crm_operational_days', $validated) && is_array($validated['crm_operational_days'])) {
+            $days = array_values(array_unique(array_map('intval', $validated['crm_operational_days'])));
+            sort($days);
+            $settingService->set('crm_operational_days', json_encode($days), 'json', 'crm');
+        }
+        if (array_key_exists('crm_away_autoreply_enabled', $validated)) {
+            $settingService->set('crm_away_autoreply_enabled', $validated['crm_away_autoreply_enabled'] ? '1' : '0', 'boolean', 'crm');
+        }
+        if (array_key_exists('crm_away_autoreply_message', $validated) && $validated['crm_away_autoreply_message'] !== null) {
+            $settingService->set('crm_away_autoreply_message', trim((string) $validated['crm_away_autoreply_message']), 'string', 'crm');
+        }
 
-        return redirect()->back()->with('success', 'Pengaturan global E-Commerce & Smart Cooldown CRM berhasil disimpan.');
+        return redirect()->back()->with('success', 'Pengaturan global E-Commerce, Jam Operasional & Smart Cooldown CRM berhasil disimpan.');
     }
 
     /**

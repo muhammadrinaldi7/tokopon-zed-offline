@@ -25,7 +25,8 @@ import {
     Sparkles,
     ShieldCheck,
     ArrowUpRight,
-    Repeat
+    Repeat,
+    Clock
 } from 'lucide-react';
 
 export default function EcommerceSettingsIndex({
@@ -72,6 +73,17 @@ export default function EcommerceSettingsIndex({
         crm_auto_reopen_after_won: globalSettings?.crm_auto_reopen_after_won ?? true,
         crm_repeat_lead_cooldown_minutes: Number(globalSettings?.crm_repeat_lead_cooldown_minutes ?? 120),
         crm_auto_unassign_on_reopen: globalSettings?.crm_auto_unassign_on_reopen ?? true,
+        crm_operational_hours_enabled: Boolean(globalSettings?.crm_operational_hours_enabled ?? false),
+        crm_operational_open_time: globalSettings?.crm_operational_open_time || '09:00',
+        crm_operational_close_time: globalSettings?.crm_operational_close_time || '21:00',
+        crm_operational_timezone: globalSettings?.crm_operational_timezone || 'Asia/Makassar',
+        crm_operational_days: Array.isArray(globalSettings?.crm_operational_days)
+            ? globalSettings.crm_operational_days.map(Number)
+            : [1, 2, 3, 4, 5, 6, 7],
+        crm_away_autoreply_enabled: globalSettings?.crm_away_autoreply_enabled ?? true,
+        crm_away_autoreply_message:
+            globalSettings?.crm_away_autoreply_message ||
+            'Terima kasih sudah menghubungi kami! Saat ini tim CS sedang di luar jam operasional (09:00 - 21:00 WITA). Pesan Anda sudah kami terima dan akan kami balas prioritas saat toko buka kembali.',
     });
     const [isSavingGlobal, setIsSavingGlobal] = useState(false);
 
@@ -168,6 +180,20 @@ export default function EcommerceSettingsIndex({
                 cs_phone: globalSettings?.cs_phone || '081298765432',
                 dynamic_shipping: Boolean(globalSettings?.dynamic_shipping),
                 instant_payment: Boolean(globalSettings?.instant_payment),
+                crm_auto_reopen_after_won: globalSettings?.crm_auto_reopen_after_won ?? true,
+                crm_repeat_lead_cooldown_minutes: Number(globalSettings?.crm_repeat_lead_cooldown_minutes ?? 120),
+                crm_auto_unassign_on_reopen: globalSettings?.crm_auto_unassign_on_reopen ?? true,
+                crm_operational_hours_enabled: Boolean(globalSettings?.crm_operational_hours_enabled ?? false),
+                crm_operational_open_time: globalSettings?.crm_operational_open_time || '09:00',
+                crm_operational_close_time: globalSettings?.crm_operational_close_time || '21:00',
+                crm_operational_timezone: globalSettings?.crm_operational_timezone || 'Asia/Makassar',
+                crm_operational_days: Array.isArray(globalSettings?.crm_operational_days)
+                    ? globalSettings.crm_operational_days.map(Number)
+                    : [1, 2, 3, 4, 5, 6, 7],
+                crm_away_autoreply_enabled: globalSettings?.crm_away_autoreply_enabled ?? true,
+                crm_away_autoreply_message:
+                    globalSettings?.crm_away_autoreply_message ||
+                    'Terima kasih sudah menghubungi kami! Saat ini tim CS sedang di luar jam operasional (09:00 - 21:00 WITA). Pesan Anda sudah kami terima dan akan kami balas prioritas saat toko buka kembali.',
             });
         }
     }, [globalSettings]);
@@ -1096,6 +1122,168 @@ export default function EcommerceSettingsIndex({
                                                 Masuk ke antrean bebas agar CS shift berikutnya bisa langsung mengambil chat baru (kredit closing CS lama tetap terkunci).
                                             </p>
                                         </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Pengaturan Jam Operasional Live Chat & Auto-Reply Luar Jam Kerja */}
+                            <div className="p-5 bg-amber-50/50 rounded-2xl border border-amber-200/80 space-y-4">
+                                <div className="flex items-start justify-between gap-3 flex-wrap">
+                                    <div>
+                                        <h3 className="text-sm font-black text-amber-950 flex items-center gap-2">
+                                            <Clock className="w-4 h-4 text-amber-600" />
+                                            Jam Operasional CS & Auto-Reply Luar Jam Kerja
+                                        </h3>
+                                        <p className="text-xs text-amber-900/75 mt-0.5">
+                                            Status Online/Offline pada widget chat Website & Mobile otomatis mengikuti jadwal ini. Pesan masuk di luar jam kerja akan otomatis dibalas sopan tanpa mengganggu perhitungan SLA CS.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                                    <div className="p-3.5 bg-white rounded-xl border border-amber-100 flex items-start gap-2.5">
+                                        <input
+                                            type="checkbox"
+                                            id="crm_operational_hours_enabled"
+                                            checked={Boolean(globalForm.crm_operational_hours_enabled)}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_operational_hours_enabled: e.target.checked,
+                                                })
+                                            }
+                                            className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 border-slate-300 mt-0.5"
+                                        />
+                                        <div>
+                                            <label
+                                                htmlFor="crm_operational_hours_enabled"
+                                                className="text-xs font-bold text-slate-900 cursor-pointer block"
+                                            >
+                                                Aktifkan Jadwal Operasional
+                                            </label>
+                                            <p className="text-[11px] text-slate-500 mt-0.5">
+                                                Jika nonaktif, status CS dianggap selalu Online 24 jam.
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="p-3.5 bg-white rounded-xl border border-amber-100 space-y-1.5">
+                                        <label className="block text-xs font-bold text-slate-900">Jam Buka</label>
+                                        <input
+                                            type="time"
+                                            value={globalForm.crm_operational_open_time}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_operational_open_time: e.target.value,
+                                                })
+                                            }
+                                            className="w-full px-3 py-1.5 font-mono font-bold text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                                        />
+                                    </div>
+
+                                    <div className="p-3.5 bg-white rounded-xl border border-amber-100 space-y-1.5">
+                                        <label className="block text-xs font-bold text-slate-900">Jam Tutup</label>
+                                        <input
+                                            type="time"
+                                            value={globalForm.crm_operational_close_time}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_operational_close_time: e.target.value,
+                                                })
+                                            }
+                                            className="w-full px-3 py-1.5 font-mono font-bold text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                                        />
+                                    </div>
+
+                                    <div className="p-3.5 bg-white rounded-xl border border-amber-100 space-y-1.5">
+                                        <label className="block text-xs font-bold text-slate-900">Zona Waktu</label>
+                                        <select
+                                            value={globalForm.crm_operational_timezone}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_operational_timezone: e.target.value,
+                                                })
+                                            }
+                                            className="w-full px-3 py-1.5 font-bold text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                                        >
+                                            <option value="Asia/Makassar">WITA (Makassar / Kalsel)</option>
+                                            <option value="Asia/Jakarta">WIB (Jakarta)</option>
+                                            <option value="Asia/Jayapura">WIT (Jayapura)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div className="p-3.5 bg-white rounded-xl border border-amber-100 space-y-2.5">
+                                    <div className="flex items-center justify-between flex-wrap gap-2">
+                                        <span className="text-xs font-bold text-slate-900">Hari Aktif Operasional</span>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {[
+                                                { iso: 1, label: 'Sen' },
+                                                { iso: 2, label: 'Sel' },
+                                                { iso: 3, label: 'Rab' },
+                                                { iso: 4, label: 'Kam' },
+                                                { iso: 5, label: 'Jum' },
+                                                { iso: 6, label: 'Sab' },
+                                                { iso: 7, label: 'Min' },
+                                            ].map((day) => {
+                                                const active = (globalForm.crm_operational_days || []).includes(day.iso);
+                                                return (
+                                                    <button
+                                                        key={day.iso}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            const curr = globalForm.crm_operational_days || [];
+                                                            const next = active
+                                                                ? curr.filter((d) => d !== day.iso)
+                                                                : [...curr, day.iso].sort((a, b) => a - b);
+                                                            setGlobalForm({
+                                                                ...globalForm,
+                                                                crm_operational_days: next,
+                                                            });
+                                                        }}
+                                                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                                                            active
+                                                                ? 'bg-amber-600 text-white border-amber-600'
+                                                                : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-amber-50'
+                                                        }`}
+                                                    >
+                                                        {day.label}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    <div className="pt-2 border-t border-slate-100 space-y-2">
+                                        <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={Boolean(globalForm.crm_away_autoreply_enabled)}
+                                                onChange={(e) =>
+                                                    setGlobalForm({
+                                                        ...globalForm,
+                                                        crm_away_autoreply_enabled: e.target.checked,
+                                                    })
+                                                }
+                                                className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 border-slate-300"
+                                            />
+                                            <span>Kirim Auto-Reply Otomatis Saat Pelanggan Chat di Luar Jam Kerja</span>
+                                        </label>
+                                        <textarea
+                                            rows={3}
+                                            value={globalForm.crm_away_autoreply_message}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_away_autoreply_message: e.target.value,
+                                                })
+                                            }
+                                            placeholder="Pesan balasan otomatis di luar jam kerja..."
+                                            className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-amber-500 outline-none leading-relaxed"
+                                        />
                                     </div>
                                 </div>
                             </div>

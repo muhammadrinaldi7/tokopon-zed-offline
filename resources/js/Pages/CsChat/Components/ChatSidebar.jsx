@@ -1,6 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { router } from '@inertiajs/react';
-import { Search, X, Loader2, Store, Tag } from 'lucide-react';
+import { Search, X, Loader2, Store, Tag, Clock, ArrowUpDown } from 'lucide-react';
+
+const formatWaitLabel = (minutes) => {
+    if (minutes < 1) return '<1m';
+    if (minutes < 60) return `${minutes}m`;
+    const h = Math.floor(minutes / 60);
+    if (h < 24) return `${h}j`;
+    const d = Math.floor(h / 24);
+    return `${d}h`;
+};
 
 export default function ChatSidebar({
     conversations = [],
@@ -13,6 +22,46 @@ export default function ChatSidebar({
 }) {
     const [searchTerm, setSearchTerm] = useState(filters?.search || '');
     const [isSearching, setIsSearching] = useState(false);
+    const [sortByWait, setSortByWait] = useState(false);
+    const [nowMs, setNowMs] = useState(() => Date.now());
+
+    // Update live timer tunggu SLA setiap 30 detik
+    useEffect(() => {
+        const iv = setInterval(() => setNowMs(Date.now()), 30000);
+        return () => clearInterval(iv);
+    }, []);
+
+    const getLiveWaitMinutes = (conv) => {
+        if (!conv.awaitingReply) return 0;
+        if (conv.waitingSinceIso) {
+            const parsed = Date.parse(conv.waitingSinceIso);
+            if (!Number.isNaN(parsed)) {
+                return Math.max(0, Math.floor((nowMs - parsed) / 60000));
+            }
+        }
+        return Number(conv.waitingMinutes || 0);
+    };
+
+    const sortedConversations = useMemo(() => {
+        if (!sortByWait) return conversations;
+        return [...conversations].sort((a, b) => {
+            const aWaiting = a.awaitingReply && a.stageType !== 'won' && a.stageType !== 'lost';
+            const bWaiting = b.awaitingReply && b.stageType !== 'won' && b.stageType !== 'lost';
+            if (aWaiting !== bWaiting) return aWaiting ? -1 : 1;
+            if (aWaiting && bWaiting) {
+                return getLiveWaitMinutes(b) - getLiveWaitMinutes(a);
+            }
+            return 0;
+        });
+    }, [conversations, sortByWait, nowMs]);
+
+    const awaitingCount = useMemo(
+        () =>
+            conversations.filter(
+                (c) => c.awaitingReply && c.stageType !== 'won' && c.stageType !== 'lost'
+            ).length,
+        [conversations]
+    );
 
     const activeTab = ['all', 'my_chats', 'unassigned'].includes(filters?.tab)
         ? filters.tab
@@ -188,11 +237,36 @@ export default function ChatSidebar({
                         </select>
                     </div>
                 </div>
+
+                {/* SLA Priority Sort Toggle (Ringkas) */}
+                {awaitingCount > 0 && (
+                    <div className="flex items-center justify-between pt-0.5 text-[10.5px]">
+                        <span className="text-slate-500 flex items-center gap-1">
+                            <Clock className="w-3 h-3 text-amber-500" />
+                            <span>
+                                <strong className="text-slate-700">{awaitingCount}</strong> menunggu balasan
+                            </span>
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => setSortByWait((prev) => !prev)}
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-semibold transition-colors cursor-pointer ${
+                                sortByWait
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                            }`}
+                            title="Urutkan pelanggan yang paling lama menunggu balasan di paling atas"
+                        >
+                            <ArrowUpDown className="w-2.5 h-2.5" />
+                            <span>{sortByWait ? 'Prioritas SLA' : 'Terbaru'}</span>
+                        </button>
+                    </div>
+                )}
             </div>
 
             {/* Daftar Percakapan (Kartu 3 Baris Rapi & Mudah Di-scan) */}
             <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-                {conversations.length === 0 ? (
+                {sortedConversations.length === 0 ? (
                     <div className="p-8 text-center text-slate-400 text-xs">
                         <p className="font-semibold text-slate-500">Tidak ada percakapan.</p>
                         <p className="text-[11px] mt-1">
@@ -200,9 +274,12 @@ export default function ChatSidebar({
                         </p>
                     </div>
                 ) : (
-                    conversations.map((conv) => {
+                    sortedConversations.map((conv) => {
                         const isSelected = parseInt(activeId) === parseInt(conv.id);
                         const unread = conv.unreadCount || 0;
+                        const isClosedStage = conv.stageType === 'won' || conv.stageType === 'lost';
+                        const showWaitTimer = Boolean(conv.awaitingReply) && !isClosedStage;
+                        const waitMinutes = showWaitTimer ? getLiveWaitMinutes(conv) : 0;
                         const displayName =
                             typeof conv.userName === 'object' && conv.userName !== null
                                 ? conv.userName.name || 'Pelanggan'
@@ -254,15 +331,32 @@ export default function ChatSidebar({
                                                     </span>
                                                 )}
                                             </div>
-                                            <span
-                                                className={`text-[10px] font-mono shrink-0 ${
-                                                    unread > 0
-                                                        ? 'text-indigo-600 font-bold'
-                                                        : 'text-slate-400'
-                                                }`}
-                                            >
-                                                {conv.lastTime || conv.lastMessageTime || ''}
-                                            </span>
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                {showWaitTimer && (
+                                                    <span
+                                                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9.5px] font-bold ${
+                                                            waitMinutes >= 15
+                                                                ? 'bg-rose-100 text-rose-700'
+                                                                : waitMinutes >= 5
+                                                                ? 'bg-amber-100 text-amber-800'
+                                                                : 'bg-slate-100 text-slate-500'
+                                                        }`}
+                                                        title={`Menunggu balasan CS selama ${waitMinutes} menit`}
+                                                    >
+                                                        <Clock className="w-2.5 h-2.5" />
+                                                        {formatWaitLabel(waitMinutes)}
+                                                    </span>
+                                                )}
+                                                <span
+                                                    className={`text-[10px] font-mono ${
+                                                        unread > 0
+                                                            ? 'text-indigo-600 font-bold'
+                                                            : 'text-slate-400'
+                                                    }`}
+                                                >
+                                                    {conv.lastTime || conv.lastMessageTime || ''}
+                                                </span>
+                                            </div>
                                         </div>
 
                                         {/* Baris 2: Preview Pesan + Unread Badge */}

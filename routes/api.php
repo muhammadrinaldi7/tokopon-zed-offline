@@ -17,6 +17,11 @@ Route::post('/chat/init', [\App\Http\Controllers\Api\Mobile\ChatController::clas
     ->middleware('throttle:20,1,mobile_chat_init')
     ->name('api.chat.init');
 
+// Status Jam Operasional Live Chat CS (Publik — untuk Web Syihab, Web GSK & Mobile App)
+Route::get('/v1/public/chat/status', [\App\Http\Controllers\Api\Mobile\ChatController::class, 'publicStatus'])
+    ->middleware('throttle:60,1')
+    ->name('api.public.chat.status');
+
 // Xendit Webhooks
 Route::post('/webhooks/xendit/invoice', [\App\Http\Controllers\Api\XenditWebhookController::class, 'handleInvoiceCallback'])
     ->name('api.webhooks.xendit.invoice');

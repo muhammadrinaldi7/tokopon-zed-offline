@@ -405,6 +405,9 @@ class ChatController extends Controller
             } catch (\Throwable $e) {
                 // Jangan ganggu pengiriman pesan chat
             }
+
+            // Away Auto-Reply otomatis jika pelanggan chat di luar jam operasional CS (anti-spam: maks 1x per 3 jam)
+            $this->maybeSendAwayAutoReply($conversation);
         }
 
         // Simpan lampiran file jika diunggah
@@ -584,17 +587,50 @@ class ChatController extends Controller
     }
 
     /**
+     * Endpoint Publik: Status Online/Offline CS sesuai Jam Operasional di Pengaturan CRM.
+     */
+    public function publicStatus(): JsonResponse
+    {
+        $status = \App\Services\CrmAnalyticsService::getOperationalHoursStatus();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'enabled' => $status['enabled'],
+                'is_online' => $status['is_online'],
+                'open_time' => $status['open_time'],
+                'close_time' => $status['close_time'],
+                'timezone_label' => $status['timezone_label'],
+                'hours_label' => $status['hours_label'],
+                'status_text' => $status['status_text'],
+            ],
+        ]);
+    }
+
+    /**
      * Kirim pesan sambutan otomatis (Auto-Greeting Bot) untuk sesi obrolan baru.
+     * Jika di luar jam operasional dan away auto-reply aktif, gunakan pesan luar jam kerja agar tidak kontradiktif.
      */
     protected function sendAutoGreeting(Conversation $conversation): void
     {
         try {
             if ($conversation->messages()->count() === 0) {
+                $op = \App\Services\CrmAnalyticsService::getOperationalHoursStatus();
+                if ($op['enabled'] && !$op['is_online'] && $op['away_autoreply_enabled']) {
+                    Message::create([
+                        'conversation_id' => $conversation->id,
+                        'user_id' => null,
+                        'sender_type' => 'cs',
+                        'message' => $op['away_autoreply_message'],
+                    ]);
+                    return;
+                }
+
                 $settingService = app(\App\Services\SettingService::class);
                 $isEnabled = filter_var($settingService->get('ecommerce_chat_autogreeting_enabled', true), FILTER_VALIDATE_BOOLEAN);
 
                 if ($isEnabled) {
-                    $defaultGreeting = "Halo! Selamat datang di Tokopon Gadget 👋\nTim Customer Service kami telah menerima sesi obrolan Anda dan siap membantu. Silakan sampaikan pertanyaan Anda ya kak! (Jam operasional toko: 09.00 - 21.00 WITA)";
+                    $defaultGreeting = "Halo! Selamat datang di Tokopon Gadget 👋\nTim Customer Service kami telah menerima sesi obrolan Anda dan siap membantu. Silakan sampaikan pertanyaan Anda ya kak! (Jam operasional toko: {$op['hours_label']})";
                     $greetingText = (string) $settingService->get('ecommerce_chat_autogreeting_message', $defaultGreeting);
 
                     Message::create([
@@ -607,6 +643,53 @@ class ChatController extends Controller
             }
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning("Gagal mengirim auto-greeting chat: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * Kirim Away Auto-Reply jika pelanggan mengirim pesan di luar jam operasional CS.
+     * Anti-spam: hanya mengirim jika belum ada pesan bot (sender_type=cs, user_id=null) dalam 3 jam terakhir.
+     */
+    protected function maybeSendAwayAutoReply(Conversation $conversation): void
+    {
+        try {
+            $op = \App\Services\CrmAnalyticsService::getOperationalHoursStatus();
+            if (!$op['enabled'] || $op['is_online'] || !$op['away_autoreply_enabled']) {
+                return;
+            }
+
+            $recentBotMsg = Message::where('conversation_id', $conversation->id)
+                ->where('sender_type', 'cs')
+                ->whereNull('user_id')
+                ->where('created_at', '>=', now()->subHours(3))
+                ->exists();
+
+            if ($recentBotMsg) {
+                return;
+            }
+
+            $awayMsg = Message::create([
+                'conversation_id' => $conversation->id,
+                'user_id' => null,
+                'sender_type' => 'cs',
+                'message' => $op['away_autoreply_message'],
+            ]);
+
+            try {
+                broadcast(new \App\Events\MessageSent(
+                    user: 'Auto-Reply CS',
+                    message: $awayMsg->message,
+                    time: now()->format('H:i'),
+                    userId: 0,
+                    conversationId: $conversation->id,
+                    senderType: 'cs',
+                    id: (int) $awayMsg->id
+                ))->toOthers();
+            } catch (\Throwable $e) {
+                // broadcast optional
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("Gagal mengirim away auto-reply: " . $e->getMessage());
         }
     }
 

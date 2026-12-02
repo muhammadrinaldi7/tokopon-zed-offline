@@ -277,7 +277,49 @@ class CsChatController extends Controller
             });
         }
 
-        return $query->take(60)->get()->map(function ($conv) {
+        $convModels = $query->take(60)->get();
+        $convIds = $convModels->pluck('id')->all();
+
+        // Hitung status menunggu balasan CS manusia secara batch (1 query, tanpa N+1 & abaikan bot auto-greeting/away)
+        $waitingMap = [];
+        if (!empty($convIds)) {
+            $nonBotMsgs = Message::whereIn('conversation_id', $convIds)
+                ->where(function ($q) {
+                    $q->whereIn('sender_type', ['customer', 'guest'])
+                      ->orWhere(function ($csQ) {
+                          $csQ->where('sender_type', 'cs')->whereNotNull('user_id');
+                      });
+                })
+                ->orderBy('conversation_id')
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->get(['conversation_id', 'sender_type', 'created_at']);
+
+            // Ambil pesan non-bot terbaru & awal rangkaian pesan customer yang belum dibalas
+            $grouped = $nonBotMsgs->groupBy('conversation_id');
+            $nowTs = now();
+            foreach ($grouped as $cid => $msgs) {
+                $latest = $msgs->first();
+                if ($latest && in_array($latest->sender_type, ['customer', 'guest'], true)) {
+                    // Cari pesan customer pertama sejak balasan CS manusia terakhir (awal tunggu sesungguhnya)
+                    $waitStart = $latest->created_at;
+                    foreach ($msgs as $m) {
+                        if (in_array($m->sender_type, ['customer', 'guest'], true)) {
+                            $waitStart = $m->created_at;
+                        } else {
+                            break;
+                        }
+                    }
+                    $waitingMap[(int) $cid] = [
+                        'awaitingReply' => true,
+                        'waitingSinceIso' => $waitStart?->toIso8601String(),
+                        'waitingMinutes' => $waitStart ? (int) max(0, $waitStart->diffInMinutes($nowTs)) : 0,
+                    ];
+                }
+            }
+        }
+
+        return $convModels->map(function ($conv) use ($waitingMap) {
             $userName = $conv->user?->name ?? ($conv->guest_name ?: 'Tamu (Guest)');
             $phone = $conv->guest_phone ?: ($conv->user?->customer_phone ?? null);
 
@@ -291,6 +333,11 @@ class CsChatController extends Controller
             }
 
             $loyalty = $conv->user?->loyaltyAccount;
+            $waitInfo = $waitingMap[(int) $conv->id] ?? [
+                'awaitingReply' => false,
+                'waitingSinceIso' => null,
+                'waitingMinutes' => 0,
+            ];
 
             return [
                 'id' => $conv->id,
@@ -316,6 +363,9 @@ class CsChatController extends Controller
                 'lastSender' => $lastSender,
                 'updatedAt' => $conv->updated_at?->diffForHumans() ?? '',
                 'unreadCount' => (int) ($conv->unread_count ?? 0),
+                'awaitingReply' => (bool) $waitInfo['awaitingReply'],
+                'waitingSinceIso' => $waitInfo['waitingSinceIso'],
+                'waitingMinutes' => (int) $waitInfo['waitingMinutes'],
                 'leadId' => $conv->lead?->id,
                 'stageId' => $conv->lead?->stage_id,
                 'stageName' => $conv->lead?->stage?->name,
@@ -933,12 +983,17 @@ class CsChatController extends Controller
     }
 
     /**
-     * Pencarian produk untuk Product Picker
+     * Pencarian produk untuk Product Picker (dilengkapi live stok per gudang/cabang)
      */
     public function searchProducts(Request $request): JsonResponse
     {
         $s = trim($request->input('q', ''));
-        $query = ProductAccurate::with(['product', 'productVariants']);
+        $query = ProductAccurate::with([
+            'product',
+            'productVariants',
+            'businessUnit:id,name',
+            'warehouseStocks.warehouse:id,name',
+        ]);
 
         if (!empty($s)) {
             $query->where(function ($q) use ($s) {
@@ -947,7 +1002,7 @@ class CsChatController extends Controller
             });
         }
 
-        $results = $query->take(8)->get()->map(function ($p) {
+        $results = $query->take(10)->get()->map(function ($p) {
             $img = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
             if ($p->product && $p->product->hasMedia('cover')) {
                 $img = $p->product->getFirstMediaUrl('cover');
@@ -957,13 +1012,28 @@ class CsChatController extends Controller
                     $img = $first->getFirstMediaUrl('variant_image');
                 }
             }
+
+            $stocks = ($p->warehouseStocks ?? collect())
+                ->filter(fn ($ws) => (int) ($ws->stock ?? 0) > 0)
+                ->sortByDesc('stock')
+                ->values();
+
+            $totalStock = (int) $stocks->sum('stock');
+            $warehouseBreakdown = $stocks->take(4)->map(fn ($ws) => [
+                'warehouse_name' => $ws->warehouse?->name ?: 'Gudang #' . $ws->warehouse_id,
+                'stock' => (int) $ws->stock,
+            ])->values()->all();
+
             return [
                 'id' => $p->id,
                 'name' => $p->name,
                 'item_no' => $p->item_no,
+                'business_unit_name' => $p->businessUnit?->name,
                 'price' => (float) $p->base_price,
                 'formatted_price' => 'Rp ' . number_format($p->base_price, 0, ',', '.'),
                 'thumbnail' => $img,
+                'total_stock' => $totalStock,
+                'warehouse_stocks' => $warehouseBreakdown,
             ];
         });
 

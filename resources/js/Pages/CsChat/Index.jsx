@@ -235,8 +235,15 @@ export default function CsChatIndex({
                     target.lastMessage = e.message || e.text;
                     target.lastTime = e.time;
                     target.lastMessageTime = e.time;
-                    if (!isActive && (e.senderType === 'customer' || e.senderType === 'guest')) {
-                        target.unreadCount = (target.unreadCount || 0) + 1;
+                    if (e.senderType === 'customer' || e.senderType === 'guest') {
+                        if (!isActive) {
+                            target.unreadCount = (target.unreadCount || 0) + 1;
+                        }
+                        if (!target.awaitingReply) {
+                            target.awaitingReply = true;
+                            target.waitingSinceIso = new Date().toISOString();
+                            target.waitingMinutes = 0;
+                        }
                     }
 
                     // Geser ke paling atas antrean
@@ -261,6 +268,12 @@ export default function CsChatIndex({
                         lastTime: e.time,
                         lastMessageTime: e.time,
                         unreadCount: isActive ? 0 : 1,
+                        awaitingReply: e.senderType === 'customer' || e.senderType === 'guest',
+                        waitingSinceIso:
+                            e.senderType === 'customer' || e.senderType === 'guest'
+                                ? new Date().toISOString()
+                                : null,
+                        waitingMinutes: 0,
                         productName: null,
                         productImage: null,
                         businessUnitName: null,
@@ -524,13 +537,16 @@ export default function CsChatIndex({
             ];
         });
 
-        // Update preview di sidebar list
+        // Update preview di sidebar list & reset SLA awaiting timer karena CS sudah membalas
         setConvList((prev) => {
             const targetIndex = prev.findIndex((c) => c.id === activeConv?.id);
             if (targetIndex !== -1) {
                 const target = { ...prev[targetIndex] };
                 target.lastMessage = msgText;
                 target.lastMessageTime = msgTime;
+                target.awaitingReply = false;
+                target.waitingSinceIso = null;
+                target.waitingMinutes = 0;
                 const filtered = prev.filter((c) => c.id !== activeConv?.id);
                 return [target, ...filtered];
             }
