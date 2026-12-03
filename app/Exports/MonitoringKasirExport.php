@@ -34,12 +34,14 @@ class MonitoringKasirExport implements FromQuery, WithHeadings, WithMapping, Sho
                 ->leftJoin('branches', 'orders.branch_id', '=', 'branches.id')
                 ->leftJoin('users as cashiers', 'orders.handled_by', '=', 'cashiers.id')
                 ->where('orders.business_unit_id', 2)
+                ->excludeReturnOrders()
                 ->whereNotIn('orders.order_status', ['CANCELLED', 'cancelled', 'DELETED', 'deleted', 'DRAFT', 'draft'])
                 ->whereDoesntHave('approvalRequests', function ($q) {
                     $q->whereIn('request_type', ['ORDER_CANCELLATION', 'cancellation'])
                       ->where('status', 'PENDING');
                 })
                 ->whereNull('order_cash_settlements.id')
+                ->where('order_payments.amount', '>', 0)
                 ->where(function ($q) {
                     $q->where('payment_methods.name', 'like', '%TUNAI%')
                       ->orWhere('payment_methods.name', 'like', '%CASH%')

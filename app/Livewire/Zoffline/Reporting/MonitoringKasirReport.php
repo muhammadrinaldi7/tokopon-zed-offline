@@ -35,6 +35,7 @@ class MonitoringKasirReport extends Component
     public $selectedModalBranchId = null;
     public $selectedModalKasirId = null;
     public $selectedModalTitle = '';
+    public $selectedMonitoringBy = null;
     public $unsettledOrders = [];
     public $formSettle = [];
 
@@ -149,6 +150,7 @@ class MonitoringKasirReport extends Component
 
         $orderHandledIds = Order::query()
             ->where('business_unit_id', 2)
+            ->excludeReturnOrders()
             ->whereNotNull('handled_by')
             ->when($branchId, fn($q) => $q->where('branch_id', $branchId))
             ->distinct()
@@ -217,12 +219,14 @@ class MonitoringKasirReport extends Component
             ->leftJoin('branches', 'orders.branch_id', '=', 'branches.id')
             ->leftJoin('users as cashiers', 'orders.handled_by', '=', 'cashiers.id')
             ->where('orders.business_unit_id', 2)
+            ->excludeReturnOrders()
             ->whereNotIn('orders.order_status', ['CANCELLED', 'cancelled', 'DELETED', 'deleted', 'DRAFT', 'draft'])
             ->whereDoesntHave('approvalRequests', function ($q) {
                 $q->whereIn('request_type', ['ORDER_CANCELLATION', 'cancellation'])
                   ->where('status', 'PENDING');
             })
             ->whereNull('order_cash_settlements.id')
+            ->where('order_payments.amount', '>', 0)
             ->where(function ($q) {
                 $q->where('payment_methods.name', 'like', '%TUNAI%')
                   ->orWhere('payment_methods.name', 'like', '%CASH%')
@@ -376,6 +380,7 @@ class MonitoringKasirReport extends Component
         $this->selectedModalDate = $date;
         $this->selectedModalBranchId = ($branchId !== '' && $branchId !== null) ? (int) $branchId : null;
         $this->selectedModalKasirId = ($kasirId !== '' && $kasirId !== null) ? (int) $kasirId : null;
+        $this->selectedMonitoringBy = Auth::id();
         $this->loadUnsettledModalOrders();
         $this->showUnsettledModal = true;
     }
@@ -387,13 +392,50 @@ class MonitoringKasirReport extends Component
         $this->selectedModalBranchId = null;
         $this->selectedModalKasirId = null;
         $this->selectedModalTitle = '';
+        $this->selectedMonitoringBy = null;
         $this->unsettledOrders = [];
         $this->formSettle = [];
+    }
+
+    private function getAvailableMonitoringUsersQuery()
+    {
+        $query = User::with('branch')
+            ->whereHas('roles', function ($q) {
+                $q->whereNotIn('name', ['customer', 'user']);
+            });
+
+        if ($this->selectedModalBranchId !== null) {
+            $query->where(function ($q) {
+                $q->where('branch_id', $this->selectedModalBranchId)
+                  ->orWhereNull('branch_id')
+                  ->orWhere('id', Auth::id());
+            });
+        }
+
+        return $query->orderBy('name');
+    }
+
+    public function getAvailableMonitoringUsersProperty(): array
+    {
+        return $this->getAvailableMonitoringUsersQuery()
+            ->get(['id', 'name', 'branch_id'])
+            ->map(function (User $u) {
+                return [
+                    'id'          => $u->id,
+                    'name'        => $u->name,
+                    'branch_name' => optional($u->branch)->name ?? 'Pusat / Semua Cabang',
+                ];
+            })
+            ->values()
+            ->toArray();
     }
 
     private function calculateCashAmount(Order $order): float
     {
         return (float) $order->payments->filter(function ($payment) {
+            if ((float) $payment->amount <= 0) {
+                return false;
+            }
             $paymentName = strtoupper((string) optional($payment->paymentMethod)->name);
             $paymentCategory = strtoupper((string) optional($payment->paymentMethod)->category);
             return str_contains($paymentName, 'TUNAI') || str_contains($paymentName, 'CASH') || str_contains($paymentCategory, 'CASH');
@@ -409,16 +451,20 @@ class MonitoringKasirReport extends Component
 
         $query = Order::with(['payments.paymentMethod', 'handledBy', 'branch', 'cashSettlement'])
             ->where('business_unit_id', 2)
+            ->excludeReturnOrders()
             ->whereNotIn('order_status', ['CANCELLED', 'cancelled', 'DELETED', 'deleted', 'DRAFT', 'draft'])
             ->whereDoesntHave('approvalRequests', function ($q) {
                 $q->whereIn('request_type', ['ORDER_CANCELLATION', 'cancellation'])
                   ->where('status', 'PENDING');
             })
             ->whereDoesntHave('cashSettlement')
-            ->whereHas('payments.paymentMethod', function ($q) {
-                $q->where('name', 'like', '%TUNAI%')
-                  ->orWhere('name', 'like', '%CASH%')
-                  ->orWhere('category', 'like', '%CASH%');
+            ->whereHas('payments', function ($pq) {
+                $pq->where('amount', '>', 0)
+                   ->whereHas('paymentMethod', function ($q) {
+                       $q->where('name', 'like', '%TUNAI%')
+                         ->orWhere('name', 'like', '%CASH%')
+                         ->orWhere('category', 'like', '%CASH%');
+                   });
             })
             ->whereRaw('COALESCE(DATE(order_date), DATE(created_at)) = ?', [$this->selectedModalDate]);
 
@@ -468,6 +514,7 @@ class MonitoringKasirReport extends Component
 
         $order = Order::with(['payments.paymentMethod', 'cashSettlement'])
             ->where('business_unit_id', 2)
+            ->excludeReturnOrders()
             ->whereNotIn('order_status', ['CANCELLED', 'cancelled', 'DELETED', 'deleted', 'DRAFT', 'draft'])
             ->whereDoesntHave('approvalRequests', function ($q) {
                 $q->whereIn('request_type', ['ORDER_CANCELLATION', 'cancellation'])
@@ -495,6 +542,15 @@ class MonitoringKasirReport extends Component
             return;
         }
 
+        $monitoringById = $this->selectedMonitoringBy ? (int) $this->selectedMonitoringBy : $user->id;
+        $isValidMonitoringUser = ($monitoringById === $user->id)
+            || $this->getAvailableMonitoringUsersQuery()->where('id', $monitoringById)->exists();
+
+        if (!$isValidMonitoringUser) {
+            $this->dispatch('toast', title: 'Gagal', message: 'Petugas monitoring yang dipilih tidak valid untuk cabang ini.', type: 'error');
+            return;
+        }
+
         $rawNominal = (string) ($this->formSettle[$orderId] ?? '0');
         $nominalSettle = (float) preg_replace('/\D/', '', $rawNominal);
         $nominalTunai = $this->calculateCashAmount($order);
@@ -506,7 +562,7 @@ class MonitoringKasirReport extends Component
                 'nominal_tunai'  => $nominalTunai,
                 'nominal_settle' => $nominalSettle,
                 'selisih'        => $nominalSettle - $nominalTunai,
-                'monitoring_by'  => $user->id,
+                'monitoring_by'  => $monitoringById,
                 'status'         => 'settled',
             ]
         );
@@ -551,6 +607,7 @@ class MonitoringKasirReport extends Component
             'availableBranches'  => $this->availableBranches,
             'availableBusinessUnits' => $this->availableBusinessUnits,
             'availableCashiers'  => $this->availableCashiers,
+            'availableMonitoringUsers' => $this->showUnsettledModal ? $this->availableMonitoringUsers : [],
             'summary'            => $this->summary,
             'unsettledSummary'   => $unsettledSummary,
             'pastUnsettledAlert' => $this->pastUnsettledAlert,

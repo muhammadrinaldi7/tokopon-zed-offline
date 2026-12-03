@@ -295,6 +295,28 @@ class Order extends Model
         return $query->where('order_channel', 'MOBILE_APP');
     }
 
+    /**
+     * Kecualikan transaksi retur (Accurate Sales Return / Retur Garansi / nominal <= 0).
+     */
+    public function scopeExcludeReturnOrders($query)
+    {
+        return $query
+            ->whereNotIn('orders.order_status', ['RETURNED', 'returned'])
+            ->where(function ($q) {
+                $q->whereNull('orders.order_number')
+                  ->orWhere('orders.order_number', 'not like', 'RET-%');
+            })
+            ->where(function ($q) {
+                $q->whereNull('orders.accurate_invoice_no')
+                  ->orWhere('orders.accurate_invoice_no', 'not like', 'SRT%');
+            })
+            ->where(function ($q) {
+                $q->whereNull('orders.order_channel')
+                  ->orWhere('orders.order_channel', '!=', 'ACCURATE_SYNC');
+            })
+            ->where('orders.grand_total', '>', 0);
+    }
+
     // ─── Helpers ───────────────────────────────────────────────
 
     public function isPosOrder(): bool

@@ -409,9 +409,10 @@
     {{-- Modal Detail & Settle Transaksi Belum Settle --}}
     @if ($showUnsettledModal)
         <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-            <div class="bg-white rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="bg-white rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl">
                 {{-- Header --}}
-                <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
+                <div
+                    class="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50 rounded-t-2xl">
                     <h3 class="text-lg font-bold text-gray-800">{{ $selectedModalTitle }}</h3>
                     <button wire:click="closeUnsettledModal"
                         class="text-gray-400 hover:text-gray-600 transition-colors">
@@ -423,8 +424,101 @@
                     </button>
                 </div>
 
+                @can('monitoring-kasir')
+                    {{-- Pemilih Petugas Monitoring (Searchable) --}}
+                    <div wire:key="monitoring-picker-{{ $selectedModalDate }}-{{ $selectedModalBranchId ?? 'none' }}-{{ $selectedModalKasirId ?? 'none' }}"
+                        class="px-6 py-3.5 border-b border-gray-100 bg-blue-50/40 relative z-20"
+                        x-data="{
+                            open: false,
+                            search: '',
+                            selectedId: @entangle('selectedMonitoringBy'),
+                            users: @js($availableMonitoringUsers),
+                            get selectedUser() {
+                                return this.users.find(u => Number(u.id) === Number(this.selectedId));
+                            },
+                            get filteredUsers() {
+                                const q = this.search.trim().toLowerCase();
+                                if (!q) return this.users;
+                                return this.users.filter(u =>
+                                    (u.name || '').toLowerCase().includes(q) ||
+                                    (u.branch_name || '').toLowerCase().includes(q)
+                                );
+                            },
+                            selectUser(user) {
+                                this.selectedId = user.id;
+                                this.open = false;
+                                this.search = '';
+                            }
+                        }"
+                        @click.outside="open = false">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 uppercase">
+                                    Diterima / Monitoring By
+                                </label>
+                                <p class="text-xs text-gray-500">
+                                    Pilih staf operasional yang menerima/memonitoring setoran cash (sesuai cabang).
+                                </p>
+                            </div>
+                            <div class="relative w-full sm:w-80">
+                                <button type="button"
+                                    @click="open = !open; if (open) { $nextTick(() => $refs.monitoringSearchInput.focus()); }"
+                                    class="w-full flex items-center justify-between gap-2 px-3.5 py-2 bg-white border border-gray-300 rounded-xl text-sm text-left shadow-sm hover:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    <div class="truncate">
+                                        <span class="font-medium text-gray-800"
+                                            x-text="selectedUser ? selectedUser.name : 'Pilih Petugas Monitoring...'"></span>
+                                        <span class="text-xs text-gray-400 ml-1"
+                                            x-show="selectedUser"
+                                            x-text="selectedUser ? '(' + selectedUser.branch_name + ')' : ''"></span>
+                                    </div>
+                                    <svg class="w-4 h-4 text-gray-400 shrink-0 transition-transform"
+                                        :class="{ 'rotate-180': open }" fill="none" viewBox="0 0 24 24"
+                                        stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M19 9l-7 7-7-7" />
+                                    </svg>
+                                </button>
+
+                                <div x-show="open" x-transition
+                                    class="absolute right-0 mt-1.5 w-full bg-white border border-gray-200 rounded-xl shadow-xl z-30 overflow-hidden">
+                                    <div class="p-2 border-b border-gray-100 bg-gray-50/70">
+                                        <input type="text" x-ref="monitoringSearchInput" x-model="search"
+                                            placeholder="Cari nama staf..."
+                                            class="w-full px-3 py-1.5 text-sm bg-white border border-gray-200 rounded-lg focus:ring-blue-500 focus:border-blue-500">
+                                    </div>
+                                    <ul class="max-h-56 overflow-y-auto divide-y divide-gray-50">
+                                        <template x-for="u in filteredUsers" :key="u.id">
+                                            <li>
+                                                <button type="button" @click="selectUser(u)"
+                                                    class="w-full px-3.5 py-2 text-left text-sm hover:bg-blue-50 flex items-center justify-between gap-2 transition-colors"
+                                                    :class="{ 'bg-blue-50/80 font-semibold text-blue-700': Number(u.id) === Number(selectedId) }">
+                                                    <div class="truncate">
+                                                        <div class="text-gray-800 truncate" x-text="u.name"></div>
+                                                        <div class="text-xs text-gray-400 truncate" x-text="u.branch_name">
+                                                        </div>
+                                                    </div>
+                                                    <svg x-show="Number(u.id) === Number(selectedId)"
+                                                        class="w-4 h-4 text-blue-600 shrink-0" fill="none"
+                                                        viewBox="0 0 24 24" stroke="currentColor">
+                                                        <path stroke-linecap="round" stroke-linejoin="round"
+                                                            stroke-width="2.5" d="M5 13l4 4L19 7" />
+                                                    </svg>
+                                                </button>
+                                            </li>
+                                        </template>
+                                        <li x-show="filteredUsers.length === 0"
+                                            class="px-3.5 py-4 text-center text-xs text-gray-400">
+                                            Staf operasional tidak ditemukan.
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                @endcan
+
                 {{-- Body --}}
-                <div class="p-6 overflow-y-auto">
+                <div class="p-6 overflow-y-auto rounded-b-2xl">
                     <table class="w-full text-left border-collapse">
                         <thead>
                             <tr class="bg-gray-50/50 border-b border-gray-100">
