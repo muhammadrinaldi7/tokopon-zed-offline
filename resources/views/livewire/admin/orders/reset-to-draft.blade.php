@@ -492,6 +492,10 @@
                             <li>Faktur Penjualan & Penerimaan Penjualan di Accurate</li>
                             <li>Data pembayaran ({{ $selectedOrder->payments->count() }} record)</li>
                             <li>Nomor Invoice & Receipt Accurate</li>
+                            @if ($selectedOrder->linkedSellPhone)
+                                <li>Dokumen SR kliring Trade-In di Accurate</li>
+                                <li class="font-bold">Unit Trade-In #SPL-{{ $selectedOrder->linkedSellPhone->id }} dikembalikan ke TRADE_IN_READY (siap ditarik lagi di POS)</li>
+                            @endif
                         </ul>
                     </div>
 

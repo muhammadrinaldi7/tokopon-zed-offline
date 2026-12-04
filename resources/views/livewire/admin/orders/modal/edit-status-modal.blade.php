@@ -104,6 +104,30 @@
                     </div>
                 @endif
 
+                {{-- Opsi Lepas Unit Trade-In jika Order dibatalkan / di-draft --}}
+                @if ($editTargetType === 'order' && $isCancelTarget && $editHasLinkedTradeIn)
+                    <div class="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl">
+                        <label class="flex items-start gap-2.5 cursor-pointer">
+                            <input type="checkbox" wire:model="editReleaseTradeIn"
+                                class="mt-0.5 w-4 h-4 text-indigo-600 border-indigo-300 rounded focus:ring-indigo-500">
+                            <span class="text-xs text-indigo-900 leading-relaxed">
+                                <strong>Lepas Unit Trade-In & Kembalikan ke TRADE_IN_READY:</strong>
+                                Unit trade-in yang terhubung akan dilepas dari order ini, nominal trade-in direset ke 0,
+                                dan unit muncul lagi di daftar Trade-In POS sehingga bisa ditarik pada transaksi lain.
+                            </span>
+                        </label>
+                    </div>
+                @endif
+
+                {{-- Peringatan saat SellPhone diubah ke TRADE_IN_READY --}}
+                @if ($editTargetType === 'sell_phone' && $editNewStatus === 'TRADE_IN_READY')
+                    <div class="p-3.5 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900 leading-relaxed">
+                        <p class="font-black uppercase text-[10px] tracking-wider text-indigo-700 mb-1">Kembali ke Antrean Trade-In POS</p>
+                        Relasi order, tipe & nominal trade-in, serta rekening refund akan dikosongkan otomatis.
+                        Pastikan order terkait sudah dibatalkan / direset ke Draft agar unit tidak dipakai ganda.
+                    </div>
+                @endif
+
                 {{-- Input Opsional Nomor Faktur Accurate saat ubah ke COMPLETED --}}
                 @if ($isCompleteTarget && in_array($editTargetType, ['order', 'sell_phone'], true))
                     <div>

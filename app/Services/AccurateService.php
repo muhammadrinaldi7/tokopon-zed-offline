@@ -2895,6 +2895,41 @@ class AccurateService
     }
 
     /**
+     * Hapus Sales Receipt kliring Trade-In (TRADE_IN_RECEIPT) dari Accurate.
+     * Dipakai saat order di-reset ke Draft agar unit trade-in bisa dipakai ulang
+     * tanpa membuat pembayaran trade-in ganda.
+     */
+    public function rollbackTradeInReceipt(\App\Models\Order $order): void
+    {
+        if (!$order->relationLoaded('accurateDocs')) {
+            $order->load('accurateDocs');
+        }
+
+        $dbSource = strtolower($order->businessUnit->code ?? 'syihab');
+        $docs = $order->accurateDocs
+            ->where('doc_type', 'TRADE_IN_RECEIPT')
+            ->where('status', 'SUCCESS');
+
+        foreach ($docs as $doc) {
+            if (!$doc->accurate_id) {
+                $doc->update(['status' => 'CANCELLED']);
+                continue;
+            }
+
+            try {
+                $this->deleteSalesReceipt($doc->accurate_id, $dbSource);
+            } catch (\Exception $e) {
+                if (!str_contains($e->getMessage(), 'tidak ditemukan atau sudah dihapus')) {
+                    throw $e;
+                }
+                Log::warning("Rollback Trade-In Receipt: dokumen ID {$doc->accurate_id} sudah tidak ada di Accurate. ({$e->getMessage()})");
+            }
+
+            $doc->update(['status' => 'CANCELLED']);
+        }
+    }
+
+    /**
      * Membuat dokumen Retur Penjualan Uang Muka (Sales Return DP) di Accurate
      */
     public function postSalesReturnDownPayment(\App\Models\Order $order, $dpInvoiceNo, $dbSource, $amount = null, $transDate = null)

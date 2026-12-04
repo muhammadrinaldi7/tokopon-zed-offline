@@ -9,8 +9,10 @@ use App\Models\Order;
 use App\Models\OrderAccurateDoc;
 use App\Models\PaymentMethod;
 use App\Models\SellPhone;
+use App\Models\SellPhoneResetLog;
 use App\Models\Warranty;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 
 class TradeInSettlementService
@@ -351,5 +353,119 @@ class TradeInSettlementService
         $sellPhone->update(['status' => 'COMPLETED']);
 
         return $sellPhone->accurate_pp_cash_no;
+    }
+
+    /**
+     * Melepas unit Trade-In dari Order yang dibatalkan / direset ke Draft.
+     * Unit dikembalikan ke antrean POS (TRADE_IN_READY) beserta pembersihan
+     * relasi order, nominal trade-in, dan rekening refund.
+     */
+    public function releaseTradeInFromOrder(Order $order, string $reason, ?int $userId = null): ?SellPhone
+    {
+        $sellPhone = SellPhone::where(function ($q) use ($order) {
+                $q->where('linked_order_id', $order->id);
+                if (!empty($order->linked_sell_phone_id)) {
+                    $q->orWhere('id', $order->linked_sell_phone_id);
+                }
+            })
+            ->where('is_trade_in', true)
+            ->lockForUpdate()
+            ->first();
+
+        if (!$sellPhone) {
+            if (!empty($order->linked_sell_phone_id) || (float) ($order->trade_in_amount ?? 0) > 0) {
+                $order->update([
+                    'linked_sell_phone_id' => null,
+                    'trade_in_amount'      => 0,
+                ]);
+            }
+
+            return null;
+        }
+
+        // Hapus baris pembayaran Trade-In pada order agar tidak dihitung ganda.
+        $tradeInPaymentIds = $order->payments()
+            ->where(function ($q) {
+                $q->where('xendit_external_id', 'like', 'TRD-USE-%')
+                    ->orWhereHas('paymentMethod', fn ($pm) => $pm->where('category', 'TRADE-IN'));
+            })
+            ->pluck('id');
+
+        if ($tradeInPaymentIds->isNotEmpty()) {
+            $order->payments()->whereIn('id', $tradeInPaymentIds)->delete();
+        }
+
+        $order->update([
+            'linked_sell_phone_id' => null,
+            'trade_in_amount'      => 0,
+        ]);
+
+        return $this->resetSellPhoneToTradeInReady($sellPhone, $reason, $userId, $order);
+    }
+
+    /**
+     * Mengembalikan SellPhone Trade-In ke status TRADE_IN_READY dan
+     * mengosongkan seluruh data linkage trade-in.
+     */
+    public function resetSellPhoneToTradeInReady(SellPhone $sellPhone, string $reason, ?int $userId = null, ?Order $order = null): SellPhone
+    {
+        if (!$sellPhone->is_trade_in) {
+            throw new \Exception('Hanya transaksi Trade-In yang dapat dikembalikan ke status TRADE_IN_READY.');
+        }
+
+        if ($sellPhone->trade_in_type === 'downgrade' && !empty($sellPhone->accurate_pp_cash_no)) {
+            throw new \Exception(
+                "Trade-In #SPL-{$sellPhone->id} sudah memiliki pembayaran refund downgrade di Accurate "
+                . "({$sellPhone->accurate_pp_cash_no}). Selesaikan/void pembayaran refund tersebut terlebih dahulu sebelum melepas unit."
+            );
+        }
+
+        $previous = [
+            'status'                  => $sellPhone->status,
+            'linked_order_id'         => $sellPhone->linked_order_id,
+            'trade_in_type'           => $sellPhone->trade_in_type,
+            'trade_in_applied_amount' => (float) ($sellPhone->trade_in_applied_amount ?? 0),
+            'trade_in_refund_amount'  => (float) ($sellPhone->trade_in_refund_amount ?? 0),
+            'bank_name'               => $sellPhone->bank_name,
+            'bank_account_number'     => $sellPhone->bank_account_number,
+            'bank_account_name'       => $sellPhone->bank_account_name,
+            'order_number'            => $order?->order_number,
+        ];
+
+        $sellPhone->update([
+            'status'                  => 'TRADE_IN_READY',
+            'linked_order_id'         => null,
+            'trade_in_type'           => null,
+            'trade_in_applied_amount' => 0,
+            'trade_in_refund_amount'  => 0,
+            'bank_name'               => null,
+            'bank_account_number'     => null,
+            'bank_account_name'       => null,
+            'reject_reason'           => null,
+        ]);
+
+        $orderNote = $order ? " dari Order {$order->order_number}" : '';
+
+        SellPhoneResetLog::create([
+            'sell_phone_id'                => $sellPhone->id,
+            'action_type'                  => 'RELEASE_TRADE_IN',
+            'reset_by'                     => $userId ?? Auth::id(),
+            'reason'                       => "[RELEASE TRADE-IN{$orderNote}] {$reason}",
+            'previous_status'              => $previous['status'],
+            'new_status'                   => 'TRADE_IN_READY',
+            'previous_phone_model'         => $sellPhone->phone_model,
+            'new_phone_model'              => $sellPhone->phone_model,
+            'previous_item_no'             => $sellPhone->productAccurate?->item_no,
+            'new_item_no'                  => $sellPhone->productAccurate?->item_no,
+            'previous_product_accurate_id' => $sellPhone->product_accurate_id,
+            'new_product_accurate_id'      => $sellPhone->product_accurate_id,
+            'previous_appraised_value'     => $sellPhone->appraised_value,
+            'new_appraised_value'          => $sellPhone->appraised_value,
+            'previous_invoice_number'      => $sellPhone->invoice_number,
+            'new_invoice_number'           => $sellPhone->invoice_number,
+            'previous_payments_snapshot'   => $previous,
+        ]);
+
+        return $sellPhone->refresh();
     }
 }

@@ -11,6 +11,7 @@ use App\Models\OrderResetLog;
 use App\Models\Branch;
 use App\Models\Employe;
 use App\Models\User;
+use App\Services\TradeInSettlementService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 
@@ -98,7 +99,15 @@ class ResetToDraft extends Component
     public function requestDirectCancellation($orderId)
     {
         $this->directCancelOrderId = $orderId;
-        $this->selectedOrder = Order::with(['user', 'items', 'payments.paymentMethod', 'branch', 'accurateDocs', 'handledBy'])->find($orderId);
+        $this->selectedOrder = Order::with(['user', 'items', 'payments.paymentMethod', 'branch', 'accurateDocs', 'handledBy', 'linkedSellPhone'])->find($orderId);
+        if ($this->selectedOrder && !$this->selectedOrder->linkedSellPhone) {
+            $fallbackTradeIn = \App\Models\SellPhone::where('linked_order_id', $this->selectedOrder->id)
+                ->where('is_trade_in', true)
+                ->first();
+            if ($fallbackTradeIn) {
+                $this->selectedOrder->setRelation('linkedSellPhone', $fallbackTradeIn);
+            }
+        }
         $this->directCancelReason = '';
         $this->reassignCashierId = $this->selectedOrder->handled_by ?? '';
         $this->showDirectCancelModal = true;
@@ -122,11 +131,25 @@ class ResetToDraft extends Component
             'directCancelReason.min' => 'Alasan pembatalan minimal 5 karakter.'
         ]);
 
-        $order = Order::with(['payments.paymentMethod', 'accurateDocs', 'user', 'branch', 'handledBy'])->find($this->directCancelOrderId);
+        $order = Order::with(['payments.paymentMethod', 'accurateDocs', 'user', 'branch', 'handledBy', 'linkedSellPhone'])->find($this->directCancelOrderId);
         if (!$order) {
             $this->dispatch('toast', title: 'Error', message: 'Transaksi tidak ditemukan.', type: 'error');
             return;
         }
+
+        $linkedTradeIn = $order->linkedSellPhone
+            ?: \App\Models\SellPhone::where('linked_order_id', $order->id)->where('is_trade_in', true)->first();
+        if ($linkedTradeIn && $linkedTradeIn->is_trade_in && $linkedTradeIn->trade_in_type === 'downgrade' && !empty($linkedTradeIn->accurate_pp_cash_no)) {
+            $this->dispatch(
+                'toast',
+                title: 'Tidak Dapat Direset',
+                message: "Trade-In #SPL-{$linkedTradeIn->id} sudah dibayarkan refund downgrade-nya di Accurate ({$linkedTradeIn->accurate_pp_cash_no}). Selesaikan/void pembayaran refund tersebut terlebih dahulu.",
+                type: 'error'
+            );
+            return;
+        }
+
+        $releasedTradeIn = null;
 
         try {
             \Illuminate\Support\Facades\DB::beginTransaction();
@@ -173,8 +196,9 @@ class ResetToDraft extends Component
                 'previous_accurate_docs_snapshot' => $accurateDocsSnapshot,
             ]);
 
-            // 2. Hapus dokumen di Accurate (Sales Receipt, Sales Invoice, DO, SO)
+            // 2. Hapus dokumen di Accurate (SR kliring Trade-In, Sales Receipt, Sales Invoice, DO, SO)
             $accurateService = app(\App\Services\AccurateService::class);
+            $accurateService->rollbackTradeInReceipt($order);
             $accurateService->rollbackOrderDocuments($order);
 
             // 3. Update order status ke DRAFT, null-kan accurate, dan update handled_by jika dialihkan
@@ -184,6 +208,10 @@ class ResetToDraft extends Component
                 'accurate_receipt_no' => null,
                 'handled_by' => $newHandledBy,
             ]);
+
+            // 4. Lepas unit Trade-In yang terikat agar kembali siap ditarik di POS
+            $releasedTradeIn = app(TradeInSettlementService::class)
+                ->releaseTradeInFromOrder($order, $this->directCancelReason, Auth::id());
 
             // Kembalikan saldo deposit yang terpakai
             $usages = \App\Models\CustomerDepositUsage::where('order_id', $order->id)->get();
@@ -238,7 +266,11 @@ class ResetToDraft extends Component
 
             Log::info("Admin Reset to Draft: Order {$order->order_number} reset by " . Auth::user()->name . ". Alasan: {$this->directCancelReason}. Kasir: {$oldHandledBy} -> {$newHandledBy}");
 
-            $this->dispatch('toast', title: 'Berhasil', message: 'Dokumen Accurate dihapus, history dicatat, & transaksi dikembalikan ke Draft.', type: 'success');
+            $successMessage = 'Dokumen Accurate dihapus, history dicatat, & transaksi dikembalikan ke Draft.';
+            if ($releasedTradeIn) {
+                $successMessage .= " Unit Trade-In #SPL-{$releasedTradeIn->id} dikembalikan ke TRADE_IN_READY (siap ditarik lagi di POS).";
+            }
+            $this->dispatch('toast', title: 'Berhasil', message: $successMessage, type: 'success');
             $this->closeDirectCancelModal();
         } catch (\Exception $e) {
             \Illuminate\Support\Facades\DB::rollBack();

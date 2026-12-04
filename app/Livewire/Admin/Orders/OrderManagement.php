@@ -18,6 +18,7 @@ use App\Models\SellPhoneResetLog;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Services\MessageDispatchService;
+use App\Services\TradeInSettlementService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -81,6 +82,8 @@ class OrderManagement extends Component
     public string $editNewStatus = '';
     public string $editStatusReason = '';
     public bool $editSyncStockAndSn = false;
+    public bool $editReleaseTradeIn = true;
+    public bool $editHasLinkedTradeIn = false;
     public string $editAccurateRefInput = '';
     public array $editImpactWarnings = [];
     public $editAuditLogs = [];
@@ -226,6 +229,8 @@ class OrderManagement extends Component
         $this->editTargetId = $id;
         $this->editStatusReason = '';
         $this->editSyncStockAndSn = false;
+        $this->editReleaseTradeIn = true;
+        $this->editHasLinkedTradeIn = false;
         $this->editAccurateRefInput = '';
         $this->editImpactWarnings = [];
         $this->editAuditLogs = [];
@@ -247,8 +252,11 @@ class OrderManagement extends Component
                 $docRef = $order->accurate_invoice_no ?: $order->accurateDocs->where('status', 'SUCCESS')->pluck('doc_number')->implode(', ');
                 $this->editImpactWarnings[] = "Order ini memiliki dokumen Accurate aktif ({$docRef}). Mengubah status di sini HANYA mengubah database lokal (tidak menghapus dokumen di Accurate). Untuk pembatalan penuh beserta Accurate, gunakan menu Reset ke Draft.";
             }
-            if ($order->linked_sell_phone_id) {
-                $this->editImpactWarnings[] = "Order ini terhubung ke transaksi Trade-In #SPL-{$order->linked_sell_phone_id}.";
+            $linkedTradeInId = $order->linked_sell_phone_id
+                ?: SellPhone::where('linked_order_id', $order->id)->value('id');
+            if ($linkedTradeInId) {
+                $this->editHasLinkedTradeIn = true;
+                $this->editImpactWarnings[] = "Order ini terhubung ke transaksi Trade-In #SPL-{$linkedTradeInId}. Jika dibatalkan/di-draft, centang opsi pelepasan unit agar bisa ditarik lagi di POS.";
             }
 
             $this->editAuditLogs = $order->resetLogs()
@@ -326,6 +334,8 @@ class OrderManagement extends Component
         $this->editNewStatus = '';
         $this->editStatusReason = '';
         $this->editSyncStockAndSn = false;
+        $this->editReleaseTradeIn = true;
+        $this->editHasLinkedTradeIn = false;
         $this->editAccurateRefInput = '';
         $this->editImpactWarnings = [];
         $this->editAuditLogs = [];
@@ -357,9 +367,10 @@ class OrderManagement extends Component
 
         $newStatus = $this->editNewStatus;
         $reason = trim($this->editStatusReason);
+        $releasedTradeIn = null;
 
         try {
-            DB::transaction(function () use ($newStatus, $reason) {
+            DB::transaction(function () use ($newStatus, $reason, &$releasedTradeIn) {
                 if ($this->editTargetType === 'order') {
                     $order = Order::with(['items', 'payments', 'accurateDocs'])->lockForUpdate()->findOrFail($this->editTargetId);
                     $oldStatus = (string) $order->order_status;
@@ -426,6 +437,12 @@ class OrderManagement extends Component
                         'previous_payments_snapshot'     => $order->payments->toArray(),
                         'previous_accurate_docs_snapshot'=> $order->accurateDocs->toArray(),
                     ]);
+
+                    // Lepas unit Trade-In yang terikat agar kembali siap ditarik di POS.
+                    if ($this->editReleaseTradeIn && in_array($newStatus, ['CANCELLED', 'DRAFT'], true)) {
+                        $releasedTradeIn = app(TradeInSettlementService::class)
+                            ->releaseTradeInFromOrder($order, $reason, Auth::id());
+                    }
                 } elseif ($this->editTargetType === 'sell_phone') {
                     $sp = SellPhone::with(['handledBy', 'productAccurate'])->lockForUpdate()->findOrFail($this->editTargetId);
                     $oldStatus = (string) $sp->status;
@@ -464,6 +481,31 @@ class OrderManagement extends Component
                         }
                     }
 
+                    // Jika diarahkan ke TRADE_IN_READY, bersihkan relasi order & nominal trade-in
+                    // agar unit muncul lagi di daftar Trade-In POS.
+                    if ($newStatus === 'TRADE_IN_READY') {
+                        if (!$sp->is_trade_in) {
+                            throw new \Exception('Status TRADE_IN_READY hanya untuk transaksi Trade-In.');
+                        }
+
+                        if ($sp->linked_order_id) {
+                            $linkedOrder = $sp->linkedOrder ?: Order::find($sp->linked_order_id);
+                            if ($linkedOrder && !in_array(strtoupper((string) $linkedOrder->order_status), ['CANCELLED', 'DRAFT', 'RETURNED'], true)) {
+                                throw new \Exception("Unit Trade-In masih terikat ke Order aktif {$linkedOrder->order_number}. Batalkan atau reset order tersebut terlebih dahulu.");
+                            }
+                            if ($linkedOrder) {
+                                $releasedTradeIn = app(TradeInSettlementService::class)
+                                    ->releaseTradeInFromOrder($linkedOrder, $reason, Auth::id());
+                            }
+                        } else {
+                            $releasedTradeIn = app(TradeInSettlementService::class)
+                                ->resetSellPhoneToTradeInReady($sp, $reason, Auth::id());
+                        }
+
+                        $sp->refresh();
+                        $updateData['reject_reason'] = null;
+                    }
+
                     $sp->update($updateData);
 
                     SellPhoneResetLog::create([
@@ -499,7 +541,11 @@ class OrderManagement extends Component
 
             $code = $this->editTargetCode;
             $this->closeEditStatusModal();
-            $this->dispatch('toast', title: 'Status Diperbarui', message: "Status transaksi {$code} berhasil diubah menjadi {$newStatus}.", type: 'success');
+            $message = "Status transaksi {$code} berhasil diubah menjadi {$newStatus}.";
+            if ($releasedTradeIn) {
+                $message .= " Unit Trade-In #SPL-{$releasedTradeIn->id} berhasil dikembalikan ke TRADE_IN_READY (siap ditarik lagi di POS).";
+            }
+            $this->dispatch('toast', title: 'Status Diperbarui', message: $message, type: 'success');
         } catch (\Exception $e) {
             $this->addError('editNewStatus', $e->getMessage());
             $this->dispatch('toast', title: 'Gagal Ubah Status', message: $e->getMessage(), type: 'error');
