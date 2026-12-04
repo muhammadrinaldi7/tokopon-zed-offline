@@ -267,12 +267,12 @@
                     fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
                 </svg>
-                <span x-show="!sidebarCollapsed" class="whitespace-nowrap transition-opacity">Kelola Pesanan</span><span
+                <span x-show="!sidebarCollapsed" class="whitespace-nowrap transition-opacity">Kelola Transaksi</span><span
                     class="absolute left-full ml-4 px-3 py-1.5 bg-neutral-800 text-white text-xs font-bold rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 -translate-x-2 group-hover:translate-x-0 transition-all duration-200 whitespace-nowrap shadow-md z-50"
-                    x-show="sidebarCollapsed" style="display:none;" x-cloak>Kelola Pesanan</span>
+                    x-show="sidebarCollapsed" style="display:none;" x-cloak>Kelola Transaksi</span>
                 <span
                     class="absolute left-full ml-4 px-3 py-1.5 bg-neutral-800 text-white text-xs font-bold rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 -translate-x-2 group-hover:translate-x-0 transition-all duration-200 whitespace-nowrap shadow-md z-50"
-                    x-show="sidebarCollapsed" style="display:none;" x-cloak>Kelola Pesanan</span>
+                    x-show="sidebarCollapsed" style="display:none;" x-cloak>Kelola Transaksi</span>
             </a>
 
             <a href="{{ route('admin.orders.issues') }}" wire:navigate

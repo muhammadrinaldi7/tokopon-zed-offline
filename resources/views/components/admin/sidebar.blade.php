@@ -164,7 +164,7 @@ new class extends Component {
                     fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
                 </svg>
-                Kelola Pesanan
+                Kelola Transaksi
             </a>
 
             <a href="{{ route('admin.orders.issues') }}" wire:navigate
