@@ -121,6 +121,22 @@
                     <p class="text-neutral-500 text-sm mt-3 line-clamp-2">Catatan aktivitas pembelian</p>
                 </div>
             </div>
+
+            {{-- Card 3b: Estimasi Harga Beli --}}
+            <div wire:click="navigateToEstimasiHargaBeli"
+                class="md:nth-[3n+1]:col-span-2 w-full h-70 md:h-80 bg-white rounded-2xl relative flex flex-col justify-between overflow-hidden p-6 lg:p-8 group cursor-pointer shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-200 ease-out">
+
+                <div class="rounded-full w-20 h-20 bg-[#E4DFFF] flex items-center justify-center text-black">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 15.75V18m-7.5-6.75h.008v.008H8.25v-.008zm0 2.25h.008v.008H8.25V13.5zm0 2.25h.008v.008H8.25v-.008zm0 2.25h.008v.008H8.25V18zm2.498-6.75h.007v.008h-.007v-.008zm0 2.25h.007v.008h-.007V13.5zm0 2.25h.007v.008h-.007v-.008zm0 2.25h.007v.008h-.007V18zm2.504-6.75h.008v.008h-.008v-.008zm0 2.25h.008v.008h-.008V13.5zm0 2.25h.008v.008h-.008v-.008zm0 2.25h.008v.008h-.008V18zm2.498-6.75h.008v.008h-.008v-.008zm0 2.25h.008v.008h-.008V13.5zM8.25 6h7.5v2.25h-7.5V6zM12 2.25c-1.892 0-3.758.11-5.593.322C5.308 2.7 4.5 3.65 4.5 4.757V19.5a2.25 2.25 0 002.25 2.25h10.5a2.25 2.25 0 002.25-2.25V4.757c0-1.108-.806-2.057-1.907-2.185A48.507 48.507 0 0012 2.25z" />
+                    </svg>
+                </div>
+
+                <div>
+                    <h1 class="text-2xl ">Estimasi<br>Harga Beli</h1>
+                    <p class="text-neutral-500 text-sm mt-3 line-clamp-2">Simulasi taksiran harga HP customer</p>
+                </div>
+            </div>
         @endcan
         @can('warranty-activation')
             <div x-data="{ openGaransiModal: false }" class="md:nth-[3n+1]:col-span-2 w-full">

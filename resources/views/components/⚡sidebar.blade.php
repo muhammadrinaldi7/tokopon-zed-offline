@@ -210,6 +210,12 @@ new class extends Component {
                         Dashboard Admin
                     </a>
                 @endif
+                @can('sell-phone')
+                    <a href="{{ route('zoffline.estimasi-harga-beli') }}" wire:navigate
+                        class="block px-4 py-2 text-sm text-left text-gray-600 hover:text-[#4E44DB] hover:bg-blue-50 transition-colors">
+                        Estimasi Harga Beli
+                    </a>
+                @endcan
                 @can('sell-phone-history')
                     {{-- Item: Jual HP --}}
                     <a href="{{ route('zoffline.sell-phone-history') }}" wire:navigate

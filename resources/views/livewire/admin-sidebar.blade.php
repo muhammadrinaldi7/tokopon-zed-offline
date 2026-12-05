@@ -579,6 +579,12 @@
                         class="block px-4 py-2 rounded-lg text-xs transition-colors cursor-pointer {{ request()->routeIs('admin.buyback.tiers') ? 'bg-[#1c69d4]/10 text-[#1c69d4] font-bold' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-800 font-medium' }}">
                         Aturan Harga Beli
                     </a>
+                    @can('sell-phone')
+                        <a href="{{ route('zoffline.estimasi-harga-beli') }}" wire:navigate
+                            class="block px-4 py-2 rounded-lg text-xs transition-colors cursor-pointer {{ request()->routeIs('zoffline.estimasi-harga-beli') ? 'bg-[#1c69d4]/10 text-[#1c69d4] font-bold' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-800 font-medium' }}">
+                            Estimasi Harga Beli
+                        </a>
+                    @endcan
                 </div>
             </div>
         @endcan

@@ -120,6 +120,70 @@ class SellPhone extends Component
         $this->brands = $accurateBrands->map(function ($name) {
             return (object) ['id' => $name, 'name' => $name];
         });
+
+        // Terapkan data dari halaman Estimasi Harga Beli (jika ada).
+        $prefill = session()->pull('estimator_prefill');
+        if (is_array($prefill)) {
+            $this->applyEstimatorPrefill($prefill);
+        }
+    }
+
+    /**
+     * Isi otomatis model & kondisi dari halaman Estimasi Harga Beli.
+     */
+    private function applyEstimatorPrefill(array $prefill): void
+    {
+        $brand = trim((string) ($prefill['brand'] ?? ''));
+        $model = trim((string) ($prefill['model'] ?? ''));
+
+        if ($brand === '' || $model === '' || $brand === '-') {
+            return;
+        }
+
+        $this->selected_brand_id = $brand;
+        $this->updatedSelectedBrandId();
+
+        $this->selected_categoryName = ($prefill['category'] ?? null) !== '-' ? ($prefill['category'] ?? null) : null;
+        $this->updatedSelectedCategoryName();
+
+        $proyek = $prefill['proyek'] ?? null;
+        $this->selected_proyek = ($proyek && $proyek !== '-') ? $proyek : null;
+        $this->updatedSelectedProyek();
+
+        $this->selected_model_name = $model;
+        $this->updatedSelectedModelName();
+
+        if (empty($this->device_rules)) {
+            return;
+        }
+
+        // Petakan ulang rule key dari estimasi ke struktur selected_rules SellPhone.
+        $rulesByKey = collect($this->device_rules)->keyBy('key');
+        $selected = [];
+
+        foreach (($prefill['rules'] ?? []) as $ruleKey) {
+            $rule = $rulesByKey->get($ruleKey);
+
+            if (! $rule) {
+                continue;
+            }
+
+            if (! empty($rule['is_multiple'])) {
+                $selected[$ruleKey] = true;
+            } else {
+                $selected[$rule['category']] = $ruleKey;
+            }
+        }
+
+        $this->selected_rules = $selected;
+        $this->calculatePrice();
+
+        $this->dispatch(
+            'toast',
+            title: 'Estimasi Diterapkan',
+            message: 'Model dan kondisi dari simulasi sudah terisi otomatis. Lanjutkan verifikasi IMEI & QC fisik.',
+            type: 'success'
+        );
     }
 
     #[Computed]
