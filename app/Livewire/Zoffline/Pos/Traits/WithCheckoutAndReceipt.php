@@ -1634,7 +1634,8 @@ trait WithCheckoutAndReceipt
                 'print-receipt',
                 base64Data: $base64,
                 orderNumber: $orderNumber,
-                printerName: $settings['printer_name']
+                printerName: $settings['printer_name'],
+                printMethod: $settings['print_method']
             );
         } catch (\Exception $e) {
             Log::channel('pos_accurate')->error('ESCPOS Base64 Generation Error: ' . $e->getMessage());

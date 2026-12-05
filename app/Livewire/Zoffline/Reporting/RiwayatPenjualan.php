@@ -370,7 +370,7 @@ class RiwayatPenjualan extends Component
             $base64 = app(\App\Services\EscposReceiptService::class)->buildOrderReceiptBase64($this->completedOrder, $settings);
 
             $orderNumber = $this->completedOrder->order_number ?? 'terbaru';
-            $this->dispatch('print-receipt', base64Data: $base64, orderNumber: $orderNumber, printerName: $settings['printer_name']);
+            $this->dispatch('print-receipt', base64Data: $base64, orderNumber: $orderNumber, printerName: $settings['printer_name'], printMethod: $settings['print_method']);
         } catch (\Exception $e) {
             \Illuminate\Support\Facades\Log::error('ESCPOS Base64 Generation Error: ' . $e->getMessage());
             $this->dispatch('toast', title: 'Gagal', message: 'Gagal memproses cetakan: ' . $e->getMessage(), type: 'error');

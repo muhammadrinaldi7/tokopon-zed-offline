@@ -59,14 +59,38 @@ class EscposReceiptService
         ],
     ];
 
+    public const PRINT_METHODS = [
+        'auto' => [
+            'label' => 'Otomatis (Sesuai Perangkat)',
+            'short' => 'Otomatis',
+            'description' => 'HP / Tablet Android otomatis ke RawBT, PC / Laptop ke QZ Tray',
+        ],
+        'rawbt' => [
+            'label' => 'RawBT (Android / Bluetooth)',
+            'short' => 'RawBT',
+            'description' => 'Selalu arahkan ke aplikasi RawBT (aman walau mode Situs Desktop aktif)',
+        ],
+        'qz' => [
+            'label' => 'QZ Tray (PC / Desktop)',
+            'short' => 'QZ Tray',
+            'description' => 'Selalu cetak lewat aplikasi QZ Tray di komputer kasir',
+        ],
+    ];
+
     public static function presets(): array
     {
         return self::PRESETS;
     }
 
+    public static function printMethods(): array
+    {
+        return self::PRINT_METHODS;
+    }
+
     public static function defaultSettings(): array
     {
         return [
+            'print_method' => 'auto',
             'printer_name' => 'PrinterKasir',
             'preset' => 'dotmatrix_76',
             'font' => 'B',
@@ -81,6 +105,11 @@ class EscposReceiptService
     {
         $defaults = self::defaultSettings();
         $merged = array_merge($defaults, is_array($input) ? $input : []);
+
+        $printMethod = strtolower(trim((string) ($merged['print_method'] ?? $defaults['print_method'])));
+        if (!array_key_exists($printMethod, self::PRINT_METHODS)) {
+            $printMethod = $defaults['print_method'];
+        }
 
         $preset = (string) ($merged['preset'] ?? $defaults['preset']);
         if (!array_key_exists($preset, self::PRESETS)) {
@@ -107,6 +136,7 @@ class EscposReceiptService
         $androidAuto58mm = filter_var($merged['android_auto_58mm'] ?? $defaults['android_auto_58mm'], FILTER_VALIDATE_BOOLEAN);
 
         $settings = [
+            'print_method' => $printMethod,
             'printer_name' => $printerName,
             'preset' => $preset,
             'font' => $font,
@@ -127,9 +157,34 @@ class EscposReceiptService
         return $settings;
     }
 
+    public static function isAndroidRequest(): bool
+    {
+        $req = request();
+        if (!$req) {
+            return false;
+        }
+
+        $ua = (string) $req->header('User-Agent', '');
+        if (preg_match('/Android/i', $ua)) {
+            return true;
+        }
+
+        $chPlatform = (string) $req->header('Sec-CH-UA-Platform', '');
+        if (stripos($chPlatform, 'Android') !== false) {
+            return true;
+        }
+
+        return false;
+    }
+
     public static function resolveUserSettings(?\App\Models\User $user = null): array
     {
-        $isAndroid = (bool) preg_match('/Android/i', (string) request()->header('User-Agent', ''));
+        $raw = $user?->printer_settings;
+        $method = is_array($raw) ? strtolower(trim((string) ($raw['print_method'] ?? 'auto'))) : 'auto';
+
+        $isAndroid = $method === 'qz'
+            ? false
+            : ($method === 'rawbt' || self::isAndroidRequest());
 
         return $user ? $user->getPrinterSettings($isAndroid) : self::normalizeSettings(null, $isAndroid);
     }
@@ -207,6 +262,8 @@ class EscposReceiptService
 
             $printer->setJustification(Printer::JUSTIFY_LEFT);
             $printer->text($this->formatLine('Akun', $accountName ?: '-', $columns) . "\n");
+            $methodShort = self::PRINT_METHODS[$resolved['print_method']]['short'] ?? strtoupper($resolved['print_method']);
+            $printer->text($this->formatLine('Jalur Cetak', $methodShort, $columns) . "\n");
             $printer->text($this->formatLine('Printer', $resolved['printer_name'], $columns) . "\n");
             $printer->text($this->formatLine('Preset', self::PRESETS[$resolved['preset']]['paper'] ?? $resolved['preset'], $columns) . "\n");
             $printer->text($this->formatLine('Font / Kolom', 'Font ' . $resolved['font'] . ' / ' . $columns . ' kol', $columns) . "\n");

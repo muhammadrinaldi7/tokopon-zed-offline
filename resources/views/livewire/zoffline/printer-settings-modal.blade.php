@@ -51,6 +51,30 @@
 
                 {{-- Body --}}
                 <div class="p-6 overflow-y-auto space-y-6 flex-1">
+                    {{-- 0. Metode / Jalur Cetak --}}
+                    <div class="space-y-2.5">
+                        <label class="text-xs font-black text-neutral-600 uppercase tracking-wider block">Metode / Jalur Cetak</label>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            @foreach ($printMethods as $mKey => $mItem)
+                                <button type="button" wire:click="$set('print_method', '{{ $mKey }}')"
+                                    class="text-left p-3.5 rounded-2xl border-2 transition cursor-pointer {{ $print_method === $mKey ? 'border-[#4E44DB] bg-[#4E44DB]/5 shadow-xs' : 'border-neutral-200 hover:border-neutral-300 bg-white' }}">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="text-xs font-black {{ $print_method === $mKey ? 'text-[#4E44DB]' : 'text-neutral-800' }}">
+                                            {{ $mItem['short'] }}
+                                        </span>
+                                        @if ($print_method === $mKey)
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#4E44DB] text-white">Aktif</span>
+                                        @endif
+                                    </div>
+                                    <p class="text-[11px] text-neutral-500 mt-1 leading-snug">{{ $mItem['description'] }}</p>
+                                </button>
+                            @endforeach
+                        </div>
+                        @error('print_method')
+                            <p class="text-xs text-rose-500 font-bold">{{ $message }}</p>
+                        @enderror
+                    </div>
+
                     {{-- 1. Nama Printer QZ Tray --}}
                     <div class="space-y-2.5">
                         <div class="flex items-center justify-between gap-2">
@@ -64,6 +88,12 @@
                                 <span x-text="scanning ? 'Mendeteksi...' : 'Deteksi Printer (QZ Tray)'"></span>
                             </button>
                         </div>
+
+                        @if ($print_method === 'rawbt')
+                            <p class="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+                                Mode RawBT aktif: saat tombol Print ditekan, aplikasi akan langsung membuka RawBT Android (nama printer di bawah hanya dipakai jika suatu saat dicetak lewat QZ Tray PC).
+                            </p>
+                        @endif
 
                         <input type="text" wire:model="printer_name" placeholder="Contoh: PrinterKasir atau POS-80"
                             class="w-full px-4 py-2.5 rounded-xl border border-neutral-200 bg-neutral-50 focus:bg-white focus:border-[#4E44DB] focus:ring-2 focus:ring-[#4E44DB]/20 outline-none text-sm font-bold text-neutral-800">

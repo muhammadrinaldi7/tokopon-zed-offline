@@ -54,6 +54,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Pengguna & Customer - TokoPun'
     public $selectedRoles = [];
 
     // ─── Tab 5: Printer Struk ──────────────────────────────────
+    public $editPrinterMethod = 'auto';
     public $editPrinterName = 'PrinterKasir';
     public $editPrinterPreset = 'dotmatrix_76';
     public $editPrinterFont = 'B';
@@ -200,6 +201,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Pengguna & Customer - TokoPun'
 
         // Tab 5: Printer Struk
         $ps = $user->getPrinterSettings();
+        $this->editPrinterMethod = $ps['print_method'];
         $this->editPrinterName = $ps['printer_name'];
         $this->editPrinterPreset = $ps['preset'];
         $this->editPrinterFont = $ps['font'];
@@ -543,6 +545,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Pengguna & Customer - TokoPun'
         if (!$this->editingUserId) return;
 
         $this->validate([
+            'editPrinterMethod' => 'required|in:auto,rawbt,qz',
             'editPrinterName' => 'required|string|max:120',
             'editPrinterColumns' => 'required|integer|min:28|max:64',
             'editPrinterFeedLines' => 'required|integer|min:0|max:8',
@@ -551,6 +554,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Pengguna & Customer - TokoPun'
 
         $user = User::findOrFail($this->editingUserId);
         $normalized = EscposReceiptService::normalizeSettings([
+            'print_method' => $this->editPrinterMethod,
             'printer_name' => $this->editPrinterName,
             'preset' => $this->editPrinterPreset,
             'font' => $this->editPrinterFont,
@@ -564,6 +568,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Pengguna & Customer - TokoPun'
             'printer_settings' => $normalized,
         ]);
 
+        $this->editPrinterMethod = $normalized['print_method'];
         $this->editPrinterName = $normalized['printer_name'];
         $this->editPrinterPreset = $normalized['preset'];
         $this->editPrinterFont = $normalized['font'];
@@ -1168,7 +1173,33 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Pengguna & Customer - TokoPun'
                     @if($activeTab === 'printer')
                         <form wire:submit="savePrinterSettings" class="space-y-5">
                             <div>
+                                <label class="block text-xs font-bold text-gray-700 mb-2">Metode / Jalur Cetak</label>
+                                <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                                    @foreach(\App\Services\EscposReceiptService::printMethods() as $mKey => $mItem)
+                                        <button type="button" wire:click="$set('editPrinterMethod', '{{ $mKey }}')"
+                                            class="text-left p-3 rounded-2xl border-2 transition cursor-pointer {{ $editPrinterMethod === $mKey ? 'border-[#4E44DB] bg-[#4E44DB]/5' : 'border-gray-200 hover:border-gray-300 bg-white' }}">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <span class="text-xs font-bold {{ $editPrinterMethod === $mKey ? 'text-[#4E44DB]' : 'text-gray-800' }}">
+                                                    {{ $mItem['short'] }}
+                                                </span>
+                                                @if ($editPrinterMethod === $mKey)
+                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#4E44DB] text-white">Aktif</span>
+                                                @endif
+                                            </div>
+                                            <p class="text-[11px] text-gray-500 mt-1">{{ $mItem['description'] }}</p>
+                                        </button>
+                                    @endforeach
+                                </div>
+                                @error('editPrinterMethod') <span class="text-xs text-rose-500 font-bold">{{ $message }}</span> @enderror
+                            </div>
+
+                            <div>
                                 <label class="block text-xs font-bold text-gray-700 mb-1.5">Nama Printer di Windows / QZ Tray</label>
+                                @if ($editPrinterMethod === 'rawbt')
+                                    <p class="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 mb-2">
+                                        Mode RawBT aktif: saat tombol Print ditekan, aplikasi akan langsung membuka RawBT Android (nama printer di bawah hanya dipakai jika suatu saat dicetak lewat QZ Tray PC).
+                                    </p>
+                                @endif
                                 <input type="text" wire:model="editPrinterName" placeholder="Contoh: PrinterKasir atau POS-80"
                                     class="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-bold text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB]">
                                 <p class="text-[11px] text-gray-400 mt-1">Harus sama dengan nama printer di Devices & Printers komputer kasir (default: <code class="font-mono">PrinterKasir</code>).</p>

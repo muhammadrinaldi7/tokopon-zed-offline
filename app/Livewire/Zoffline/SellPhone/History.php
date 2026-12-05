@@ -111,7 +111,7 @@ class History extends Component
             $base64 = app(\App\Services\EscposReceiptService::class)->buildSellPhoneReceiptBase64($sellPhone, $settings);
 
             $orderNumber = 'SPL-' . $sellPhone->id;
-            $this->dispatch('print-receipt', base64Data: $base64, orderNumber: $orderNumber, printerName: $settings['printer_name']);
+            $this->dispatch('print-receipt', base64Data: $base64, orderNumber: $orderNumber, printerName: $settings['printer_name'], printMethod: $settings['print_method']);
         } catch (\Exception $e) {
             Log::error('ESCPOS SellPhone Base64 Generation Error: ' . $e->getMessage());
             $this->dispatch('toast', title: 'Gagal', message: 'Gagal memproses cetakan: ' . $e->getMessage(), type: 'error');

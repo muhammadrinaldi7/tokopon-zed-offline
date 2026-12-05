@@ -46,6 +46,8 @@
     <livewire:confirm-modal />
     <x-toast />
     <livewire:toast-notification />
+    <livewire:zoffline.printer-settings-modal />
+    @include('partials.escpos-print-script')
 </body>
 
 </html>

@@ -11,6 +11,7 @@ class PrinterSettingsModal extends Component
 {
     public bool $isOpen = false;
 
+    public string $print_method = 'auto';
     public string $printer_name = 'PrinterKasir';
     public string $preset = 'dotmatrix_76';
     public string $font = 'B';
@@ -29,6 +30,7 @@ class PrinterSettingsModal extends Component
 
         $settings = $user->getPrinterSettings();
 
+        $this->print_method = $settings['print_method'];
         $this->printer_name = $settings['printer_name'];
         $this->preset = $settings['preset'];
         $this->font = $settings['font'];
@@ -92,6 +94,7 @@ class PrinterSettingsModal extends Component
         }
 
         $this->validate([
+            'print_method' => 'required|in:auto,rawbt,qz',
             'printer_name' => 'required|string|max:120',
             'columns' => 'required|integer|min:28|max:64',
             'feed_lines' => 'required|integer|min:0|max:8',
@@ -99,8 +102,11 @@ class PrinterSettingsModal extends Component
         ]);
 
         try {
-            $isAndroid = (bool) preg_match('/Android/i', (string) request()->header('User-Agent', ''));
+            $isAndroid = $this->print_method === 'qz'
+                ? false
+                : ($this->print_method === 'rawbt' || EscposReceiptService::isAndroidRequest());
             $normalized = EscposReceiptService::normalizeSettings([
+                'print_method' => $this->print_method,
                 'printer_name' => $this->printer_name,
                 'preset' => $this->preset,
                 'font' => $this->font,
@@ -120,7 +126,8 @@ class PrinterSettingsModal extends Component
                 'print-receipt',
                 base64Data: $base64,
                 orderNumber: 'TEST-PRINT',
-                printerName: $normalized['printer_name']
+                printerName: $normalized['printer_name'],
+                printMethod: $normalized['print_method']
             );
         } catch (\Throwable $e) {
             $this->dispatch('toast', title: 'Gagal Test Print', message: $e->getMessage(), type: 'error');
@@ -135,6 +142,7 @@ class PrinterSettingsModal extends Component
         }
 
         $this->validate([
+            'print_method' => 'required|in:auto,rawbt,qz',
             'printer_name' => 'required|string|max:120',
             'columns' => 'required|integer|min:28|max:64',
             'feed_lines' => 'required|integer|min:0|max:8',
@@ -142,6 +150,7 @@ class PrinterSettingsModal extends Component
         ]);
 
         $normalized = EscposReceiptService::normalizeSettings([
+            'print_method' => $this->print_method,
             'printer_name' => $this->printer_name,
             'preset' => $this->preset,
             'font' => $this->font,
@@ -155,6 +164,7 @@ class PrinterSettingsModal extends Component
             'printer_settings' => $normalized,
         ]);
 
+        $this->print_method = $normalized['print_method'];
         $this->printer_name = $normalized['printer_name'];
         $this->preset = $normalized['preset'];
         $this->font = $normalized['font'];
@@ -171,6 +181,7 @@ class PrinterSettingsModal extends Component
     {
         return view('livewire.zoffline.printer-settings-modal', [
             'presets' => EscposReceiptService::presets(),
+            'printMethods' => EscposReceiptService::printMethods(),
         ]);
     }
 }
