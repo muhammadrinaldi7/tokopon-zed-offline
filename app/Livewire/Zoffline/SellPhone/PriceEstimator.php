@@ -4,6 +4,7 @@ namespace App\Livewire\Zoffline\SellPhone;
 
 use App\Models\BuybackDevice;
 use App\Models\ProductAccurate;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
@@ -103,41 +104,44 @@ class PriceEstimator extends Component
      */
     public function loadBrands(): void
     {
-        $brandsRaw = ProductAccurate::query()
-            ->where('business_unit_id', 2)
-            ->where(function ($query) {
-                $query->whereNull('proyek')
-                    ->orWhereRaw("UPPER(proyek) NOT LIKE '%ACCESSORIES%'");
-            })
-            ->where(function ($catQuery) {
-                $catQuery->whereNull('categoryName')
-                    ->orWhere(function ($c) {
-                        $c->where('categoryName', 'not like', '%ANTI GORES%')
-                            ->where('categoryName', 'not like', '%AKSESORIS%')
-                            ->where('categoryName', 'not like', '%ACCESSORIES%')
-                            ->where('categoryName', 'not like', '%SPAREPART%')
-                            ->where('categoryName', 'not like', '%TEMPERED%')
-                            ->where('categoryName', 'not like', '%CASE%');
-                    });
-            })
-            ->whereNotNull('brandName')
-            ->where('brandName', '!=', '')
-            ->selectRaw('UPPER(TRIM(brandName)) as brand_upper, MIN(brandName) as brand_display, count(*) as count')
-            ->groupBy('brand_upper')
-            ->orderBy('brand_upper')
-            ->get();
+        // Daftar brand jarang berubah; cache agar halaman pertama terasa instan.
+        $this->brands = Cache::remember('zoffline:estimator:brands:bu2', now()->addMinutes(10), function () {
+            $brandsRaw = ProductAccurate::query()
+                ->where('business_unit_id', 2)
+                ->where(function ($query) {
+                    $query->whereNull('proyek')
+                        ->orWhereRaw("UPPER(proyek) NOT LIKE '%ACCESSORIES%'");
+                })
+                ->where(function ($catQuery) {
+                    $catQuery->whereNull('categoryName')
+                        ->orWhere(function ($c) {
+                            $c->where('categoryName', 'not like', '%ANTI GORES%')
+                                ->where('categoryName', 'not like', '%AKSESORIS%')
+                                ->where('categoryName', 'not like', '%ACCESSORIES%')
+                                ->where('categoryName', 'not like', '%SPAREPART%')
+                                ->where('categoryName', 'not like', '%TEMPERED%')
+                                ->where('categoryName', 'not like', '%CASE%');
+                        });
+                })
+                ->whereNotNull('brandName')
+                ->where('brandName', '!=', '')
+                ->selectRaw('UPPER(TRIM(brandName)) as brand_upper, MIN(brandName) as brand_display, count(*) as count')
+                ->groupBy('brand_upper')
+                ->orderBy('brand_upper')
+                ->get();
 
-        $this->brands = $brandsRaw
-            ->filter(fn ($b) => ! in_array($b->brand_upper, $this->excludedBrandPatterns, true))
-            ->map(function ($b) {
-                return [
-                    'id' => $b->brand_upper,
-                    'name' => $b->brand_display ?: $b->brand_upper,
-                    'item_count' => (int) $b->count,
-                ];
-            })
-            ->values()
-            ->toArray();
+            return $brandsRaw
+                ->filter(fn ($b) => ! in_array($b->brand_upper, $this->excludedBrandPatterns, true))
+                ->map(function ($b) {
+                    return [
+                        'id' => $b->brand_upper,
+                        'name' => $b->brand_display ?: $b->brand_upper,
+                        'item_count' => (int) $b->count,
+                    ];
+                })
+                ->values()
+                ->toArray();
+        });
     }
 
     /**
@@ -156,8 +160,30 @@ class PriceEstimator extends Component
 
         $this->resetProductData();
 
-        if ($this->selected_brand_id) {
-            $this->loadCategories();
+        if (! $this->selected_brand_id) {
+            return;
+        }
+
+        $this->loadCategories();
+
+        // Brand tanpa kategori tetap bisa langsung memilih model.
+        if (empty($this->available_categories)) {
+            $this->loadModels();
+
+            return;
+        }
+
+        // Jika brand hanya punya satu kategori, pilih otomatis agar tidak ada klik tambahan.
+        if (count($this->available_categories) === 1) {
+            $this->selected_categoryName = $this->available_categories[0];
+            $this->loadProyeks();
+
+            if (empty($this->available_proyek)) {
+                $this->loadModels();
+            } elseif (count($this->available_proyek) === 1) {
+                $this->selected_proyek = $this->available_proyek[0];
+                $this->loadModels();
+            }
         }
     }
 
@@ -207,6 +233,10 @@ class PriceEstimator extends Component
             $this->loadProyeks();
             // Jika kategori ini tidak memiliki pemisahan proyek khusus, langsung muat daftar modelnya
             if (empty($this->available_proyek)) {
+                $this->loadModels();
+            } elseif (count($this->available_proyek) === 1) {
+                // Proyek tunggal: pilih otomatis supaya daftar model langsung tampil.
+                $this->selected_proyek = $this->available_proyek[0];
                 $this->loadModels();
             }
         }
@@ -340,18 +370,26 @@ class PriceEstimator extends Component
         }
 
         $this->selected_brand_id = strtoupper(trim((string) $product->brandName));
-        $this->loadCategories();
-
         $this->selected_categoryName = $product->categoryName;
-        $this->loadProyeks();
-
         $this->selected_proyek = $product->proyek;
-        $this->loadModels();
-
         $this->selected_model_name = $product->name;
         $this->quick_search = '';
+        $this->model_search = '';
+
+        // Tidak perlu memuat ulang daftar filter: setelah produk dipilih,
+        // daftar model bisa berisi ratusan item dan membuat payload berat.
+        $this->available_categories = [];
+        $this->available_proyek = [];
+        $this->available_models = [];
 
         $this->loadSelectedProduct();
+
+        // Jika produk gagal dimuat, kembalikan daftar filter agar UI tidak kosong.
+        if (! $this->selected_product) {
+            $this->loadCategories();
+            $this->loadProyeks();
+            $this->loadModels();
+        }
     }
 
     /**
@@ -441,6 +479,11 @@ class PriceEstimator extends Component
         $this->device_rules = $flat;
         $this->grouped_rules = $grouped;
         $this->selected_rules = $this->buildDefaultRuleSelection($grouped);
+
+        // Bebaskan payload: daftar filter tidak diperlukan lagi setelah produk terpilih.
+        $this->available_categories = [];
+        $this->available_proyek = [];
+        $this->available_models = [];
 
         // Hitung estimasi awal.
         $this->calculatePrice();
@@ -751,22 +794,6 @@ class PriceEstimator extends Component
     }
 
     /**
-     * Dapatkan model yang difilter dengan kata kunci di input model_search.
-     */
-    public function getFilteredModelsProperty(): array
-    {
-        if (empty($this->model_search)) {
-            return $this->available_models;
-        }
-
-        $search = strtolower(trim($this->model_search));
-
-        return array_values(array_filter($this->available_models, function ($m) use ($search) {
-            return str_contains(strtolower($m['name']), $search);
-        }));
-    }
-
-    /**
      * Lanjut ke modul Transaksi Pembelian dengan membawa model & kondisi terpilih.
      */
     public function handoffToSellPhone()
@@ -905,7 +932,6 @@ class PriceEstimator extends Component
             'calculated_price' => $this->calculated_price,
             'total_deduction' => $this->total_deduction,
             'quickSearchResults' => $this->quickSearchResults,
-            'filteredModels' => $this->filteredModels,
             'estimateText' => $this->estimateText,
             'selectedConditionLabels' => $this->getSelectedConditionLabels(),
             'deductionBreakdown' => $this->deductionBreakdown,

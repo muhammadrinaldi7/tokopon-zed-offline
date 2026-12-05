@@ -1,26 +1,3 @@
-<style>
-    @media print {
-        body * { visibility: hidden; }
-        #customer-estimate-panel,
-        #customer-estimate-panel * { visibility: visible; }
-        #customer-estimate-panel {
-            position: absolute !important;
-            inset: 0 !important;
-            background: #ffffff !important;
-        }
-        #customer-estimate-panel .print-bg { background: #ffffff !important; }
-        #customer-estimate-panel .print-text { color: #111827 !important; }
-        #customer-estimate-panel .print-muted { color: #4b5563 !important; }
-        #customer-estimate-panel .print-price { color: #047857 !important; }
-        #customer-estimate-panel .print-chip {
-            background: #f3f4f6 !important;
-            color: #111827 !important;
-            border-color: #d1d5db !important;
-        }
-        #customer-estimate-panel .no-print { display: none !important; }
-    }
-</style>
-
 <div x-data="{
         copied: false,
         linkCopied: false,
@@ -53,6 +30,42 @@
         }
     }"
     class="min-h-screen bg-neutral-100 py-4 px-4 md:px-6">
+
+    {{-- Print CSS harus berada DI DALAM root element Livewire --}}
+    <style>
+        @media print {
+            body * { visibility: hidden; }
+            #customer-estimate-panel,
+            #customer-estimate-panel * { visibility: visible; }
+            #customer-estimate-panel {
+                position: absolute !important;
+                inset: 0 !important;
+                background: #ffffff !important;
+            }
+            #customer-estimate-panel .print-bg { background: #ffffff !important; }
+            #customer-estimate-panel .print-text { color: #111827 !important; }
+            #customer-estimate-panel .print-muted { color: #4b5563 !important; }
+            #customer-estimate-panel .print-price { color: #047857 !important; }
+            #customer-estimate-panel .print-chip {
+                background: #f3f4f6 !important;
+                color: #111827 !important;
+                border-color: #d1d5db !important;
+            }
+            #customer-estimate-panel .no-print { display: none !important; }
+        }
+    </style>
+
+    {{-- Indikator loading: hanya muncul jika request terasa lama (> ~150ms) --}}
+    <div wire:loading.delay.flex
+        class="fixed inset-0 z-[95] hidden items-center justify-center bg-white/60 backdrop-blur-[1px]">
+        <div class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-neutral-900 text-white text-xs font-bold shadow-lg">
+            <svg class="w-4 h-4 animate-spin text-white/80" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            </svg>
+            Memuat data...
+        </div>
+    </div>
 
     {{-- Container Utama --}}
     <div class="max-w-7xl mx-auto space-y-4">
