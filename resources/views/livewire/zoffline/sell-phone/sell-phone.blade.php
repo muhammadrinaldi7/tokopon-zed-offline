@@ -583,12 +583,134 @@
 
                 {{-- QC SUB-STEP 0: Foto Produk & IMEI --}}
                 <div x-show="qcStep === 0" x-transition.opacity class="space-y-6">
-                    <div class="space-y-2">
-                        <label class="text-xs font-black text-neutral-500 uppercase ml-1 tracking-wider">IMEI Perangkat
+                    <div class="space-y-2" x-data="{
+                        rawInput: @js($imei ?? ''),
+                        init() {
+                            this.$watch('$wire.imei', (val) => {
+                                if ((val ?? '') !== this.rawInput) {
+                                    this.rawInput = val ?? '';
+                                }
+                            });
+                        },
+                        cleanVal() {
+                            return (this.rawInput || '').replace(/[\s\-\.]/g, '').toUpperCase();
+                        },
+                        checkLuhn(clean) {
+                            if (!/^\d{15}$/.test(clean)) return null;
+                            let sum = 0;
+                            const parity = 15 % 2;
+                            for (let i = 0; i < 15; i++) {
+                                let d = parseInt(clean[i], 10);
+                                if (i % 2 === parity) {
+                                    d *= 2;
+                                    if (d > 9) d -= 9;
+                                }
+                                sum += d;
+                            }
+                            return sum % 10 === 0;
+                        },
+                        getStatus() {
+                            const clean = this.cleanVal();
+                            if (!clean) return 'empty';
+                            if (!/^[A-Z0-9]+$/.test(clean)) return 'invalid_chars';
+                            const len = clean.length;
+                            if (/^\d+$/.test(clean)) {
+                                if (len === 15) {
+                                    return this.checkLuhn(clean) ? 'imei_valid' : 'imei_invalid_luhn';
+                                }
+                                if (len === 14) return 'imei_14_digit';
+                                if (len < 8 || len > 18) return 'invalid_length';
+                                return 'numeric_sn';
+                            }
+                            if (len >= 6 && len <= 20) return 'alphanumeric_sn';
+                            return 'invalid_sn';
+                        }
+                    }">
+                        <label class="text-xs font-black text-neutral-500 uppercase ml-1 tracking-wider">IMEI / Serial Number Perangkat
                             <span class="text-rose-500">*</span></label>
                         <input type="text" wire:model.live.debounce.500ms="imei"
-                            placeholder="Scan atau ketik IMEI..."
-                            class="w-full p-4 bg-gray-50 shadow-sm border-2 border-transparent rounded-2xl focus:border-[#D3AD7B] focus:ring-4 focus:ring-[#D3AD7B]/20 outline-none transition-all font-bold text-neutral-700">
+                            @input="rawInput = $event.target.value"
+                            placeholder="Scan atau ketik IMEI / SN..."
+                            :class="{
+                                'border-emerald-500 bg-emerald-50/30 focus:border-emerald-500 focus:ring-emerald-100': getStatus() === 'imei_valid',
+                                'border-rose-500 bg-rose-50/40 focus:border-rose-500 focus:ring-rose-100': ['imei_invalid_luhn', 'invalid_chars'].includes(getStatus()),
+                                'border-amber-400 bg-amber-50/30 focus:border-amber-500 focus:ring-amber-100': ['invalid_length', 'invalid_sn', 'imei_14_digit'].includes(getStatus()),
+                                'border-sky-400 bg-sky-50/20 focus:border-sky-500 focus:ring-sky-100': ['alphanumeric_sn', 'numeric_sn'].includes(getStatus()),
+                                'border-transparent bg-gray-50 focus:border-[#D3AD7B] focus:ring-[#D3AD7B]/20': getStatus() === 'empty'
+                            }"
+                            class="w-full p-4 shadow-sm border-2 rounded-2xl focus:ring-4 outline-none transition-all font-mono font-bold uppercase tracking-wider text-neutral-700">
+
+                        {{-- Realtime Visual Validation Banner --}}
+                        <div x-show="cleanVal().length > 0" x-cloak class="flex flex-wrap items-center justify-between gap-2 text-xs px-1 pt-1">
+                            <div class="flex items-center gap-1.5">
+                                <template x-if="getStatus() === 'imei_valid'">
+                                    <span class="text-emerald-700 font-bold inline-flex items-center gap-1 bg-emerald-100 px-2.5 py-1 rounded-lg">
+                                        ✓ IMEI 15 Digit Valid (Luhn Terverifikasi)
+                                    </span>
+                                </template>
+                                <template x-if="getStatus() === 'imei_invalid_luhn'">
+                                    <span class="text-rose-700 font-bold inline-flex items-center gap-1 bg-rose-100 px-2.5 py-1 rounded-lg animate-pulse">
+                                        ⚠ Kemungkinan Salah Ketik! (Luhn Tidak Cocok)
+                                    </span>
+                                </template>
+                                <template x-if="getStatus() === 'imei_14_digit'">
+                                    <span class="text-amber-700 font-bold inline-flex items-center gap-1 bg-amber-100 px-2.5 py-1 rounded-lg">
+                                        ⚠ IMEI 14 Digit (Tanpa Check Digit)
+                                    </span>
+                                </template>
+                                <template x-if="['invalid_length', 'invalid_sn'].includes(getStatus())">
+                                    <span class="text-amber-700 font-bold inline-flex items-center gap-1 bg-amber-100 px-2.5 py-1 rounded-lg">
+                                        ⚠ Panjang Tidak Standar (<span x-text="cleanVal().length"></span> karakter)
+                                    </span>
+                                </template>
+                                <template x-if="getStatus() === 'invalid_chars'">
+                                    <span class="text-rose-700 font-bold inline-flex items-center gap-1 bg-rose-100 px-2.5 py-1 rounded-lg">
+                                        ✕ Karakter simbol tidak diperbolehkan
+                                    </span>
+                                </template>
+                                <template x-if="getStatus() === 'alphanumeric_sn'">
+                                    <span class="text-sky-700 font-bold inline-flex items-center gap-1 bg-sky-100 px-2.5 py-1 rounded-lg">
+                                        ℹ Serial Number Alfanumerik (<span x-text="cleanVal().length"></span> karakter) — Tanpa Cek Luhn
+                                    </span>
+                                </template>
+                                <template x-if="getStatus() === 'numeric_sn'">
+                                    <span class="text-sky-700 font-bold inline-flex items-center gap-1 bg-sky-100 px-2.5 py-1 rounded-lg">
+                                        ℹ Serial Number Numerik (<span x-text="cleanVal().length"></span> digit)
+                                    </span>
+                                </template>
+                            </div>
+
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-[11px] font-mono text-neutral-600 bg-neutral-100 px-2 py-0.5 rounded border border-neutral-200">
+                                    <strong x-text="cleanVal().length"></strong> karakter
+                                </span>
+                                <template x-if="cleanVal().length >= 4">
+                                    <span class="text-[11px] font-mono text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                                        Akhiran: <strong class="font-black text-xs" x-text="cleanVal().slice(-4)"></strong>
+                                    </span>
+                                </template>
+                            </div>
+                        </div>
+
+                        {{-- Persuasive Soft-Guard Warning Box + Deliberate-Friction Checkbox --}}
+                        <div x-show="['imei_invalid_luhn', 'invalid_length', 'invalid_sn'].includes(getStatus())" x-cloak
+                            class="mt-2 p-3.5 rounded-2xl border transition-all"
+                            :class="getStatus() === 'imei_invalid_luhn' ? 'bg-rose-50/80 border-rose-200 text-rose-800' : 'bg-amber-50/80 border-amber-200 text-amber-900'">
+                            <p class="text-xs font-semibold leading-relaxed" x-show="getStatus() === 'imei_invalid_luhn'">
+                                Nomor IMEI 15 digit ini tidak lolos pengecekan rumus standar (Luhn). Besar kemungkinan ada 1 angka salah ketik atau tertukar. Mohon cocokkan ulang dengan <span class="font-mono font-black">*#06#</span> atau stiker box.
+                            </p>
+                            <p class="text-xs font-semibold leading-relaxed" x-show="['invalid_length', 'invalid_sn'].includes(getStatus())">
+                                Panjang IMEI/SN tidak sesuai standar umum (IMEI HP biasanya 15 digit, SN alfanumerik 6–20 karakter). Mohon periksa ulang apakah ada karakter kurang atau berlebih.
+                            </p>
+                            <label class="mt-2.5 flex items-start gap-2.5 cursor-pointer select-none pt-2 border-t border-current/15">
+                                <input type="checkbox" wire:model.live="imeiOverrideConfirmed"
+                                    class="mt-0.5 w-4 h-4 rounded border-neutral-300 text-[#A28153] focus:ring-[#D3AD7B] cursor-pointer">
+                                <span class="text-xs font-bold leading-snug">
+                                    Saya sudah cek ulang fisik perangkat (<span class="font-mono">*#06#</span> / stiker box) dan yakin IMEI/SN ini memang benar.
+                                </span>
+                            </label>
+                        </div>
+
                         @error('imei')
                             <span class="text-xs text-rose-500 font-bold block mt-1">{{ $message }}</span>
                         @enderror
@@ -884,14 +1006,20 @@
 
                 {{-- Wizard Navigation Buttons --}}
                 @php
-                    // Validasi foto dan imei untuk sub-step 0
+                    // Validasi foto dan imei (Soft-Guard) untuk sub-step 0
                     $isPhotoValid =
                         !empty($photo_depan) &&
                         !empty($photo_belakang) &&
                         !empty($photo_kiri) &&
                         !empty($photo_kanan) &&
                         !empty($photo_kelengkapan);
-                    $isStep0Valid = !empty($imei) && $isPhotoValid;
+                    $imeiCheck = !empty(trim((string) $imei))
+                        ? ($imeiValidation ?? \App\Support\ImeiValidator::validate((string) $imei))
+                        : null;
+                    $isImeiHardBlocked = $imeiCheck && ($imeiCheck['type'] ?? '') === 'invalid_chars';
+                    $needsImeiOverride = $imeiCheck && !($imeiCheck['valid'] ?? false) && !$isImeiHardBlocked;
+                    $isImeiValid = !empty(trim((string) $imei)) && !$isImeiHardBlocked && (!$needsImeiOverride || $imeiOverrideConfirmed);
+                    $isStep0Valid = $isImeiValid && $isPhotoValid;
                 @endphp
                 <div
                     class="flex flex-col md:flex-row justify-between items-center mt-8 pt-4 border-t border-neutral-100 gap-4">

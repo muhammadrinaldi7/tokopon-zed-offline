@@ -3,6 +3,7 @@
 namespace App\Livewire\Zoffline\SellPhone;
 
 use App\Models\User;
+use App\Support\ImeiValidator;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -93,6 +94,8 @@ class SellPhone extends Component
 
     // QC Kelayakan (Step 2 Baru)
     public $imei = '';
+    public ?array $imeiValidation = null;
+    public bool $imeiOverrideConfirmed = false;
     public $qc_template = null;
     public $qc_results = [];
     public $qc_notes = '';
@@ -504,6 +507,8 @@ class SellPhone extends Component
         $this->base_price = 0;
 
         $this->imei = '';
+        $this->imeiValidation = null;
+        $this->imeiOverrideConfirmed = false;
         $this->qc_template = null;
         $this->qc_results = [];
         $this->qc_notes = '';
@@ -693,6 +698,8 @@ class SellPhone extends Component
         $this->selected_tier_name = null;
 
         $this->imei = '';
+        $this->imeiValidation = null;
+        $this->imeiOverrideConfirmed = false;
         $this->qc_template = null;
         $this->qc_results = [];
         $this->qc_notes = '';
@@ -902,11 +909,11 @@ class SellPhone extends Component
                 'string',
                 'max:255',
                 function ($attribute, $value, $fail) {
-                    $exists = \App\Models\ProductSerialNumber::where('serial_number', $value)
-                        ->where('status', 'Available')
-                        ->exists();
-                    if ($exists) {
-                        $fail('IMEI ini masih berstatus "Available" di stok kita. Tidak bisa membeli perangkat ini.');
+                    $res = ImeiValidator::validate((string) $value);
+                    if ($res['type'] === 'empty' || $res['type'] === 'invalid_chars') {
+                        $fail($res['message']);
+                    } elseif (!$res['valid'] && !$this->imeiOverrideConfirmed) {
+                        $fail($res['message'] . ' Silakan periksa ulang fisik perangkat atau centang konfirmasi jika nomor memang sudah benar.');
                     }
                 },
             ],
@@ -1052,6 +1059,24 @@ class SellPhone extends Component
         if (in_array($propertyName, $validPhotos)) {
             $this->$propertyName = null;
             $this->resetErrorBag($propertyName);
+        }
+    }
+
+    public function updatedImei($value)
+    {
+        $this->imeiOverrideConfirmed = false;
+        $this->resetErrorBag('imei');
+
+        if (trim((string) $value) === '') {
+            $this->imeiValidation = null;
+            return;
+        }
+
+        $result = ImeiValidator::validate((string) $value);
+        $this->imeiValidation = $result;
+
+        if ($result['type'] === 'invalid_chars') {
+            $this->addError('imei', $result['message']);
         }
     }
 
@@ -1205,7 +1230,7 @@ class SellPhone extends Component
                 }
             }
 
-            if ($hasPhotoError) {
+            if ($hasPhotoError || isset($errorMap['imei'])) {
                 $this->dispatch('go-to-step', step: 2);
                 $this->dispatch('set-qc-step', qcStep: 0);
             }
@@ -1235,6 +1260,20 @@ class SellPhone extends Component
             $this->dispatch('set-qc-step', qcStep: 0);
             $this->dispatch('reset-missing-photo-previews', slots: array_keys($photoSlots));
             return;
+        }
+
+        // Normalisasi & audit IMEI/SN sebelum diproses
+        $imeiCheck = ImeiValidator::validate((string) $this->imei);
+        if (!empty($imeiCheck['clean'])) {
+            $this->imei = $imeiCheck['clean'];
+        }
+        if (!$imeiCheck['valid'] && $this->imeiOverrideConfirmed) {
+            Log::channel('sell_phone')->warning('IMEI/SN di-override secara sadar oleh FL (Soft-Guard):', [
+                'imei' => $this->imei,
+                'validation_type' => $imeiCheck['type'] ?? null,
+                'validation_message' => $imeiCheck['message'] ?? null,
+                'user_id' => $currentUser->id,
+            ]);
         }
 
         // Cek apakah ada perubahan data pada pelanggan lama sebelum eksekusi transaksi
@@ -1679,6 +1718,8 @@ class SellPhone extends Component
             'selected_proyek',
             'selected_model_name',
             'imei',
+            'imeiValidation',
+            'imeiOverrideConfirmed',
             'qc_template',
             'qc_results',
             'qc_notes',
