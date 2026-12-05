@@ -35,6 +35,7 @@ class User extends Authenticatable implements HasMedia
         'branch_id',
         'telegram_chat_id',
         'push_token',
+        'printer_settings',
     ];
 
     public function businessUnit()
@@ -132,7 +133,13 @@ class User extends Authenticatable implements HasMedia
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'printer_settings' => 'array',
         ];
+    }
+
+    public function getPrinterSettings(bool $isAndroid = false): array
+    {
+        return \App\Services\EscposReceiptService::normalizeSettings($this->printer_settings, $isAndroid);
     }
 
     public function profile()

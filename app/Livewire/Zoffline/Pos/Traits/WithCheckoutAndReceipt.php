@@ -8,6 +8,7 @@ use App\Models\OrderItem;
 use App\Models\OrderPayment;
 use App\Models\User;
 use App\Services\AccurateService;
+use App\Services\EscposReceiptService;
 use App\Services\MessageDispatchService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -1605,161 +1606,16 @@ trait WithCheckoutAndReceipt
             return;
         }
 
+        $settings = EscposReceiptService::resolveUserSettings(Auth::user());
+
         try {
-            $connector = new WindowsPrintConnector("PrinterKasir");
-            $printer = new Printer($connector);
-            $printer->initialize();
+            $printerName = app(EscposReceiptService::class)->printOrderToWindowsConnector($this->completedOrder, $settings);
 
-            $this->generateEscposContent($printer);
-
-
-            // Mengubah kata 'thermal' menjadi 'dot matrix' atau 'kasir'
-            $this->dispatch('toast', title: 'Sukses', message: 'Perintah cetak kasir terkirim ke ' . "PrinterKasir", type: 'success');
+            $this->dispatch('toast', title: 'Sukses', message: 'Perintah cetak kasir terkirim ke ' . $printerName, type: 'success');
         } catch (\Exception $e) {
             Log::channel('pos_accurate')->error('ESCPOS Print Error: ' . $e->getMessage());
-            $this->dispatch('toast', title: 'Cetak Gagal', message: 'Tidak dapat mencetak ke "PrinterKasir" : ' . $e->getMessage(), type: 'error');
+            $this->dispatch('toast', title: 'Cetak Gagal', message: 'Tidak dapat mencetak ke "' . ($settings['printer_name'] ?? 'PrinterKasir') . '" : ' . $e->getMessage(), type: 'error');
         }
-    }
-
-    private function generateEscposContent($printer)
-    {
-
-        // Ubah ke 33 karena printer menggunakan Font besar/Font B agar tidak meluber
-        $maxColumns = 40;
-        $separator = str_repeat("-", $maxColumns) . "\n"; // Otomatis membuat 33 karakter '-'
-
-        // Store Title (Center, Large)
-        $printer->setJustification(\Mike42\Escpos\Printer::JUSTIFY_CENTER);
-
-        // PERBAIKAN 1: Tambahkan MODE_FONT_B di sini agar ukuran double-nya berbasis Font B
-        $printer->selectPrintMode(
-            \Mike42\Escpos\Printer::MODE_FONT_B |
-                \Mike42\Escpos\Printer::MODE_DOUBLE_WIDTH |
-                \Mike42\Escpos\Printer::MODE_DOUBLE_HEIGHT
-        );
-        $storeTitle = optional($this->completedOrder->businessUnit)->store_title ?? 'Z-POS STORE';
-        $printer->text($storeTitle . "\n");
-
-        // PERBAIKAN 2: Kembalikan ke MODE_FONT_B standar (jangan dikosongkan)
-        $printer->selectPrintMode(\Mike42\Escpos\Printer::MODE_FONT_B);
-
-        $storeName = $this->completedOrder->shipping_address_snapshot['store'] ?? 'Toko';
-        $printer->text($storeName . "\n");
-        $printer->text($this->completedOrder->receipt_date_formatted . "\n");
-        $printer->text($separator);
-
-        // Info (Left)
-        $printer->setJustification(\Mike42\Escpos\Printer::JUSTIFY_LEFT);
-        $printer->text($this->formatLine("No. Transaksi", $this->completedOrder->order_number, $maxColumns) . "\n");
-        if ($this->completedOrder->so_created_date_label) {
-            $printer->text($this->formatLine("Tgl. SO", $this->completedOrder->so_created_date_label, $maxColumns) . "\n");
-        }
-        $printer->text($this->formatLine("Kasir", $this->completedOrder->handledBy->name ?? '-', $maxColumns) . "\n");
-        $printer->text($this->formatLine("Sales", $this->completedOrder->salesBy->name ?? '-', $maxColumns) . "\n");
-        $printer->text($this->formatLine("Customer", $this->completedOrder->user->name ?? '-', $maxColumns) . "\n");
-        $printer->text($this->formatLine("Customer No", $this->completedOrder->user->profile->phone_number ?? '-', $maxColumns) . "\n");
-        $printer->text($separator);
-
-        // Items List
-        foreach ($this->completedOrder->items as $item) {
-            $v = $item->variant;
-
-            if ($v instanceof \App\Models\ProductAccurate) {
-                $itemName = $v->name ?? '-';
-                $ram = '';
-                $storage = '';
-                $color = '';
-            } else {
-                $itemName = $v ? $v->product->name ?? ($v->secondProduct->name ?? '-') : '-';
-                $ram = $v ? $v->ram ?? '' : '';
-                $storage = $v ? $v->storage ?? '' : '';
-                $color = $v ? $v->color ?? '' : '';
-            }
-
-            // Bersihkan awalan nama
-            $itemName = preg_replace('/^(?:DS\s*-\s*HP\s*|DS\s*-\s*|HP\s*-\s*|HP\s*)/i', '', trim($itemName));
-
-            if ($v && !($v instanceof \App\Models\ProductAccurate)) {
-                $variantDetails = "";
-                if ($ram != null && $ram !== '') $variantDetails .= $ram . "/";
-                $variantDetails .= $storage;
-                if ($color != null && $color !== '') $variantDetails .= " " . $color;
-                if (trim($variantDetails) !== '') $itemName .= " " . trim($variantDetails);
-            }
-
-            $printer->text($itemName . "\n");
-
-            $qtyAndPrice = $item->qty . "x Rp " . number_format($item->price_at_checkout, 0, ',', '.');
-            $subtotal = "Rp " . number_format($item->subtotal, 0, ',', '.');
-
-            // Mengurangi space di depan menjadi 1 spasi saja agar menghemat karakter yang makin sempit
-            $printer->text($this->formatLine(" " . $qtyAndPrice, $subtotal, $maxColumns) . "\n");
-
-            if ($item->serial_number) {
-                $printer->text(" SN: " . $item->serial_number . "\n");
-            }
-        }
-        $printer->text($separator);
-
-        // Total Section
-        $showDiscount = optional($this->completedOrder->businessUnit)->receipt_show_discount;
-        if ($showDiscount) {
-            $printer->text($this->formatLine("Subtotal", "Rp " . number_format($this->completedOrder->total_amount, 0, ',', '.'), $maxColumns) . "\n");
-            if ($this->completedOrder->discount_amount > 0) {
-                $printer->text($this->formatLine("Diskon", "-Rp " . number_format($this->completedOrder->discount_amount, 0, ',', '.'), $maxColumns) . "\n");
-            }
-            $printer->text($this->formatLine("TOTAL", "Rp " . number_format($this->completedOrder->grand_total, 0, ',', '.'), $maxColumns) . "\n");
-        } else {
-            $printer->text($this->formatLine("Total", "Rp " . number_format($this->completedOrder->total_amount, 0, ',', '.'), $maxColumns) . "\n");
-        }
-        $printer->text($separator);
-
-        // // Grand Total (Bold)
-        // $printer->setEmphasis(true);
-        // $printer->text($this->formatLine("TOTAL", "Rp " . number_format($this->completedOrder->grand_total, 0, ',', '.'), $maxColumns) . "\n");
-        // $printer->setEmphasis(false);
-        // $printer->text($separator);
-
-        // // Payments (Split Payments Support)
-        // foreach ($this->completedOrder->payments as $payment) {
-        //     $label = "Bayar (" . ($payment->paymentMethod->name ?? 'Cash') . ")";
-        //     $amount = "Rp " . number_format($payment->amount, 0, ',', '.');
-
-        //     // Jika label terlalu panjang untuk 33 kolom, otomatis akan terformat rapi oleh formatLine
-        //     $printer->text($this->formatLine($label, $amount, $maxColumns) . "\n");
-        // }
-
-        if ($this->completedOrder->accurate_invoice_no) {
-            $printer->text($this->formatLine("No. SI", $this->completedOrder->accurate_invoice_no, $maxColumns) . "\n");
-        }
-        $printer->text($separator);
-
-        // Loyalty Rewards Section
-        if (false && ($this->completedOrder->loyalty_points_earned > 0 || $this->completedOrder->loyalty_points_redeemed > 0)) {
-            $printer->setJustification(\Mike42\Escpos\Printer::JUSTIFY_CENTER);
-            $printer->text("* TOKOPON REWARDS *\n");
-            $printer->setJustification(\Mike42\Escpos\Printer::JUSTIFY_LEFT);
-            if ($this->completedOrder->loyalty_points_redeemed > 0) {
-                $printer->text($this->formatLine("Poin Digunakan", number_format($this->completedOrder->loyalty_points_redeemed, 0, ',', '.') . " pts", $maxColumns) . "\n");
-            }
-            if ($this->completedOrder->loyalty_points_earned > 0) {
-                $printer->text($this->formatLine("Poin Didapat", "+" . number_format($this->completedOrder->loyalty_points_earned, 0, ',', '.') . " pts", $maxColumns) . "\n");
-            }
-            $loyaltyAcc = \App\Models\LoyaltyAccount::where('user_id', $this->completedOrder->user_id)->first();
-            if ($loyaltyAcc) {
-                $printer->text($this->formatLine("Sisa Saldo Poin", number_format($loyaltyAcc->points_balance, 0, ',', '.') . " pts", $maxColumns) . "\n");
-                $printer->text($this->formatLine("Tier Member", $loyaltyAcc->tier_level, $maxColumns) . "\n");
-            }
-            $printer->text($separator);
-        }
-
-        // Footer (Center)
-        $printer->setJustification(\Mike42\Escpos\Printer::JUSTIFY_CENTER);
-        $printer->text("\nTerima kasih telah berbelanja!\n");
-        $printer->text("Call Center : 0811-5600-6464\n");
-
-        // Spasi kosong untuk dorong kertas keluar (karena TM-U220D sobek manual)
-        $printer->text("\n\n\n\n\n");
     }
 
     public function getEscposBase64()
@@ -1770,28 +1626,16 @@ trait WithCheckoutAndReceipt
         }
 
         try {
-            $connector = new \Mike42\Escpos\PrintConnectors\DummyPrintConnector();
-            $printer = new \Mike42\Escpos\Printer($connector);
-            $printer->initialize();
+            $settings = EscposReceiptService::resolveUserSettings(Auth::user());
+            $base64 = app(EscposReceiptService::class)->buildOrderReceiptBase64($this->completedOrder, $settings);
 
-            $this->generateEscposContent($printer);
-            // ==========================================
-            // TAMBAHKAN PERINTAH POTONG DI SINI
-            // ==========================================
-            // 2. Gulung kertas beberapa baris agar teks terakhir tidak ikut terpotong pisau
-            $printer->feed(1);
-
-            // 3. Perintahkan printer untuk memotong kertas (Partial Cut)
-            $printer->cut();
-            // ==========================================
-            $data = $connector->getData();
-            $base64 = base64_encode($data);
-
-            $printer->close();
-
-            // Cukup dispatch SATU event saja, kirim juga orderNumber jika ada
             $orderNumber = $this->completedOrder->order_number ?? 'terbaru';
-            $this->dispatch('print-receipt', base64Data: $base64, orderNumber: $orderNumber);
+            $this->dispatch(
+                'print-receipt',
+                base64Data: $base64,
+                orderNumber: $orderNumber,
+                printerName: $settings['printer_name']
+            );
         } catch (\Exception $e) {
             Log::channel('pos_accurate')->error('ESCPOS Base64 Generation Error: ' . $e->getMessage());
             $this->dispatch('toast', title: 'Gagal', message: 'Gagal memproses cetakan: ' . $e->getMessage(), type: 'error');
@@ -1810,37 +1654,20 @@ trait WithCheckoutAndReceipt
         }
 
         try {
-            $connector = new \Mike42\Escpos\PrintConnectors\DummyPrintConnector();
-            $printer = new \Mike42\Escpos\Printer($connector);
-            $printer->initialize();
-
-            $this->generateEscposContent($printer);
-            $printer->feed(1);
-            $printer->cut();
-            $data = $connector->getData();
-            $base64 = base64_encode($data);
-
-            $printer->close();
+            $settings = EscposReceiptService::resolveUserSettings(Auth::user());
+            $base64 = app(EscposReceiptService::class)->buildOrderReceiptBase64($this->completedOrder, $settings);
 
             $orderNumber = $this->completedOrder->order_number ?? 'terbaru';
-            $this->dispatch('print-receipt-silent', base64Data: $base64, orderNumber: $orderNumber);
+            $this->dispatch(
+                'print-receipt-silent',
+                base64Data: $base64,
+                orderNumber: $orderNumber,
+                printerName: $settings['printer_name']
+            );
         } catch (\Exception $e) {
             Log::channel('pos_accurate')->error('ESCPOS Base64 QZ Silent Generation Error: ' . $e->getMessage());
             $this->dispatch('toast', title: 'Gagal', message: 'Gagal memproses cetakan: ' . $e->getMessage(), type: 'error');
         }
-    }
-
-
-
-    private function formatLine($left, $right, $width = 58)
-    {
-        $leftWidth = strlen($left);
-        $rightWidth = strlen($right);
-        $spaces = $width - $leftWidth - $rightWidth;
-        if ($spaces < 1) {
-            $spaces = 1;
-        }
-        return $left . str_repeat(' ', $spaces) . $right;
     }
     public function render()
     {

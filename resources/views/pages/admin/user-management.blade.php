@@ -9,6 +9,7 @@ use App\Models\UserAccurateVendor;
 use App\Models\UserBankAccount;
 use App\Models\BusinessUnit;
 use App\Services\AccurateService;
+use App\Services\EscposReceiptService;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Role;
 
@@ -22,7 +23,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Pengguna & Customer - TokoPun'
 
     // ─── State Modal Multi-Tab ─────────────────────────────────
     public $isEditModalOpen = false;
-    public $activeTab = 'profile'; // profile | accurate_customer | accurate_vendor | roles_bank
+    public $activeTab = 'profile'; // profile | accurate_customer | accurate_vendor | roles_bank | printer
     public $editingUserId = null;
 
     // ─── Tab 1: Profil & Akun ──────────────────────────────────
@@ -51,6 +52,15 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Pengguna & Customer - TokoPun'
 
     // ─── Tab 4: Roles ──────────────────────────────────────────
     public $selectedRoles = [];
+
+    // ─── Tab 5: Printer Struk ──────────────────────────────────
+    public $editPrinterName = 'PrinterKasir';
+    public $editPrinterPreset = 'dotmatrix_76';
+    public $editPrinterFont = 'B';
+    public $editPrinterColumns = 40;
+    public $editPrinterAutoCut = false;
+    public $editPrinterFeedLines = 5;
+    public $editPrinterAndroidAuto58 = true;
 
     public function mount()
     {
@@ -187,6 +197,16 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Pengguna & Customer - TokoPun'
 
         // Tab 4: Roles
         $this->selectedRoles = $user->roles->pluck('name')->toArray();
+
+        // Tab 5: Printer Struk
+        $ps = $user->getPrinterSettings();
+        $this->editPrinterName = $ps['printer_name'];
+        $this->editPrinterPreset = $ps['preset'];
+        $this->editPrinterFont = $ps['font'];
+        $this->editPrinterColumns = (int) $ps['columns'];
+        $this->editPrinterAutoCut = (bool) $ps['auto_cut'];
+        $this->editPrinterFeedLines = (int) $ps['feed_lines'];
+        $this->editPrinterAndroidAuto58 = (bool) $ps['android_auto_58mm'];
 
         $this->resetValidation();
         $this->isEditModalOpen = true;
@@ -493,6 +513,67 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Pengguna & Customer - TokoPun'
         UserBankAccount::where('id', $bankId)->where('user_id', $this->editingUserId)->delete();
         $this->dispatch('admin-alert', type: 'success', message: 'Rekening bank berhasil dihapus.');
     }
+
+    // ─── TAB 5: Printer Struk ──────────────────────────────────
+    public function applyAdminPrinterPreset(string $presetKey)
+    {
+        $presets = EscposReceiptService::presets();
+        if (!array_key_exists($presetKey, $presets)) {
+            return;
+        }
+
+        $this->editPrinterPreset = $presetKey;
+
+        if ($presetKey !== 'custom') {
+            $p = $presets[$presetKey];
+            $this->editPrinterFont = $p['font'];
+            $this->editPrinterColumns = (int) $p['columns'];
+            $this->editPrinterAutoCut = (bool) $p['auto_cut'];
+            $this->editPrinterFeedLines = (int) $p['feed_lines'];
+        }
+    }
+
+    public function updatedEditPrinterFont() { $this->editPrinterPreset = 'custom'; }
+    public function updatedEditPrinterColumns() { $this->editPrinterPreset = 'custom'; }
+    public function updatedEditPrinterAutoCut() { $this->editPrinterPreset = 'custom'; }
+    public function updatedEditPrinterFeedLines() { $this->editPrinterPreset = 'custom'; }
+
+    public function savePrinterSettings()
+    {
+        if (!$this->editingUserId) return;
+
+        $this->validate([
+            'editPrinterName' => 'required|string|max:120',
+            'editPrinterColumns' => 'required|integer|min:28|max:64',
+            'editPrinterFeedLines' => 'required|integer|min:0|max:8',
+            'editPrinterFont' => 'required|in:A,B',
+        ]);
+
+        $user = User::findOrFail($this->editingUserId);
+        $normalized = EscposReceiptService::normalizeSettings([
+            'printer_name' => $this->editPrinterName,
+            'preset' => $this->editPrinterPreset,
+            'font' => $this->editPrinterFont,
+            'columns' => $this->editPrinterColumns,
+            'auto_cut' => $this->editPrinterAutoCut,
+            'feed_lines' => $this->editPrinterFeedLines,
+            'android_auto_58mm' => $this->editPrinterAndroidAuto58,
+        ]);
+
+        $user->update([
+            'printer_settings' => $normalized,
+        ]);
+
+        $this->editPrinterName = $normalized['printer_name'];
+        $this->editPrinterPreset = $normalized['preset'];
+        $this->editPrinterFont = $normalized['font'];
+        $this->editPrinterColumns = (int) $normalized['columns'];
+        $this->editPrinterAutoCut = (bool) $normalized['auto_cut'];
+        $this->editPrinterFeedLines = (int) $normalized['feed_lines'];
+        $this->editPrinterAndroidAuto58 = (bool) $normalized['android_auto_58mm'];
+
+        $this->dispatch('admin-alert', type: 'success', message: 'Pengaturan printer struk untuk ' . $user->name . ' berhasil disimpan!');
+    }
 };
 ?>
 
@@ -730,6 +811,13 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Pengguna & Customer - TokoPun'
                         Role & Bank
                         <span class="px-1.5 py-0.5 rounded-full text-[10px] bg-gray-100 text-gray-600">
                             {{ $editingUser->bankAccounts->count() }}
+                        </span>
+                    </button>
+                    <button type="button" wire:click="setTab('printer')"
+                        class="px-4 py-2.5 text-xs font-bold border-b-2 transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer {{ $activeTab === 'printer' ? 'border-[#4E44DB] text-[#4E44DB]' : 'border-transparent text-gray-500 hover:text-gray-800' }}">
+                        Printer Struk
+                        <span class="px-1.5 py-0.5 rounded-full text-[10px] {{ $editingUser->printer_settings ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-600' }}">
+                            {{ $editPrinterColumns }} kol
                         </span>
                     </button>
                 </div>
@@ -1072,6 +1160,88 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Pengguna & Customer - TokoPun'
                                 </table>
                             </div>
                         </div>
+                    @endif
+
+                    {{-- ═══════════════════════════════════════════════
+                         TAB 5: PRINTER STRUK
+                    ═══════════════════════════════════════════════ --}}
+                    @if($activeTab === 'printer')
+                        <form wire:submit="savePrinterSettings" class="space-y-5">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-700 mb-1.5">Nama Printer di Windows / QZ Tray</label>
+                                <input type="text" wire:model="editPrinterName" placeholder="Contoh: PrinterKasir atau POS-80"
+                                    class="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-bold text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB]">
+                                <p class="text-[11px] text-gray-400 mt-1">Harus sama dengan nama printer di Devices & Printers komputer kasir (default: <code class="font-mono">PrinterKasir</code>).</p>
+                                @error('editPrinterName') <span class="text-xs text-rose-500 font-bold">{{ $message }}</span> @enderror
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-gray-700 mb-2">Preset Kertas & Tipe Printer</label>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                    @foreach(\App\Services\EscposReceiptService::presets() as $key => $presetItem)
+                                        <button type="button" wire:click="applyAdminPrinterPreset('{{ $key }}')"
+                                            class="text-left p-3 rounded-2xl border-2 transition cursor-pointer {{ $editPrinterPreset === $key ? 'border-[#4E44DB] bg-[#4E44DB]/5' : 'border-gray-200 hover:border-gray-300 bg-white' }}">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <span class="text-xs font-bold {{ $editPrinterPreset === $key ? 'text-[#4E44DB]' : 'text-gray-800' }}">
+                                                    {{ $presetItem['label'] }}
+                                                </span>
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $editPrinterPreset === $key ? 'bg-[#4E44DB] text-white' : 'bg-gray-100 text-gray-600' }}">
+                                                    {{ $presetItem['paper'] }}
+                                                </span>
+                                            </div>
+                                            <p class="text-[11px] text-gray-500 mt-1">{{ $presetItem['description'] }}</p>
+                                        </button>
+                                    @endforeach
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 rounded-2xl bg-gray-50 border border-gray-200">
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 uppercase mb-1">Font ESC/POS</label>
+                                    <select wire:model.live="editPrinterFont"
+                                        class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 focus:border-[#4E44DB] outline-none">
+                                        <option value="A">Font A (Normal/Besar)</option>
+                                        <option value="B">Font B (Kecil/Rapat)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 uppercase mb-1">Kolom (28-64)</label>
+                                    <input type="number" min="28" max="64" wire:model.live="editPrinterColumns"
+                                        class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 focus:border-[#4E44DB] outline-none">
+                                    @error('editPrinterColumns') <span class="text-[10px] text-rose-500 font-bold">{{ $message }}</span> @enderror
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 uppercase mb-1">Feed Bawah (0-8)</label>
+                                    <input type="number" min="0" max="8" wire:model.live="editPrinterFeedLines"
+                                        class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 focus:border-[#4E44DB] outline-none">
+                                    @error('editPrinterFeedLines') <span class="text-[10px] text-rose-500 font-bold">{{ $message }}</span> @enderror
+                                </div>
+                                <div class="flex flex-col justify-center">
+                                    <label class="block text-[11px] font-bold text-gray-500 uppercase mb-1">Auto-Cut</label>
+                                    <label class="inline-flex items-center gap-2 cursor-pointer py-1.5">
+                                        <input type="checkbox" wire:model.live="editPrinterAutoCut"
+                                            class="w-4 h-4 text-[#4E44DB] border-gray-300 rounded cursor-pointer">
+                                        <span class="text-xs font-bold text-gray-700">Potong Otomatis</span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <label class="flex items-start gap-3 p-3.5 rounded-2xl border border-sky-200 bg-sky-50/70 cursor-pointer">
+                                <input type="checkbox" wire:model.live="editPrinterAndroidAuto58"
+                                    class="mt-0.5 w-4 h-4 text-[#4E44DB] border-gray-300 rounded cursor-pointer">
+                                <div>
+                                    <span class="text-xs font-bold text-sky-900 block">Otomatis format 58mm (32 kolom) jika cetak dari HP Android (RawBT)</span>
+                                    <span class="text-[11px] text-sky-700">Direkomendasikan aktif agar cetak via Bluetooth HP tetap rapi tanpa merusak profil PC.</span>
+                                </div>
+                            </label>
+
+                            <div class="flex justify-end pt-2">
+                                <button type="submit"
+                                    class="px-5 py-2.5 text-xs font-bold text-white bg-[#4E44DB] hover:bg-[#3c34af] rounded-xl shadow-xs transition cursor-pointer">
+                                    Simpan Pengaturan Printer
+                                </button>
+                            </div>
+                        </form>
                     @endif
                 </div>
 

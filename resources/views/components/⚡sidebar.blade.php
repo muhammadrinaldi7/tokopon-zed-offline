@@ -146,6 +146,13 @@ new class extends Component {
                         History Sell Phone
                     </a>
 
+                    @auth
+                        <button type="button" @click="$dispatch('open-printer-settings'); open = false"
+                            class="block w-full text-left px-4 py-2 text-sm text-gray-600 hover:text-[#4E44DB] hover:bg-blue-50 transition-colors cursor-pointer">
+                            Pengaturan Printer
+                        </button>
+                    @endauth
+
                     <div class="h-px bg-gray-100 my-1"></div>
 
                     <button wire:click="confirmLogout"
@@ -223,6 +230,12 @@ new class extends Component {
                         Riwayat Pembelian
                     </a>
                 @endcan
+                @auth
+                    <button type="button" @click="$dispatch('open-printer-settings'); open = false"
+                        class="block w-full text-left px-4 py-2 text-sm text-gray-600 hover:text-[#4E44DB] hover:bg-blue-50 transition-colors cursor-pointer">
+                        Pengaturan Printer
+                    </button>
+                @endauth
                 <a href="/profile" wire:navigate
                     class="block px-4 py-2 text-sm text-left text-gray-600 hover:text-[#4E44DB] hover:bg-blue-50 transition-colors">
                     Profil & Pengaturan

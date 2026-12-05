@@ -45,6 +45,7 @@
     <livewire:confirm-modal />
     <x-toast />
     <livewire:toast-notification />
+    <livewire:zoffline.printer-settings-modal />
     <script>
         /**
          * Global Livewire Image Auto Compressor
@@ -339,6 +340,18 @@
             setupQzSecurity();
         }
 
+        window.qzListPrinters = async function() {
+            if (typeof qz === 'undefined') {
+                throw new Error('Library QZ Tray belum dimuat di browser.');
+            }
+            setupQzSecurity();
+            if (!qz.websocket.isActive()) {
+                await qz.websocket.connect();
+            }
+            const printers = await qz.printers.find();
+            return Array.isArray(printers) ? printers : (printers ? [printers] : []);
+        };
+
         document.addEventListener('livewire:initialized', () => {
 
             // Handler tombol cetak bawaan
@@ -349,6 +362,7 @@
                 let payload = event[0] || event.detail || event;
                 let base64Data = payload?.base64Data || payload?.base64;
                 let orderNumber = payload?.orderNumber || 'terbaru';
+                let printerName = payload?.printerName || 'PrinterKasir';
 
                 if (!base64Data) {
                     console.error("Gagal! Data base64 tidak ditemukan.", payload);
@@ -370,8 +384,8 @@
                     // ==========================================
                     // JALUR PC/DESKTOP: Gunakan QZ Tray
                     // ==========================================
-                    console.log("Perangkat Desktop terdeteksi, menggunakan QZ Tray...");
-                    cetakDenganQZ(base64Data);
+                    console.log("Perangkat Desktop terdeteksi, menggunakan QZ Tray ke printer:", printerName);
+                    cetakDenganQZ(base64Data, printerName);
                 }
             });
 
@@ -382,6 +396,7 @@
                 let payload = event[0] || event.detail || event;
                 let base64Data = payload?.base64Data || payload?.base64;
                 let orderNumber = payload?.orderNumber || 'terbaru';
+                let printerName = payload?.printerName || 'PrinterKasir';
 
                 if (!base64Data) {
                     console.error("[QZ Silent Test] Gagal! Data base64 tidak ditemukan.", payload);
@@ -389,12 +404,12 @@
                     return;
                 }
 
-                console.log("%c[QZ Silent Test] Menjalankan cetak dengan validasi sertifikat...", 'color: #9333ea;');
-                cetakDenganQZ(base64Data);
+                console.log("%c[QZ Silent Test] Menjalankan cetak dengan validasi sertifikat ke printer:", 'color: #9333ea;', printerName);
+                cetakDenganQZ(base64Data, printerName);
             });
         });
 
-        function cetakDenganQZ(base64Data) {
+        function cetakDenganQZ(base64Data, printerName = 'PrinterKasir') {
             // Pastikan library QZ sudah dimuat sebelumnya
             if (typeof qz === 'undefined') {
                 console.error("Library QZ Tray belum dimuat!");
@@ -409,19 +424,18 @@
                 console.log("[QZ Tray] Menghubungkan ke WebSocket QZ Tray...");
                 qz.websocket.connect().then(function() {
                     console.log("%c[QZ Tray] Berhasil terhubung ke QZ Tray (Secured)!", "color: green; font-weight: bold;");
-                    prosesPrintBase64(base64Data);
+                    prosesPrintBase64(base64Data, printerName);
                 }).catch(function(err) {
                     console.error("Gagal terhubung ke QZ.", err);
                     alert("Pastikan aplikasi QZ Tray sudah berjalan di komputer ini!");
                 });
             } else {
-                prosesPrintBase64(base64Data);
+                prosesPrintBase64(base64Data, printerName);
             }
         }
 
-        function prosesPrintBase64(base64Data) {
-            // Pastikan nama printer sesuai dengan yang ada di sistem OS (Windows/Mac)
-            var namaPrinter = "PrinterKasir";
+        function prosesPrintBase64(base64Data, printerName = 'PrinterKasir') {
+            var namaPrinter = (printerName && printerName.trim() !== '') ? printerName.trim() : "PrinterKasir";
 
             qz.printers.find(namaPrinter).then(function(printer) {
                 console.log("Printer ditemukan: " + printer);
@@ -435,10 +449,10 @@
 
                 return qz.print(config, dataStruk);
             }).then(function() {
-                console.log("%c[QZ Tray] Struk berhasil dicetak tanpa dialog!", "color: green; font-weight: bold;");
+                console.log("%c[QZ Tray] Struk berhasil dicetak tanpa dialog ke " + namaPrinter + "!", "color: green; font-weight: bold;");
             }).catch(function(err) {
-                console.error("Gagal mencetak: ", err);
-                alert("Gagal mencetak struk. Cek koneksi printer atau konsol browser.");
+                console.error("Gagal mencetak ke " + namaPrinter + ": ", err);
+                alert("Gagal mencetak ke printer '" + namaPrinter + "'. Pastikan QZ Tray aktif dan nama printer sesuai di menu Pengaturan Printer.");
             });
         }
     </script>
