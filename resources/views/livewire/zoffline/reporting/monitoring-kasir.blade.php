@@ -79,6 +79,86 @@
                 </div>
             </div>
 
+            {{-- Rekap Penerimaan Langsung dari order_cash_settlements (per Monitoring By) --}}
+            <div class="mt-8 bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                <div
+                    class="px-6 py-4 border-b border-gray-100 bg-gray-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-lg font-bold text-gray-800">Rekap Penerimaan per Monitoring By (Hari Ini)</h2>
+                        <p class="text-xs text-neutral-500 mt-0.5">
+                            Berdasarkan tanggal setor hari ini ({{ now()->format('d M Y') }}) · Cabang:
+                            {{ $branchName }}
+                        </p>
+                    </div>
+                    <div
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-800">
+                        <span class="text-xs font-semibold uppercase tracking-wide">Total Gabungan Diterima:</span>
+                        <span class="text-base font-bold">
+                            Rp {{ number_format($monitoringGrandTotal['total_settle'] ?? 0, 0, ',', '.') }}
+                        </span>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-gray-50/50 border-b border-gray-100">
+                                <th class="py-3.5 px-6 text-sm font-semibold text-gray-600">Monitoring By (Penerima)</th>
+                                <th class="py-3.5 px-6 text-sm font-semibold text-gray-600 text-center">Jumlah Struk</th>
+                                <th class="py-3.5 px-6 text-sm font-semibold text-gray-600 text-right">Nominal Tunai Sistem</th>
+                                <th class="py-3.5 px-6 text-sm font-semibold text-gray-600 text-right">Jumlah Diterima (Settle)</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            @forelse($monitoringRecap as $recap)
+                                <tr class="hover:bg-gray-50/50 transition-colors">
+                                    <td class="py-3.5 px-6">
+                                        <div class="flex items-center gap-3">
+                                            <div
+                                                class="w-9 h-9 rounded-full bg-emerald-100/70 flex items-center justify-center text-emerald-700 font-bold text-sm">
+                                                {{ strtoupper(substr($recap['nama'], 0, 1)) }}
+                                            </div>
+                                            <span class="font-medium text-gray-800">{{ $recap['nama'] }}</span>
+                                        </div>
+                                    </td>
+                                    <td class="py-3.5 px-6 text-center text-gray-700 font-medium">
+                                        {{ number_format($recap['jumlah_struk'], 0, ',', '.') }}
+                                    </td>
+                                    <td class="py-3.5 px-6 text-right text-gray-700">
+                                        Rp {{ number_format($recap['total_tunai'], 0, ',', '.') }}
+                                    </td>
+                                    <td class="py-3.5 px-6 text-right text-emerald-700 font-bold">
+                                        Rp {{ number_format($recap['total_settle'], 0, ',', '.') }}
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="4" class="py-10 px-6 text-center text-neutral-500 text-sm">
+                                        Belum ada penerimaan setoran (settlement) hari ini untuk cabang {{ $branchName }}.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                        @if (!empty($monitoringRecap))
+                            <tfoot>
+                                <tr class="bg-gray-50 border-t-2 border-gray-200 font-bold text-gray-800">
+                                    <td class="py-4 px-6">Total Gabungan</td>
+                                    <td class="py-4 px-6 text-center">
+                                        {{ number_format($monitoringGrandTotal['jumlah_struk'], 0, ',', '.') }}
+                                    </td>
+                                    <td class="py-4 px-6 text-right">
+                                        Rp {{ number_format($monitoringGrandTotal['total_tunai'], 0, ',', '.') }}
+                                    </td>
+                                    <td class="py-4 px-6 text-right text-emerald-700">
+                                        Rp {{ number_format($monitoringGrandTotal['total_settle'], 0, ',', '.') }}
+                                    </td>
+                                </tr>
+                            </tfoot>
+                        @endif
+                    </table>
+                </div>
+            </div>
+
         </div>
     </div>
 

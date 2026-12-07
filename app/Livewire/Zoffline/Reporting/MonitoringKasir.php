@@ -4,7 +4,9 @@ namespace App\Livewire\Zoffline\Reporting;
 
 use Livewire\Component;
 use App\Models\Order;
+use App\Models\OrderCashSettlement;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 
 #[Layout('layouts.z')]
@@ -120,6 +122,57 @@ class MonitoringKasir extends Component
         $this->loadKasirOrders();
     }
 
+    private function getSettlementRecapByMonitoring(): array
+    {
+        $today = today()->format('Y-m-d');
+
+        $query = OrderCashSettlement::query()
+            ->join('orders', 'order_cash_settlements.order_id', '=', 'orders.id')
+            ->leftJoin('users as monitors', 'order_cash_settlements.monitoring_by', '=', 'monitors.id')
+            ->where('orders.business_unit_id', 2)
+            ->whereNotIn('orders.order_status', ['CANCELLED', 'cancelled', 'DELETED', 'deleted', 'DRAFT', 'draft', 'RETURNED', 'returned'])
+            ->where(function ($q) {
+                $q->whereNull('orders.order_number')
+                  ->orWhere('orders.order_number', 'not like', 'RET-%');
+            })
+            ->whereDate('order_cash_settlements.created_at', $today);
+
+        if (Auth::user()->branch_id) {
+            $query->where('orders.branch_id', Auth::user()->branch_id);
+        }
+
+        $rows = $query
+            ->select([
+                'order_cash_settlements.monitoring_by',
+                'monitors.name as monitoring_name',
+                DB::raw('COUNT(order_cash_settlements.id) as jumlah_struk'),
+                DB::raw('SUM(order_cash_settlements.nominal_tunai) as total_tunai'),
+                DB::raw('SUM(order_cash_settlements.nominal_settle) as total_settle'),
+            ])
+            ->groupBy('order_cash_settlements.monitoring_by', 'monitors.name')
+            ->orderByDesc('total_settle')
+            ->orderBy('monitors.name')
+            ->get();
+
+        $recap = $rows->map(function ($row) {
+            return [
+                'monitoring_by' => $row->monitoring_by,
+                'nama'          => $row->monitoring_name ?? 'Admin / Unknown',
+                'jumlah_struk'  => (int) $row->jumlah_struk,
+                'total_tunai'   => (float) $row->total_tunai,
+                'total_settle'  => (float) $row->total_settle,
+            ];
+        })->values()->toArray();
+
+        $grandTotal = [
+            'jumlah_struk'  => array_sum(array_column($recap, 'jumlah_struk')),
+            'total_tunai'   => array_sum(array_column($recap, 'total_tunai')),
+            'total_settle'  => array_sum(array_column($recap, 'total_settle')),
+        ];
+
+        return [$recap, $grandTotal];
+    }
+
     public function render()
     {
         if (Auth::user()->getActiveBusinessUnitId() != 2) {
@@ -183,9 +236,13 @@ class MonitoringKasir extends Component
             ];
         })->values()->toArray();
 
+        [$monitoringRecap, $monitoringGrandTotal] = $this->getSettlementRecapByMonitoring();
+
         return view('livewire.zoffline.reporting.monitoring-kasir', [
-            'monitoringData' => $monitoringData,
-            'branchName' => $branchName
+            'monitoringData'       => $monitoringData,
+            'monitoringRecap'      => $monitoringRecap,
+            'monitoringGrandTotal' => $monitoringGrandTotal,
+            'branchName'           => $branchName,
         ]);
     }
 }
