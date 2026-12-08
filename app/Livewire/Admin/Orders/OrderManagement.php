@@ -8,6 +8,7 @@ use App\Models\BusinessUnit;
 use App\Models\Employe;
 use App\Models\Order;
 use App\Models\OrderIssue;
+use App\Models\OrderPayment;
 use App\Models\OrderResetLog;
 use App\Models\ProductAccurate;
 use App\Models\ProductSerialNumber;
@@ -87,6 +88,12 @@ class OrderManagement extends Component
     public string $editAccurateRefInput = '';
     public array $editImpactWarnings = [];
     public $editAuditLogs = [];
+
+    // ─── Properties for Atur Urutan Metode Pembayaran ───
+    public bool $showPaymentOrderModal = false;
+    public ?int $paymentOrderTargetId = null;
+    public string $paymentOrderNumber = '';
+    public array $editablePayments = [];
 
     protected $queryString = [
         'transactionType'    => ['except' => 'sales'],
@@ -559,6 +566,126 @@ class OrderManagement extends Component
             return false;
         }
         return $user->hasAnyRole(['admin', 'superadmin', 'Super Admin']) || $user->can('manage-orders');
+    }
+
+    protected function canReorderPayments(): bool
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return false;
+        }
+        return $this->canEditTransactionStatus() || $user->hasRole('finance');
+    }
+
+    // ─── Modal Atur Urutan Metode Pembayaran ─────────────────────────────
+    public function openPaymentOrderModal(int $orderId): void
+    {
+        if (!$this->canReorderPayments()) {
+            $this->dispatch('toast', title: 'Akses Ditolak', message: 'Anda tidak memiliki izin untuk mengubah urutan metode pembayaran.', type: 'error');
+            return;
+        }
+
+        $order = Order::with(['payments.paymentMethod', 'payments.paymentMethodRate'])->find($orderId);
+        if (!$order) {
+            $this->dispatch('toast', title: 'Tidak Ditemukan', message: 'Data order tidak ditemukan.', type: 'error');
+            return;
+        }
+
+        $this->paymentOrderTargetId = $order->id;
+        $this->paymentOrderNumber = (string) $order->order_number;
+        $this->editablePayments = $order->payments->map(function (OrderPayment $p) {
+            $pm = $p->paymentMethod;
+            $methodName = $pm?->name ?? ($p->payment_method ?: (str_starts_with((string) $p->xendit_external_id, 'DP-USE-') ? 'Uang Muka / Deposit' : 'Metode Lain'));
+            $isFinance = (bool) ($pm && !empty($pm->accurate_customer_no));
+            $isTradeIn = str_starts_with((string) $p->xendit_external_id, 'TRD-USE-')
+                || str_contains(strtolower((string) $methodName), 'tukar tambah')
+                || str_contains(strtolower((string) $methodName), 'trade-in');
+
+            return [
+                'id' => $p->id,
+                'method_name' => $methodName,
+                'amount' => (float) $p->amount,
+                'status' => (string) $p->status,
+                'no_kontrak' => $p->no_kontrak,
+                'is_finance' => $isFinance,
+                'is_trade_in' => $isTradeIn,
+            ];
+        })->values()->toArray();
+
+        $this->showPaymentOrderModal = true;
+    }
+
+    public function movePaymentUp(int $index): void
+    {
+        if ($index <= 0 || !isset($this->editablePayments[$index])) {
+            return;
+        }
+
+        $tmp = $this->editablePayments[$index - 1];
+        $this->editablePayments[$index - 1] = $this->editablePayments[$index];
+        $this->editablePayments[$index] = $tmp;
+        $this->editablePayments = array_values($this->editablePayments);
+    }
+
+    public function movePaymentDown(int $index): void
+    {
+        if (!isset($this->editablePayments[$index]) || $index >= count($this->editablePayments) - 1) {
+            return;
+        }
+
+        $tmp = $this->editablePayments[$index + 1];
+        $this->editablePayments[$index + 1] = $this->editablePayments[$index];
+        $this->editablePayments[$index] = $tmp;
+        $this->editablePayments = array_values($this->editablePayments);
+    }
+
+    public function makePaymentFirst(int $index): void
+    {
+        if ($index <= 0 || !isset($this->editablePayments[$index])) {
+            return;
+        }
+
+        $picked = $this->editablePayments[$index];
+        unset($this->editablePayments[$index]);
+        $this->editablePayments = array_values(array_merge([$picked], $this->editablePayments));
+    }
+
+    public function savePaymentOrder(): void
+    {
+        if (!$this->canReorderPayments()) {
+            $this->dispatch('toast', title: 'Akses Ditolak', message: 'Anda tidak memiliki izin untuk mengubah urutan metode pembayaran.', type: 'error');
+            return;
+        }
+
+        if (!$this->paymentOrderTargetId || empty($this->editablePayments)) {
+            return;
+        }
+
+        DB::transaction(function () {
+            foreach (array_values($this->editablePayments) as $idx => $row) {
+                OrderPayment::where('id', $row['id'])
+                    ->where('order_id', $this->paymentOrderTargetId)
+                    ->update(['sort_order' => $idx + 1]);
+            }
+        });
+
+        Log::info('Urutan metode pembayaran diubah oleh Admin', [
+            'order_id' => $this->paymentOrderTargetId,
+            'order_number' => $this->paymentOrderNumber,
+            'new_order_payment_ids' => array_column($this->editablePayments, 'id'),
+            'actor_id' => Auth::id(),
+        ]);
+
+        $this->closePaymentOrderModal();
+        $this->dispatch('toast', title: 'Berhasil', message: 'Urutan metode pembayaran berhasil diperbarui.', type: 'success');
+    }
+
+    public function closePaymentOrderModal(): void
+    {
+        $this->showPaymentOrderModal = false;
+        $this->paymentOrderTargetId = null;
+        $this->paymentOrderNumber = '';
+        $this->editablePayments = [];
     }
 
     // ─── Quick View Modals untuk PO & Pembelian HP ──────────────────────
@@ -1211,6 +1338,7 @@ class OrderManagement extends Component
             'openIssuesTotal'    => OrderIssue::where('status', 'OPEN')->count(),
             'openSpIssuesTotal'  => SellPhoneIssue::where('status', 'OPEN')->count(),
             'canEditStatus'      => $this->canEditTransactionStatus(),
+            'canReorderPayments' => $this->canReorderPayments(),
             'orderStatusesMap'   => self::orderStatuses(),
             'sellPhoneStatusesMap' => self::sellPhoneStatuses(),
             'poStatusesMap'      => self::purchaseOrderStatuses(),

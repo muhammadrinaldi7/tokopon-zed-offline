@@ -13,7 +13,8 @@ class OrderPayment extends Model implements HasMedia
     protected $guarded = ['id'];
     protected $casts = [
         'payment_payload' => 'array',
-        'paid_at' => 'datetime'
+        'paid_at' => 'datetime',
+        'sort_order' => 'integer',
     ];
 
     public function registerMediaCollections(): void

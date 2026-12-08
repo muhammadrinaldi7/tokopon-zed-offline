@@ -641,7 +641,47 @@ trait WithCheckoutAndReceipt
                 }
             }
 
-            // Create OrderPayments (for each split payment row)
+            // Klasifikasikan baris pembayaran kasir agar Finance selalu diprioritaskan di METODE 1
+            $financeRows = [];
+            $nonFinanceRows = [];
+            foreach ($this->payments as $payment) {
+                $rowTotal = (float) ($payment['amount'] ?? 0);
+                if ($rowTotal <= 0 || empty($payment['payment_method_id'])) {
+                    continue;
+                }
+                $pm = \App\Models\PaymentMethod::find($payment['payment_method_id']);
+                $isFinance = $pm && !empty($pm->accurate_customer_no);
+                $rowEntry = [
+                    'row' => $payment,
+                    'amount' => $rowTotal,
+                    'is_finance' => $isFinance,
+                ];
+                if ($isFinance) {
+                    $financeRows[] = $rowEntry;
+                } else {
+                    $nonFinanceRows[] = $rowEntry;
+                }
+            }
+
+            $sortOrder = 1;
+
+            // 1. Prioritas METODE 1: Finance (jika ada)
+            foreach ($financeRows as $fRow) {
+                $payment = $fRow['row'];
+                OrderPayment::create([
+                    'order_id' => $order->id,
+                    'sort_order' => $sortOrder++,
+                    'xendit_external_id' => 'ORD-BUY-' . date('YmdHis') . rand(1000, 9999),
+                    'amount' => $fRow['amount'],
+                    'status' => 'PENDING',
+                    'paid_at' => null,
+                    'payment_method_id' => $payment['payment_method_id'],
+                    'payment_method_rate_id' => $payment['payment_method_rate_id'] ?: null,
+                    'no_kontrak' => $payment['no_kontrak'] ?? null,
+                ]);
+            }
+
+            // 2. Trade-In (Tukar Tambah): otomatis di METODE 1 jika tanpa Finance, atau METODE 2 jika disertai Finance
             if ($linkedTradeInSellPhone && $appliedTradeInAmount > 0) {
                 $order->update([
                     'linked_sell_phone_id' => $linkedTradeInSellPhone->id,
@@ -655,6 +695,7 @@ trait WithCheckoutAndReceipt
 
                 OrderPayment::create([
                     'order_id' => $order->id,
+                    'sort_order' => $sortOrder++,
                     'xendit_external_id' => 'TRD-USE-' . date('YmdHis') . rand(1000, 9999),
                     'amount' => $appliedTradeInAmount,
                     'status' => 'PAID',
@@ -691,21 +732,16 @@ trait WithCheckoutAndReceipt
                 $linkedTradeInSellPhone->update($spUpdateData);
             }
 
-            foreach ($this->payments as $payment) {
-                $rowTotal = (float)($payment['amount'] ?? 0);
-                if ($rowTotal <= 0 || empty($payment['payment_method_id'])) {
-                    continue;
-                }
-
-                $pm = \App\Models\PaymentMethod::find($payment['payment_method_id']);
-                $isFinance = $pm && !empty($pm->accurate_customer_no);
-
+            // 3. Pembayaran non-Finance kasir lainnya (Cash / Transfer / QRIS / EDC)
+            foreach ($nonFinanceRows as $nfRow) {
+                $payment = $nfRow['row'];
                 OrderPayment::create([
                     'order_id' => $order->id,
+                    'sort_order' => $sortOrder++,
                     'xendit_external_id' => 'ORD-BUY-' . date('YmdHis') . rand(1000, 9999),
-                    'amount' => $rowTotal,
-                    'status' => $isFinance ? 'PENDING' : 'PAID',
-                    'paid_at' => $isFinance ? null : \Carbon\Carbon::now(),
+                    'amount' => $nfRow['amount'],
+                    'status' => 'PAID',
+                    'paid_at' => \Carbon\Carbon::now(),
                     'payment_method_id' => $payment['payment_method_id'],
                     'payment_method_rate_id' => $payment['payment_method_rate_id'] ?: null,
                     'no_kontrak' => $payment['no_kontrak'] ?? null,
@@ -733,6 +769,7 @@ trait WithCheckoutAndReceipt
 
                         \App\Models\OrderPayment::create([
                             'order_id' => $order->id,
+                            'sort_order' => $sortOrder++,
                             'xendit_external_id' => 'DP-USE-' . date('YmdHis') . rand(1000, 9999),
                             'amount' => $useAmount,
                             'status' => 'PAID',

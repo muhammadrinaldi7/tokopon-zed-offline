@@ -355,6 +355,14 @@
                                             </button>
                                         @endif
 
+                                        @if ($canReorderPayments && $order->payments->count() > 1)
+                                            <button type="button" wire:click="openPaymentOrderModal({{ $order->id }})"
+                                                class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold transition"
+                                                title="Atur urutan Metode 1..N untuk laporan & export Excel">
+                                                Urutan Bayar
+                                            </button>
+                                        @endif
+
                                         @if (Auth::user()->hasRole('admin'))
                                             <button wire:click="resendEmail({{ $order->id }})"
                                                 class="p-1.5 text-blue-500 hover:bg-blue-50 rounded-lg transition" title="Kirim Ulang Email">
@@ -782,6 +790,94 @@
                             Setujui & Terbitkan ke Accurate
                         </button>
                     </div>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- MODAL ATUR URUTAN METODE PEMBAYARAN --}}
+    @if ($showPaymentOrderModal)
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
+            <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs" wire:click="closePaymentOrderModal"></div>
+
+            <div class="relative w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-gray-100 z-10 overflow-hidden">
+                <div class="px-6 py-4 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-base font-black text-gray-900">Atur Urutan Metode Pembayaran</h3>
+                        <p class="text-xs text-gray-500 mt-0.5">Order: <span class="font-mono font-bold text-indigo-700">{{ $paymentOrderNumber }}</span></p>
+                    </div>
+                    <button type="button" wire:click="closePaymentOrderModal"
+                        class="p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="p-6 space-y-3 max-h-[65vh] overflow-y-auto">
+                    <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-100 text-xs text-indigo-800 leading-relaxed">
+                        Urutan di bawah menentukan kolom <strong>METODE 1, METODE 2, dst.</strong> di seluruh tampilan &amp; export Excel tanpa mengubah ID pembayaran ataupun bukti transfer.
+                    </div>
+
+                    @foreach ($editablePayments as $index => $payRow)
+                        <div class="p-3.5 rounded-2xl border {{ $index === 0 ? 'border-indigo-300 bg-indigo-50/30' : 'border-gray-200 bg-white' }} flex flex-wrap items-center justify-between gap-3">
+                            <div class="min-w-0 flex-1 space-y-1">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="px-2 py-0.5 rounded-md text-[10px] font-black uppercase {{ $index === 0 ? 'bg-indigo-600 text-white' : 'bg-gray-200 text-gray-700' }}">
+                                        METODE {{ $index + 1 }}
+                                    </span>
+                                    <span class="text-sm font-bold text-gray-900 truncate">{{ $payRow['method_name'] }}</span>
+                                    @if (!empty($payRow['is_finance']))
+                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-700">FINANCE</span>
+                                    @endif
+                                    @if (!empty($payRow['is_trade_in']))
+                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">TRADE-IN</span>
+                                    @endif
+                                </div>
+                                <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-gray-600">
+                                    <span class="font-bold text-gray-900">Rp {{ number_format($payRow['amount'], 0, ',', '.') }}</span>
+                                    @if (!empty($payRow['no_kontrak']))
+                                        <span class="font-mono text-[11px] text-gray-500">Ref: {{ $payRow['no_kontrak'] }}</span>
+                                    @endif
+                                    <span class="text-[10px] font-bold uppercase {{ $payRow['status'] === 'PAID' ? 'text-emerald-600' : 'text-amber-600' }}">
+                                        {{ $payRow['status'] }}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                @if ($index > 0)
+                                    <button type="button" wire:click="makePaymentFirst({{ $index }})"
+                                        class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-indigo-100 hover:bg-indigo-200 text-indigo-700 transition">
+                                        Jadikan Metode 1
+                                    </button>
+                                @endif
+                                <button type="button" wire:click="movePaymentUp({{ $index }})"
+                                    @disabled($index === 0)
+                                    class="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed transition"
+                                    title="Geser Naik">
+                                    ▲
+                                </button>
+                                <button type="button" wire:click="movePaymentDown({{ $index }})"
+                                    @disabled($index === count($editablePayments) - 1)
+                                    class="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed transition"
+                                    title="Geser Turun">
+                                    ▼
+                                </button>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+
+                <div class="px-6 py-4 bg-gray-50 border-t border-gray-100 flex items-center justify-end gap-2">
+                    <button type="button" wire:click="closePaymentOrderModal"
+                        class="px-4 py-2 rounded-xl text-xs font-bold text-gray-600 bg-white border border-gray-200 hover:bg-gray-100 transition">
+                        Batal
+                    </button>
+                    <button type="button" wire:click="savePaymentOrder"
+                        class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs transition">
+                        Simpan Urutan
+                    </button>
                 </div>
             </div>
         </div>

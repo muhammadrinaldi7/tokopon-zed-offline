@@ -184,7 +184,9 @@ class Order extends Model
     public function payments()
     {
         // hasMany karena user bisa saja mencoba bayar berulang kali jika gagal
-        return $this->hasMany(OrderPayment::class);
+        return $this->hasMany(OrderPayment::class)
+            ->orderBy('sort_order', 'asc')
+            ->orderBy('id', 'asc');
     }
 
     public function accurateDocs()
