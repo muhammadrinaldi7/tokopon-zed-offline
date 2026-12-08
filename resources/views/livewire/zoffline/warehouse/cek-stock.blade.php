@@ -276,37 +276,65 @@
                                             </div>
                                         </div>
 
-                                        {{-- GANTI DARI SINI: List Serial Number per Gudang ATAU Info Modal Non-SN --}}
-                                        @if (!empty($data['sns']) && count($data['sns']) > 0)
+                                        {{-- GANTI DARI SINI: List Serial Number per Gudang (Aktif & Unit Retur) ATAU Info Modal Non-SN --}}
+                                        @php
+                                            $activeCount = !empty($data['sns']) ? count($data['sns']) : 0;
+                                            $returnCount = !empty($data['returned_sns']) ? count($data['returned_sns']) : 0;
+                                            $unaccountedStock = max(0, (int) $data['stock'] - ($activeCount + $returnCount));
+                                        @endphp
+                                        @if ($activeCount > 0 || $returnCount > 0)
                                             <div
-                                                class="mt-3 pt-3 border-t border-dashed {{ $data['is_current_user_warehouse'] ? 'border-blue-200' : 'border-gray-100' }} flex items-center justify-between">
-                                                @if ($selectedProductHasSn && count($data['sns']) < $data['stock'])
-                                                    <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                                                        <svg class="w-3 h-3 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                                                        </svg>
-                                                        SN Parsial ({{ count($data['sns']) }}/{{ $data['stock'] }})
-                                                    </span>
-                                                @else
-                                                    <span></span>
-                                                @endif
-                                                <button
-                                                    wire:click="openSnModal('{{ $data['warehouse_name'] }}', {{ json_encode($data['sns']) }})"
-                                                    type="button"
-                                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition shadow-sm border 
-            {{ $data['is_current_user_warehouse']
-                ? 'bg-blue-600 text-white hover:bg-blue-700 border-blue-600'
-                : 'bg-white text-gray-700 hover:bg-gray-50 border-gray-200' }}">
-                                                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24"
-                                                        stroke="currentColor">
-                                                        <path stroke-linecap="round" stroke-linejoin="round"
-                                                            stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                                        <path stroke-linecap="round" stroke-linejoin="round"
-                                                            stroke-width="2"
-                                                            d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                                                    </svg>
-                                                    Cek SN ({{ count($data['sns']) }})
-                                                </button>
+                                                class="mt-3 pt-3 border-t border-dashed {{ $data['is_current_user_warehouse'] ? 'border-blue-200' : 'border-gray-100' }} flex flex-wrap items-center justify-between gap-2">
+                                                <div class="flex flex-wrap items-center gap-1.5">
+                                                    @if ($returnCount > 0)
+                                                        <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200"
+                                                            title="Unit hasil retur garansi/penjualan — belum siap dijual bebas sebelum QC/sync selesai">
+                                                            🔁 {{ $returnCount }} Unit Retur
+                                                        </span>
+                                                    @endif
+                                                    @if ($selectedProductHasSn && $unaccountedStock > 0)
+                                                        <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                                                            <svg class="w-3 h-3 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                                            </svg>
+                                                            SN Parsial ({{ $activeCount + $returnCount }}/{{ $data['stock'] }})
+                                                        </span>
+                                                        <button wire:click="syncSnFromAccurate" wire:loading.attr="disabled" type="button"
+                                                            class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold rounded text-amber-700 bg-amber-100 hover:bg-amber-200 transition border border-amber-300"
+                                                            title="Tarik SN yang belum tersinkron dari Accurate">
+                                                            🔄 Tarik SN
+                                                        </button>
+                                                    @endif
+                                                </div>
+                                                <div class="flex flex-wrap items-center gap-1.5 ml-auto">
+                                                    @if ($activeCount > 0)
+                                                        <button
+                                                            wire:click="openSnModal('{{ $data['warehouse_name'] }}', {{ json_encode($data['sns']) }}, false)"
+                                                            type="button"
+                                                            class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition shadow-sm border 
+                            {{ $data['is_current_user_warehouse']
+                                ? 'bg-blue-600 text-white hover:bg-blue-700 border-blue-600'
+                                : 'bg-white text-gray-700 hover:bg-gray-50 border-gray-200' }}">
+                                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24"
+                                                                stroke="currentColor">
+                                                                <path stroke-linecap="round" stroke-linejoin="round"
+                                                                    stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                                                <path stroke-linecap="round" stroke-linejoin="round"
+                                                                    stroke-width="2"
+                                                                    d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                                            </svg>
+                                                            Cek SN ({{ $activeCount }})
+                                                        </button>
+                                                    @endif
+                                                    @if ($returnCount > 0)
+                                                        <button
+                                                            wire:click="openSnModal('{{ $data['warehouse_name'] }}', {{ json_encode($data['returned_sns']) }}, true)"
+                                                            type="button"
+                                                            class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition shadow-sm border bg-purple-50 text-purple-700 hover:bg-purple-100 border-purple-200">
+                                                            🔁 Lihat SN Retur ({{ $returnCount }})
+                                                        </button>
+                                                    @endif
+                                                </div>
                                             </div>
                                         @elseif($selectedProductHasSn && $data['stock'] > 0)
                                             <div
@@ -404,11 +432,13 @@
                 class="relative w-full max-w-md mx-auto bg-white rounded-2xl shadow-xl border border-gray-100 z-10 overflow-hidden transform transition-all animate-in fade-in zoom-in-95 duration-150">
 
                 {{-- Header Modal --}}
-                <div class="flex items-center justify-between p-4 border-b border-gray-100 bg-gray-50">
+                <div class="flex items-center justify-between p-4 border-b border-gray-100 {{ $modalIsReturn ? 'bg-purple-50/70' : 'bg-gray-50' }}">
                     <div>
-                        <h3 class="text-sm font-bold text-gray-900 uppercase tracking-wider">Daftar Serial Number</h3>
+                        <h3 class="text-sm font-bold text-gray-900 uppercase tracking-wider">
+                            {{ $modalIsReturn ? 'Daftar Serial Number (Unit Retur)' : 'Daftar Serial Number' }}
+                        </h3>
                         <p class="text-xs text-gray-500 mt-0.5">Gudang: <span
-                                class="font-semibold text-blue-600">{{ $modalWarehouseName }}</span></p>
+                                class="font-semibold {{ $modalIsReturn ? 'text-purple-700' : 'text-blue-600' }}">{{ $modalWarehouseName }}</span></p>
                     </div>
                     <button wire:click="closeSnModal" type="button"
                         class="text-gray-400 hover:text-gray-600 p-1.5 rounded-lg hover:bg-gray-100 transition">
@@ -437,11 +467,30 @@
                         <div
                             class="flex items-center justify-between p-3 bg-gray-50 border border-gray-200/60 rounded-xl font-mono text-sm text-gray-700 hover:bg-blue-50/40 hover:border-blue-200 transition group">
                             <div class="flex flex-col gap-1 flex-1 min-w-0">
-                                <div class="flex items-center gap-2">
+                                <div class="flex flex-wrap items-center gap-2">
                                     <span
                                         class="text-xs text-gray-400 font-sans font-medium">{{ $index + 1 }}.</span>
                                     <span class="font-semibold tracking-wide">{{ $sn }}</span>
+                                    @if (!empty($snData['is_return']))
+                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-sans font-bold bg-purple-100 text-purple-700 border border-purple-200 uppercase">
+                                            UNIT RETUR
+                                        </span>
+                                    @endif
                                 </div>
+                                @if (!empty($snData['is_return']))
+                                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-sans text-purple-700 pl-5 mt-0.5">
+                                        @if (!empty($snData['return_order_number']))
+                                            <span>No. Retur: <strong class="font-mono">{{ $snData['return_order_number'] }}</strong></span>
+                                        @endif
+                                        @if (!empty($snData['return_date']))
+                                            <span>Tgl: {{ $snData['return_date'] }}</span>
+                                        @endif
+                                        <a href="/zoffline/check-serial-number/history?sn={{ urlencode($sn) }}" target="_blank"
+                                            class="font-bold text-blue-600 hover:underline">
+                                            Riwayat SN →
+                                        </a>
+                                    </div>
+                                @endif
                                 @if (is_array($snData))
                                     @can('view_modal_vendor')
                                         <div class="flex flex-col gap-1.5 text-xs text-gray-500 font-sans pl-5 mt-1">

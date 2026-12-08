@@ -338,13 +338,15 @@ class AccurateReturnSyncService
                 // Fallback single line item if detail items array is empty
                 OrderItem::create([
                     'order_id' => $order->id,
-                    'product_id' => $defaultProductId,
                     'product_variant_type' => $defaultFallbackType,
                     'product_variant_id' => $defaultFallbackId,
                     'product_name' => "Retur Penjualan: {$srNumber}",
                     'qty' => -1,
                     'price_at_checkout' => $totalAmount,
                     'subtotal' => -$totalAmount,
+                    'unit_hpp' => 0,
+                    'total_hpp' => 0,
+                    'vendor_name' => null,
                     'discount_amount' => 0,
                     'promo_discount_amount' => 0,
                 ]);
@@ -465,7 +467,6 @@ class AccurateReturnSyncService
 
                     OrderItem::create([
                         'order_id' => $order->id,
-                        'product_id' => $productId,
                         'product_variant_type' => $variantType,
                         'product_variant_id' => $variantId,
                         'product_name' => $itemName,

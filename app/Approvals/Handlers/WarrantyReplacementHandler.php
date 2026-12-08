@@ -270,38 +270,61 @@ class WarrantyReplacementHandler implements ApprovalHandlerInterface
                     'branch_id' => $branch_id,
                 ]);
 
-                if ($claim->warranty->orderItem) {
-                    $oldUnitHpp = (float)($claim->warranty->orderItem->unit_hpp ?? 0);
-                    $oldTotalHpp = -$oldUnitHpp;
-                    if ($oldUnitHpp <= 0) {
-                        $hppData = \App\Services\OrderHppResolverService::resolve(
-                            $claim->warranty->orderItem->variant,
-                            $oldSn ? [$oldSn] : [],
-                            $retOrder->business_unit_id,
-                            -1,
-                            true
-                        );
-                        $oldUnitHpp = $hppData['unit_hpp'];
-                        $oldTotalHpp = $hppData['total_hpp'];
-                    }
-
-                    OrderItem::create([
-                        'order_id' => $retOrder->id,
-                        'product_id' => $claim->warranty->orderItem->product_id,
-                        'product_variant_type' => $claim->warranty->orderItem->product_variant_type,
-                        'product_variant_id' => $claim->warranty->orderItem->product_variant_id,
-                        'product_name' => $claim->warranty->orderItem->product_name,
-                        'serial_number' => $oldSn,
-                        'qty' => -1,
-                        'price_at_checkout' => $originalPriceForAccurate,
-                        'unit_hpp' => $oldUnitHpp,
-                        'total_hpp' => $oldTotalHpp,
-                        'vendor_name_snapshot' => $claim->warranty->orderItem->vendor_name_snapshot,
-                        'discount_amount' => 0,
-                        'promo_discount_amount' => 0,
-                        'subtotal' => -$originalPriceForAccurate,
-                    ]);
+                $origItem = $claim->warranty->orderItem;
+                $origVariant = $origItem?->variant;
+                if (!$origVariant && $oldSn) {
+                    $oldPsn = ProductSerialNumber::with('productAccurate')->where('serial_number', $oldSn)->first();
+                    $origVariant = $oldPsn?->productAccurate
+                        ?? ($oldPsn?->item_no ? ProductAccurate::where('item_no', $oldPsn->item_no)->where('business_unit_id', $retOrder->business_unit_id)->first() : null)
+                        ?? ($oldPsn?->item_no ? ProductAccurate::where('item_no', $oldPsn->item_no)->first() : null);
                 }
+                if (!$origVariant) {
+                    $origVariant = ProductAccurate::where('business_unit_id', $retOrder->business_unit_id)->first()
+                        ?? ProductAccurate::first();
+                }
+
+                $oldUnitHpp = (float) ($origItem?->unit_hpp ?? 0);
+                $oldVendorName = $origItem ? ($origItem->getRawOriginal('vendor_name') ?: null) : null;
+                if ($oldVendorName === 'Vendor tidak ditemukan') {
+                    $oldVendorName = null;
+                }
+
+                if ($oldUnitHpp <= 0 || empty($oldVendorName)) {
+                    $hppData = \App\Services\OrderHppResolverService::resolve(
+                        $origVariant,
+                        $oldSn ? [$oldSn] : [],
+                        $retOrder->business_unit_id,
+                        -1,
+                        true
+                    );
+                    if ($oldUnitHpp <= 0) {
+                        $oldUnitHpp = (float) ($hppData['unit_hpp'] ?? 0);
+                    }
+                    if (empty($oldVendorName) && !empty($hppData['vendor_name'])) {
+                        $oldVendorName = $hppData['vendor_name'];
+                    }
+                }
+                $oldTotalHpp = -abs($oldUnitHpp);
+
+                $retVariantType = $origItem?->product_variant_type ?? ($origVariant ? get_class($origVariant) : ProductAccurate::class);
+                $retVariantId = $origItem?->product_variant_id ?? ($origVariant?->id ?? 1);
+                $retProductName = $origItem?->product_name ?? ($origVariant?->name ?? "Retur Unit Garansi ({$oldSn})");
+
+                OrderItem::create([
+                    'order_id' => $retOrder->id,
+                    'product_variant_type' => $retVariantType,
+                    'product_variant_id' => $retVariantId,
+                    'product_name' => $retProductName,
+                    'serial_number' => $oldSn,
+                    'qty' => -1,
+                    'price_at_checkout' => $originalPriceForAccurate,
+                    'unit_hpp' => $oldUnitHpp,
+                    'total_hpp' => $oldTotalHpp,
+                    'vendor_name' => $oldVendorName,
+                    'discount_amount' => 0,
+                    'promo_discount_amount' => 0,
+                    'subtotal' => -$originalPriceForAccurate,
+                ]);
 
                 // Rekaman Order Pengganti (WR-XXX) — collision-safe jika pernah di-rollback sebelumnya
                 $newInvoiceNo = $accurateResult['sales_invoice']['number'] ?? null;
@@ -393,7 +416,6 @@ class WarrantyReplacementHandler implements ApprovalHandlerInterface
 
                 $orderItem = OrderItem::create([
                     'order_id' => $order->id,
-                    'product_id' => $claim->warranty->orderItem?->product_id ?? 1,
                     'product_variant_type' => $variantType,
                     'product_variant_id' => $variantId,
                     'product_name' => $productName,
@@ -402,7 +424,7 @@ class WarrantyReplacementHandler implements ApprovalHandlerInterface
                     'price_at_checkout' => $newPrice,
                     'unit_hpp' => $repHpp['unit_hpp'],
                     'total_hpp' => $repHpp['total_hpp'],
-                    'vendor_name_snapshot' => $claim->warranty->orderItem?->vendor_name_snapshot,
+                    'vendor_name' => $repHpp['vendor_name'] ?? null,
                     'discount_amount' => 0,
                     'promo_discount_amount' => 0,
                     'subtotal' => $newPrice,

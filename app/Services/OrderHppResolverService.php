@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\OrderItem;
 use App\Models\ProductAccurate;
 use App\Models\ProductSerialNumber;
 use App\Models\ProductVariant;
@@ -53,24 +54,65 @@ class OrderHppResolverService
                 $bu = $businessUnitId ? \App\Models\BusinessUnit::find($businessUnitId) : null;
                 $allowCrossBuBuyback = $bu ? (bool) $bu->requires_inbound_qc : ($businessUnitId == 2);
 
-                // Priority 1: Check if this SN was a Buyback in SellPhone
-                $sellPhone = SellPhone::where('imei', $sn)
-                    ->where('status', 'COMPLETED')
-                    ->where('appraised_value', '>', 0)
-                    ->when($businessUnitId && !$allowCrossBuBuyback, function ($q) use ($businessUnitId) {
-                        $q->where('business_unit_id', $businessUnitId);
-                    })
-                    ->when($businessUnitId && $allowCrossBuBuyback, function ($q) use ($businessUnitId) {
-                        $q->orderByRaw('CASE WHEN business_unit_id = ? THEN 0 ELSE 1 END', [(int) $businessUnitId]);
-                    })
-                    ->latest()
-                    ->first();
+                // Priority 0 (Khusus Retur): Ambil HPP & vendor terakhir dari penjualan positif non-CANCELLED sebelumnya
+                if ($isReturn) {
+                    $lastSaleItem = OrderItem::query()
+                        ->where('qty', '>', 0)
+                        ->where(function ($q) use ($sn) {
+                            $q->where('serial_number', $sn)
+                              ->orWhereExists(function ($sub) use ($sn) {
+                                  $sub->selectRaw('1')
+                                      ->from('order_item_serial_numbers')
+                                      ->whereColumn('order_item_serial_numbers.order_item_id', 'order_items.id')
+                                      ->where('order_item_serial_numbers.serial_number', $sn);
+                              });
+                        })
+                        ->whereHas('order', function ($q) {
+                            $q->where('order_status', '!=', 'CANCELLED');
+                        })
+                        ->when($businessUnitId, function ($q) use ($businessUnitId) {
+                            $q->orderByRaw('CASE WHEN EXISTS (SELECT 1 FROM orders WHERE orders.id = order_items.order_id AND orders.business_unit_id = ?) THEN 0 ELSE 1 END', [(int) $businessUnitId]);
+                        })
+                        ->orderByDesc('id')
+                        ->first();
 
-                if ($sellPhone && (float)$sellPhone->appraised_value > 0) {
-                    $snHpp = (float)$sellPhone->appraised_value;
-                    $customerName = $sellPhone->bank_account_name ?: ($sellPhone->user?->name ?? 'Customer');
-                    $snVendor = 'Customer: ' . $customerName;
-                } else {
+                    if ($lastSaleItem) {
+                        if ((float) ($lastSaleItem->unit_hpp ?? 0) > 0) {
+                            $snHpp = (float) $lastSaleItem->unit_hpp;
+                        }
+                        $rawSaleVendor = $lastSaleItem->getRawOriginal('vendor_name');
+                        if (!empty($rawSaleVendor) && $rawSaleVendor !== 'Vendor tidak ditemukan') {
+                            $snVendor = $rawSaleVendor;
+                        }
+                    }
+                }
+
+                // Priority 1: Check if this SN was a Buyback in SellPhone (isi yang masih kosong)
+                if ($snHpp <= 0 || !$snVendor) {
+                    $sellPhone = SellPhone::where('imei', $sn)
+                        ->where('status', 'COMPLETED')
+                        ->where('appraised_value', '>', 0)
+                        ->when($businessUnitId && !$allowCrossBuBuyback, function ($q) use ($businessUnitId) {
+                            $q->where('business_unit_id', $businessUnitId);
+                        })
+                        ->when($businessUnitId && $allowCrossBuBuyback, function ($q) use ($businessUnitId) {
+                            $q->orderByRaw('CASE WHEN business_unit_id = ? THEN 0 ELSE 1 END', [(int) $businessUnitId]);
+                        })
+                        ->latest()
+                        ->first();
+
+                    if ($sellPhone && (float)$sellPhone->appraised_value > 0) {
+                        if ($snHpp <= 0) {
+                            $snHpp = (float)$sellPhone->appraised_value;
+                        }
+                        if (!$snVendor) {
+                            $customerName = $sellPhone->bank_account_name ?: ($sellPhone->user?->name ?? 'Customer');
+                            $snVendor = 'Customer: ' . $customerName;
+                        }
+                    }
+                }
+
+                if ($snHpp <= 0 || !$snVendor) {
                     // Priority 2: Check in product_serial_numbers for the same BU
                     $psn = null;
                     if ($businessUnitId) {
@@ -81,25 +123,41 @@ class OrderHppResolverService
                     }
 
                     // Priority 3: Cross-BU Fallback
-                    if (!$psn || (float)($psn->hpp ?? 0) <= 0) {
-                        $psn = ProductSerialNumber::with('vendor')->where('serial_number', $sn)->first();
+                    if (!$psn || ((float)($psn->hpp ?? 0) <= 0 && !$psn->vendor)) {
+                        $psnFallback = ProductSerialNumber::with('vendor')->where('serial_number', $sn)->first();
+                        if ($psnFallback) {
+                            if (!$psn) {
+                                $psn = $psnFallback;
+                            } else {
+                                if ((float)($psn->hpp ?? 0) <= 0 && (float)($psnFallback->hpp ?? 0) > 0) {
+                                    $psn->hpp = $psnFallback->hpp;
+                                }
+                                if (!$psn->vendor && $psnFallback->vendor) {
+                                    $psn->setRelation('vendor', $psnFallback->vendor);
+                                }
+                            }
+                        }
                     }
 
-                    if ($psn && (float)($psn->hpp ?? 0) > 0) {
+                    if ($snHpp <= 0 && $psn && (float)($psn->hpp ?? 0) > 0) {
                         $snHpp = (float)$psn->hpp;
                     }
-                    if ($psn?->vendor?->vendor_name) {
+                    if (!$snVendor && $psn?->vendor?->vendor_name) {
                         $snVendor = $psn->vendor->vendor_name;
                     }
 
                     // Priority 3b: Check in DeviceInspection -> PurchaseOrderItem -> PurchaseOrder -> Vendor
-                    if (!$snVendor) {
-                        $inspection = \App\Models\DeviceInspection::where('imei', $sn)
+                    if ($snHpp <= 0 || !$snVendor) {
+                        $inspection = \App\Models\DeviceInspection::with('inspectable.purchaseOrder.vendor')
+                            ->where('imei', $sn)
                             ->where('inspectable_type', \App\Models\PurchaseOrderItem::class)
                             ->latest()
                             ->first();
-                        if ($inspection?->inspectable?->purchaseOrder?->vendor) {
+                        if (!$snVendor && $inspection?->inspectable?->purchaseOrder?->vendor) {
                             $snVendor = $inspection->inspectable->purchaseOrder->vendor->vendor_name;
+                        }
+                        if ($snHpp <= 0 && (float) ($inspection?->inspectable?->unit_price ?? 0) > 0) {
+                            $snHpp = (float) $inspection->inspectable->unit_price;
                         }
                     }
                 }
@@ -117,13 +175,13 @@ class OrderHppResolverService
                     $vendorNames[] = $snVendor;
                 }
 
-                $totalHpp += $snHpp;
+                $totalHpp += abs($snHpp);
             }
 
             $unitHpp = $countSns > 0 ? ($totalHpp / $countSns) : $totalHpp;
 
             if ($isReturn && $totalHpp > 0) {
-                $totalHpp = -$totalHpp;
+                $totalHpp = -abs($totalHpp);
             }
 
             $vendorNames = array_unique(array_filter($vendorNames));

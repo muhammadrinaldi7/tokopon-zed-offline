@@ -32,6 +32,7 @@ class CekStock extends Component
     public $showSnModal = false;
     public $modalWarehouseName = '';
     public $modalSns = [];
+    public $modalIsReturn = false;
     public $hasSnMismatch = false;
     public $isSyncingSn = false;
 
@@ -68,10 +69,11 @@ class CekStock extends Component
     }
 
     // Tambahkan fungsi ini untuk membuka modal dan mengoper data SN
-    public function openSnModal($warehouseName, $sns)
+    public function openSnModal($warehouseName, $sns, $isReturn = false)
     {
         $this->modalWarehouseName = $warehouseName;
         $this->modalSns = $sns;
+        $this->modalIsReturn = (bool) $isReturn;
         $this->showSnModal = true;
     }
 
@@ -81,6 +83,7 @@ class CekStock extends Component
         $this->showSnModal = false;
         $this->modalWarehouseName = '';
         $this->modalSns = [];
+        $this->modalIsReturn = false;
     }
 
     public function updatedFilterBusinessUnit()
@@ -234,37 +237,71 @@ class CekStock extends Component
                 $warehouses = $warehouses->merge($extraWarehouses);
             }
 
-            $this->stockData = [];
+            $activeSnSet = [];
+            foreach ($groupedSns as $whId => $snsCol) {
+                foreach ($snsCol as $snRow) {
+                    $activeSnSet[(string) $snRow->serial_number] = true;
+                }
+            }
 
+            $returnedBuckets = $this->detectReturnedSnsForProduct($accurate, $warehouses, $activeSnSet);
+            $unmappedReturned = $returnedBuckets['__unmapped__'] ?? [];
+
+            $candidateRows = [];
             foreach ($warehouses as $wh) {
                 $whSns = isset($groupedSns[$wh->id]) ? $groupedSns[$wh->id] : collect();
                 $whStockItems = isset($groupedStocks[$wh->id]) ? $groupedStocks[$wh->id] : collect();
 
                 $totalStock = $whStockItems->sum('stock');
+                $whReturnedSns = $returnedBuckets[$wh->id] ?? [];
 
-                // Tampilkan gudang jika ada stok di tabel warehouse_stocks ATAU memiliki SN aktif
-                if ($totalStock > 0 || $whSns->count() > 0) {
-                    $this->stockData[] = [
-                        'warehouse_name' => $wh->name ?? 'Gudang Tidak Diketahui',
-                        'stock' => $totalStock,
-                        'is_current_user_warehouse' => $wh->id === $userWarehouseId,
-                        'sns' => $whSns->map(function ($sn) {
-                            return [
-                                'serial_number' => $sn->serial_number,
-                                'hpp' => $sn->hpp ?? 0,
-                                'vendor_name' => $sn->vendor ? $sn->vendor->vendor_name : 'Tidak ada',
-                                'receipt_date' => $sn->receipt_date ?? null,
-                            ];
-                        })->toArray(),
-                    ];
+                $candidateRows[] = [
+                    'warehouse_id' => $wh->id,
+                    'warehouse_name' => $wh->name ?? 'Gudang Tidak Diketahui',
+                    'stock' => $totalStock,
+                    'is_current_user_warehouse' => $wh->id === $userWarehouseId,
+                    'sns' => $whSns->map(function ($sn) {
+                        return [
+                            'serial_number' => $sn->serial_number,
+                            'hpp' => $sn->hpp ?? 0,
+                            'vendor_name' => $sn->vendor ? $sn->vendor->vendor_name : 'Tidak ada',
+                            'receipt_date' => $sn->receipt_date ?? null,
+                            'is_return' => false,
+                        ];
+                    })->toArray(),
+                    'returned_sns' => $whReturnedSns,
+                ];
+            }
+
+            // Pasangkan SN retur yang belum terpetakan ke gudang yang stok fisiknya lebih besar dari SN terdata
+            if (!empty($unmappedReturned)) {
+                foreach ($candidateRows as &$row) {
+                    if (empty($unmappedReturned)) {
+                        break;
+                    }
+                    $accounted = count($row['sns']) + count($row['returned_sns']);
+                    $gap = (int) $row['stock'] - $accounted;
+                    if ($gap > 0) {
+                        $slice = array_splice($unmappedReturned, 0, $gap);
+                        $row['returned_sns'] = array_merge($row['returned_sns'], $slice);
+                    }
+                }
+                unset($row);
+            }
+
+            $this->stockData = [];
+            foreach ($candidateRows as $row) {
+                if ($row['stock'] > 0 || count($row['sns']) > 0 || count($row['returned_sns']) > 0) {
+                    $this->stockData[] = $row;
                 }
             }
 
-            // Deteksi selisih antara stok fisik tercatat dengan jumlah Serial Number (SN/IMEI) aktif
+            // Deteksi selisih antara stok fisik tercatat dengan jumlah Serial Number (SN/IMEI) aktif + retur
             $this->hasSnMismatch = false;
             if ($this->selectedProductHasSn) {
                 foreach ($this->stockData as $whData) {
-                    if ($whData['stock'] > count($whData['sns'])) {
+                    $knownCount = count($whData['sns']) + count($whData['returned_sns'] ?? []);
+                    if ($whData['stock'] > $knownCount) {
                         $this->hasSnMismatch = true;
                         break;
                     }
@@ -373,6 +410,157 @@ class CekStock extends Component
         } finally {
             $this->isSyncingSn = false;
         }
+    }
+
+    /**
+     * Deteksi SN retur secara read-only dari order retur minus (qty < 0) yang belum terjual kembali.
+     */
+    private function detectReturnedSnsForProduct(\App\Models\ProductAccurate $accurate, $warehouses, array $activeSnSet): array
+    {
+        $buckets = ['__unmapped__' => []];
+        $warehousesById = $warehouses->keyBy('id');
+
+        $productSnPool = \App\Models\ProductSerialNumber::where('item_no', $accurate->item_no)
+            ->where('business_unit_id', $accurate->business_unit_id)
+            ->pluck('serial_number')
+            ->filter()
+            ->values()
+            ->toArray();
+
+        $returnItems = \App\Models\OrderItem::with(['order.branch', 'order.handledBy'])
+            ->where('qty', '<', 0)
+            ->whereNotNull('serial_number')
+            ->where('serial_number', '!=', '')
+            ->whereHas('order', function ($q) use ($accurate) {
+                $q->where('order_status', '!=', 'CANCELLED')
+                    ->where('business_unit_id', $accurate->business_unit_id);
+            })
+            ->where(function ($q) use ($accurate, $productSnPool) {
+                $q->where(function ($vQ) use ($accurate) {
+                    $vQ->where('product_variant_type', \App\Models\ProductAccurate::class)
+                        ->where('product_variant_id', $accurate->id);
+                });
+                if (!empty($productSnPool)) {
+                    $q->orWhereIn('serial_number', $productSnPool);
+                }
+            })
+            ->orderByDesc('id')
+            ->get();
+
+        if ($returnItems->isEmpty()) {
+            return $buckets;
+        }
+
+        // Kumpulkan event retur terbaru per SN
+        $latestReturnBySn = [];
+        $minRetItemId = PHP_INT_MAX;
+        foreach ($returnItems as $retItem) {
+            $sns = array_filter(array_map('trim', explode(',', (string) $retItem->serial_number)));
+            foreach ($sns as $sn) {
+                if (isset($activeSnSet[$sn]) || isset($latestReturnBySn[$sn])) {
+                    continue;
+                }
+                $latestReturnBySn[$sn] = $retItem;
+                if ($retItem->id < $minRetItemId) {
+                    $minRetItemId = $retItem->id;
+                }
+            }
+        }
+
+        if (empty($latestReturnBySn)) {
+            return $buckets;
+        }
+
+        $candidateSns = array_keys($latestReturnBySn);
+
+        // Cek apakah ada penjualan positif yang lebih baru setelah retur tersebut
+        $laterSales = \App\Models\OrderItem::query()
+            ->where('qty', '>', 0)
+            ->where('id', '>', $minRetItemId)
+            ->whereHas('order', function ($q) {
+                $q->where('order_status', '!=', 'CANCELLED');
+            })
+            ->where(function ($q) use ($candidateSns) {
+                $q->whereIn('serial_number', $candidateSns)
+                    ->orWhereExists(function ($sub) use ($candidateSns) {
+                        $sub->selectRaw('1')
+                            ->from('order_item_serial_numbers')
+                            ->whereColumn('order_item_serial_numbers.order_item_id', 'order_items.id')
+                            ->whereIn('order_item_serial_numbers.serial_number', $candidateSns);
+                    });
+            })
+            ->get(['id', 'serial_number']);
+
+        $maxSaleIdBySn = [];
+        foreach ($laterSales as $sale) {
+            $saleSns = array_filter(array_map('trim', explode(',', (string) $sale->serial_number)));
+            foreach ($saleSns as $s) {
+                if (isset($latestReturnBySn[$s])) {
+                    $maxSaleIdBySn[$s] = max($maxSaleIdBySn[$s] ?? 0, $sale->id);
+                }
+            }
+        }
+
+        $psnMap = \App\Models\ProductSerialNumber::with('vendor')
+            ->whereIn('serial_number', $candidateSns)
+            ->get()
+            ->keyBy('serial_number');
+
+        foreach ($latestReturnBySn as $sn => $retItem) {
+            if (($maxSaleIdBySn[$sn] ?? 0) > $retItem->id) {
+                continue;
+            }
+
+            $psn = $psnMap->get($sn);
+            $retOrder = $retItem->order;
+
+            // Tentukan gudang: 1. psn->warehouse_id, 2. handledBy->warehouse_id, 3. nama branch/toko, 4. unmapped
+            $targetWhId = null;
+            if ($psn && $psn->warehouse_id && $warehousesById->has($psn->warehouse_id)) {
+                $targetWhId = $psn->warehouse_id;
+            } elseif ($retOrder?->handledBy?->warehouse_id && $warehousesById->has($retOrder->handledBy->warehouse_id)) {
+                $targetWhId = $retOrder->handledBy->warehouse_id;
+            } else {
+                $branchHint = strtolower(trim((string) ($retOrder?->branch?->name ?? ($retOrder?->shipping_address_snapshot['store'] ?? ''))));
+                if ($branchHint !== '') {
+                    foreach ($warehouses as $wh) {
+                        $whLower = strtolower(trim((string) $wh->name));
+                        if ($whLower !== '' && (str_contains($whLower, $branchHint) || str_contains($branchHint, $whLower))) {
+                            $targetWhId = $wh->id;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            $rawVendor = $retItem->getRawOriginal('vendor_name');
+            $vendorDisplay = (!empty($rawVendor) && $rawVendor !== 'Vendor tidak ditemukan')
+                ? $rawVendor
+                : ($psn?->vendor?->vendor_name ?? 'Tidak ada');
+
+            $hppVal = abs((float) ($retItem->unit_hpp ?: ($psn?->hpp ?? 0)));
+
+            $entry = [
+                'serial_number' => $sn,
+                'hpp' => $hppVal,
+                'vendor_name' => $vendorDisplay,
+                'receipt_date' => $psn?->receipt_date,
+                'is_return' => true,
+                'return_order_number' => $retOrder?->order_number,
+                'return_date' => $retOrder?->order_date
+                    ? \Carbon\Carbon::parse($retOrder->order_date)->format('d/m/Y')
+                    : $retItem->created_at?->format('d/m/Y'),
+                'return_notes' => $retOrder?->notes,
+            ];
+
+            if ($targetWhId !== null) {
+                $buckets[$targetWhId][] = $entry;
+            } else {
+                $buckets['__unmapped__'][] = $entry;
+            }
+        }
+
+        return $buckets;
     }
 
     public function render()
