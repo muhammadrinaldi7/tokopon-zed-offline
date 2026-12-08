@@ -192,6 +192,13 @@ class Form extends Component
         }));
     }
 
+    public function resetSkus()
+    {
+        $this->selected_skus = [];
+        $this->search_sku = '';
+        $this->sku_search_results = [];
+    }
+
     // ─── Bundle SKU (produk pendamping yang dapat diskon tambahan) ───
 
     public function updatedSearchBundleSku()
@@ -221,6 +228,13 @@ class Form extends Component
         $this->selected_bundle_skus = array_values(array_filter($this->selected_bundle_skus, function ($item) use ($sku) {
             return $item['sku'] !== $sku;
         }));
+    }
+
+    public function resetBundleSkus()
+    {
+        $this->selected_bundle_skus = [];
+        $this->search_bundle_sku = '';
+        $this->bundle_sku_search_results = [];
     }
 
     public function save()

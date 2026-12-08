@@ -496,11 +496,27 @@
 
                         {{-- Bundle Reward Products --}}
                         <div>
-                            <label class="block text-sm font-bold text-amber-900 mb-2">
-                                Produk Pendamping (Bundle)
-                            </label>
-                            <p class="text-xs text-amber-700 mb-3">Pilih produk yang akan mendapat potongan diskon
-                                tambahan di atas JIKA produk utama dibeli.</p>
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+                                <div>
+                                    <label class="block text-sm font-bold text-amber-900">
+                                        Produk Pendamping (Bundle)
+                                    </label>
+                                    <p class="text-xs text-amber-700 mt-0.5">Pilih produk yang akan mendapat potongan diskon
+                                        tambahan di atas JIKA produk utama dibeli.</p>
+                                </div>
+                                @if (count($selected_bundle_skus) > 0)
+                                    <button type="button" wire:click="resetBundleSkus"
+                                        wire:confirm="Yakin ingin menghapus semua produk pendamping (bundle) yang dipilih?"
+                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-600 bg-white border border-red-200 hover:bg-red-50 rounded-lg transition-colors self-start sm:self-center shrink-0">
+                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                            stroke-width="2">
+                                            <path stroke-linecap="round" stroke-linejoin="round"
+                                                d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                        </svg>
+                                        Reset Semua ({{ count($selected_bundle_skus) }})
+                                    </button>
+                                @endif
+                            </div>
 
                             <div class="relative max-w-md">
                                 <input type="text" wire:model.live.debounce.300ms="search_bundle_sku"
@@ -566,11 +582,27 @@
 
                 @if (!$apply_to_all_items)
                     <div class="md:col-span-3 mt-2 bg-gray-50 rounded-xl p-4 border border-gray-200">
-                        <label class="block text-sm font-bold text-gray-700 mb-2">
-                            Pilih Barang yang Berlaku (Pilih produk/SKU Utama)
-                        </label>
-                        <p class="text-xs text-gray-500 mb-3">Produk-produk ini yang akan menjadi trigger validasi
-                            promo dan mendapatkan diskon utama.</p>
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                            <div>
+                                <label class="block text-sm font-bold text-gray-700">
+                                    Pilih Barang yang Berlaku (Pilih produk/SKU Utama)
+                                </label>
+                                <p class="text-xs text-gray-500 mt-0.5">Produk-produk ini yang akan menjadi trigger validasi
+                                    promo dan mendapatkan diskon utama.</p>
+                            </div>
+                            @if (count($selected_skus) > 0)
+                                <button type="button" wire:click="resetSkus"
+                                    wire:confirm="Yakin ingin menghapus semua barang yang dipilih?"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-600 bg-white border border-red-200 hover:bg-red-50 rounded-lg transition-colors self-start sm:self-center shrink-0">
+                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                        stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round"
+                                            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                    </svg>
+                                    Reset Semua ({{ count($selected_skus) }})
+                                </button>
+                            @endif
+                        </div>
 
                         <div class="relative max-w-md">
                             <input type="text" wire:model.live.debounce.300ms="search_sku"
