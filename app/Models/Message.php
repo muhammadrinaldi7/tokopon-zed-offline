@@ -25,7 +25,8 @@ class Message extends Model implements HasMedia
 
     public function registerMediaCollections(): void
     {
-        $this->addMediaCollection('attachments');
+        $this->addMediaCollection('attachments')
+            ->useDisk(config('media-library.operational_disk_name', 'public'));
     }
 
     public function user()

@@ -89,7 +89,7 @@ class BannerManager extends Component
         $finalImageUrl = $this->existingImageUrl;
 
         if ($this->imageFile) {
-            $diskName = config('media-library.disk_name', 'r2');
+            $diskName = config('media-library.catalog_disk_name', 'public');
             $fileName = 'banner-' . time() . '-' . uniqid() . '.' . $this->imageFile->getClientOriginalExtension();
             $path = $this->imageFile->storeAs('banners', $fileName, $diskName);
             $finalImageUrl = Storage::disk($diskName)->url($path);

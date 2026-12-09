@@ -30,6 +30,7 @@ class Brand extends Model implements HasMedia
     public function registerMediaCollections(): void
     {
         $this->addMediaCollection('logo')
+            ->useDisk(config('media-library.catalog_disk_name', 'public'))
             ->singleFile();
     }
 }

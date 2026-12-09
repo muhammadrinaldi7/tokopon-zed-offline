@@ -26,10 +26,14 @@ class ProductAccurate extends Model implements HasMedia
 
     public function registerMediaCollections(): void
     {
+        $catalogDisk = config('media-library.catalog_disk_name', 'public');
+
         $this->addMediaCollection('cover')
+            ->useDisk($catalogDisk)
             ->singleFile();
 
-        $this->addMediaCollection('gallery');
+        $this->addMediaCollection('gallery')
+            ->useDisk($catalogDisk);
     }
 
     public function registerMediaConversions(?Media $media = null): void

@@ -35,6 +35,14 @@ return [
     'disk_name' => env('MEDIA_DISK', 'public'),
 
     /*
+     * 2-Zone Media Disk Routing:
+     * - catalog_disk_name: Gambar katalog & toko online (e.g. 'r2' di production)
+     * - operational_disk_name: Foto operasional internal seperti SellPhone, QC, Bukti Bayar (e.g. 'public' di local server)
+     */
+    'catalog_disk_name' => env('CATALOG_MEDIA_DISK', env('MEDIA_DISK', 'public')),
+    'operational_disk_name' => env('OPERATIONAL_MEDIA_DISK', 'public'),
+
+    /*
      * The maximum file size of an item in bytes.
      * Adding a larger file will result in an exception.
      */

@@ -63,7 +63,11 @@ class TradeIn extends Model implements HasMedia
 
     public function registerMediaCollections(): void
     {
-        $this->addMediaCollection('photos');
-        $this->addMediaCollection('admin_inspection_photos');
+        $operationalDisk = config('media-library.operational_disk_name', 'public');
+
+        $this->addMediaCollection('photos')
+            ->useDisk($operationalDisk);
+        $this->addMediaCollection('admin_inspection_photos')
+            ->useDisk($operationalDisk);
     }
 }

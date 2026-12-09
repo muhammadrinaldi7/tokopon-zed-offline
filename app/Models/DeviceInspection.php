@@ -98,6 +98,7 @@ class DeviceInspection extends Model implements HasMedia
      */
     public function registerMediaCollections(): void
     {
-        $this->addMediaCollection('qc_photos');
+        $this->addMediaCollection('qc_photos')
+            ->useDisk(config('media-library.operational_disk_name', 'public'));
     }
 }

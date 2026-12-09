@@ -19,7 +19,9 @@ class OrderPayment extends Model implements HasMedia
 
     public function registerMediaCollections(): void
     {
-        $this->addMediaCollection('payment_proof')->singleFile();
+        $this->addMediaCollection('payment_proof')
+            ->useDisk(config('media-library.operational_disk_name', 'public'))
+            ->singleFile();
     }
 
     public function order()

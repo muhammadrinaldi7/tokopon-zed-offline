@@ -46,6 +46,7 @@ class SecondProductVariant extends Model implements HasMedia
     public function registerMediaCollections(): void
     {
         $this->addMediaCollection('variant_image')
+            ->useDisk(config('media-library.catalog_disk_name', 'public'))
             ->singleFile();
     }
 
