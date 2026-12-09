@@ -10,6 +10,13 @@ use Illuminate\Http\Request;
 
 class PublicTradeInController extends Controller
 {
+    private const MEDIA_RELATIONS = [
+        'media',
+        'product.media',
+        'productVariants.media',
+        'secondProductVariants.media',
+    ];
+
     public function __construct(protected SettingService $settingService) {}
 
     /**
@@ -130,7 +137,8 @@ class PublicTradeInController extends Controller
         $this->applyExcludeAccessories($query, $excludeAccessories);
         $query = $this->applySmartSearch($query, $search);
 
-        $rawDevices = $query->orderBy('name')
+        $rawDevices = $query->with(self::MEDIA_RELATIONS)
+            ->orderBy('name')
             ->take($limit)
             ->get([
                 'id',
@@ -185,6 +193,7 @@ class PublicTradeInController extends Controller
                     $isSecond = ($rep->business_unit_id == 2)
                         || (stripos((string) $rep->categoryName, 'SECOND') !== false)
                         || (stripos((string) $rep->name, '2ND') !== false);
+                    $mediaData = $this->resolveGroupMedia($group, $rep);
 
                     return [
                         'id' => $rep->id,
@@ -203,6 +212,9 @@ class PublicTradeInController extends Controller
                         'available_colors' => $colors,
                         'buy_price' => $effectiveBuyPrice,
                         'formatted_buy_price' => 'Rp ' . number_format($effectiveBuyPrice, 0, ',', '.'),
+                        'image_url' => $mediaData['image_url'],
+                        'thumbnail_url' => $mediaData['thumbnail_url'],
+                        'gallery' => $mediaData['gallery'],
                     ];
                 })
                 ->values();
@@ -216,6 +228,7 @@ class PublicTradeInController extends Controller
                 $isSecond = ($device->business_unit_id == 2)
                     || (stripos((string) $device->categoryName, 'SECOND') !== false)
                     || (stripos((string) $device->name, '2ND') !== false);
+                $mediaData = $this->resolveDeviceMedia($device);
 
                 return [
                     'id' => $device->id,
@@ -234,6 +247,9 @@ class PublicTradeInController extends Controller
                     'available_colors' => $attrs['color'] ? [$attrs['color']] : [],
                     'buy_price' => $effectiveBuyPrice,
                     'formatted_buy_price' => 'Rp ' . number_format($effectiveBuyPrice, 0, ',', '.'),
+                    'image_url' => $mediaData['image_url'],
+                    'thumbnail_url' => $mediaData['thumbnail_url'],
+                    'gallery' => $mediaData['gallery'],
                 ];
             })->filter(fn($item) => $item['buy_price'] > 0)->values();
         }
@@ -316,7 +332,8 @@ class PublicTradeInController extends Controller
 
         $query = $this->applySmartSearch($query, $search);
 
-        $rawDevices = $query->orderBy('name')
+        $rawDevices = $query->with(self::MEDIA_RELATIONS)
+            ->orderBy('name')
             ->take($limit)
             ->get([
                 'id',
@@ -379,6 +396,7 @@ class PublicTradeInController extends Controller
                     $cleanName = $shouldUseColorlessName
                         ? $attrs['short_name']
                         : (string) preg_replace('/^(HP\s+2ND\s+|HP\s+SECOND\s+|HP\s+)/i', '', $rep->name);
+                    $mediaData = $this->resolveGroupMedia($group, $rep);
 
                     return [
                         'id' => $rep->id,
@@ -397,6 +415,9 @@ class PublicTradeInController extends Controller
                         'price_source' => $chosen['price_source'],
                         'base_price' => $effectivePrice,
                         'formatted_base_price' => 'Rp ' . number_format($effectivePrice, 0, ',', '.'),
+                        'image_url' => $mediaData['image_url'],
+                        'thumbnail_url' => $mediaData['thumbnail_url'],
+                        'gallery' => $mediaData['gallery'],
                     ];
                 })
                 ->values();
@@ -415,6 +436,7 @@ class PublicTradeInController extends Controller
                 $isUsingMarkedUpAccurate = ($device->business_unit_id == 2)
                     && !$isUsingCustom
                     && $accurateMarkupPercent > 0;
+                $mediaData = $this->resolveDeviceMedia($device);
 
                 return [
                     'id' => $device->id,
@@ -435,6 +457,9 @@ class PublicTradeInController extends Controller
                         : ($isUsingMarkedUpAccurate ? 'accurate_markup' : 'accurate'),
                     'base_price' => $effectivePrice,
                     'formatted_base_price' => 'Rp ' . number_format($effectivePrice, 0, ',', '.'),
+                    'image_url' => $mediaData['image_url'],
+                    'thumbnail_url' => $mediaData['thumbnail_url'],
+                    'gallery' => $mediaData['gallery'],
                 ];
             })->filter(fn($item) => $item['base_price'] > 0)->values();
         }
@@ -466,9 +491,9 @@ class PublicTradeInController extends Controller
         ]);
 
         /** @var ProductAccurate $oldDevice */
-        $oldDevice = ProductAccurate::findOrFail($request->input('old_device_id'));
+        $oldDevice = ProductAccurate::with(self::MEDIA_RELATIONS)->findOrFail($request->input('old_device_id'));
         /** @var ProductAccurate $targetDevice */
-        $targetDevice = ProductAccurate::findOrFail($request->input('target_device_id'));
+        $targetDevice = ProductAccurate::with(self::MEDIA_RELATIONS)->findOrFail($request->input('target_device_id'));
 
         $secondPriceSource = (string) $this->settingService->get('tradein_second_price_source', 'custom_fallback');
         $accurateMarkupPercent = max(0.0, (float) $this->settingService->get('tradein_second_accurate_markup_percent', 0));
@@ -515,6 +540,9 @@ class PublicTradeInController extends Controller
 
         $whatsappUrl = "https://wa.me/{$waNumber}?text=" . rawurlencode($waText);
 
+        $oldMedia = $this->resolveDeviceMedia($oldDevice);
+        $targetMedia = $this->resolveDeviceMedia($targetDevice);
+
         return response()->json([
             'status' => 'success',
             'data' => [
@@ -526,6 +554,9 @@ class PublicTradeInController extends Controller
                     'proyek' => $oldProyekLabel,
                     'buy_price' => $oldPrice,
                     'formatted_buy_price' => 'Rp ' . number_format($oldPrice, 0, ',', '.'),
+                    'image_url' => $oldMedia['image_url'],
+                    'thumbnail_url' => $oldMedia['thumbnail_url'],
+                    'gallery' => $oldMedia['gallery'],
                 ],
                 'target_device' => [
                     'id' => $targetDevice->id,
@@ -537,6 +568,9 @@ class PublicTradeInController extends Controller
                     'target_type_label' => $targetTypeLabel,
                     'base_price' => $targetPrice,
                     'formatted_base_price' => 'Rp ' . number_format($targetPrice, 0, ',', '.'),
+                    'image_url' => $targetMedia['image_url'],
+                    'thumbnail_url' => $targetMedia['thumbnail_url'],
+                    'gallery' => $targetMedia['gallery'],
                 ],
                 'calculation' => [
                     'old_price' => $oldPrice,
@@ -555,7 +589,7 @@ class PublicTradeInController extends Controller
     public function getSingleDevicePrice($id): JsonResponse
     {
         /** @var ProductAccurate $device */
-        $device = ProductAccurate::findOrFail($id);
+        $device = ProductAccurate::with(self::MEDIA_RELATIONS)->findOrFail($id);
         $groupOld = (bool) $this->settingService->get('tradein_group_old_devices', true);
         $attrs = ProductAccurate::parseTradeInAttributes($device->name, $device->proyek, $device->business_unit_id);
 
@@ -576,6 +610,8 @@ class PublicTradeInController extends Controller
 
         $whatsappUrl = "https://wa.me/{$waNumber}?text=" . rawurlencode($waText);
 
+        $mediaData = $this->resolveDeviceMedia($device);
+
         return response()->json([
             'status' => 'success',
             'data' => [
@@ -587,6 +623,9 @@ class PublicTradeInController extends Controller
                 'proyek' => $proyekLabel,
                 'buy_price' => $buyPrice,
                 'formatted_buy_price' => 'Rp ' . number_format($buyPrice, 0, ',', '.'),
+                'image_url' => $mediaData['image_url'],
+                'thumbnail_url' => $mediaData['thumbnail_url'],
+                'gallery' => $mediaData['gallery'],
                 'whatsapp_url' => $whatsappUrl,
             ],
         ]);
@@ -858,5 +897,100 @@ class PublicTradeInController extends Controller
                     }
                 });
         });
+    }
+
+    /**
+     * Safely resolve media URL (guards against missing/misconfigured remote disk drivers).
+     */
+    private function safeMediaUrl($media, string $conversion = ''): ?string
+    {
+        if (!$media) {
+            return null;
+        }
+
+        try {
+            $url = $media->getFullUrl($conversion);
+            return $url !== '' ? $url : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Resolve primary image, thumbnail, and gallery URLs for a single ProductAccurate.
+     */
+    private function resolveDeviceMedia(ProductAccurate $device): array
+    {
+        $primaryMedia = $device->getFirstMedia('cover')
+            ?? $device->getFirstMedia('gallery')
+            ?? $device->product?->getFirstMedia('cover')
+            ?? $device->productVariants->first()?->getFirstMedia('variant_image')
+            ?? $device->secondProductVariants->first()?->getFirstMedia('variant_image');
+
+        $imageUrl = $this->safeMediaUrl($primaryMedia);
+        $thumbnailUrl = ($primaryMedia && $primaryMedia->hasGeneratedConversion('thumb'))
+            ? ($this->safeMediaUrl($primaryMedia, 'thumb') ?: $imageUrl)
+            : $imageUrl;
+
+        $gallery = [];
+        foreach ($device->getMedia('cover') as $m) {
+            $gallery[] = $this->safeMediaUrl($m);
+        }
+        foreach ($device->getMedia('gallery') as $m) {
+            $gallery[] = $this->safeMediaUrl($m);
+        }
+        if ($device->product) {
+            foreach ($device->product->getMedia('cover') as $m) {
+                $gallery[] = $this->safeMediaUrl($m);
+            }
+            foreach ($device->product->getMedia('gallery') as $m) {
+                $gallery[] = $this->safeMediaUrl($m);
+            }
+        }
+        foreach ($device->productVariants as $variant) {
+            foreach ($variant->getMedia('variant_image') as $m) {
+                $gallery[] = $this->safeMediaUrl($m);
+            }
+        }
+        foreach ($device->secondProductVariants as $variant) {
+            foreach ($variant->getMedia('variant_image') as $m) {
+                $gallery[] = $this->safeMediaUrl($m);
+            }
+        }
+
+        return [
+            'image_url' => $imageUrl,
+            'thumbnail_url' => $thumbnailUrl,
+            'gallery' => array_values(array_unique(array_filter($gallery))),
+        ];
+    }
+
+    /**
+     * Resolve media for a grouped device card, falling back to sibling color variants if the chosen variant has no cover yet.
+     */
+    private function resolveGroupMedia($group, ProductAccurate $rep): array
+    {
+        $media = $this->resolveDeviceMedia($rep);
+        $gallery = $media['gallery'];
+
+        foreach ($group as $entry) {
+            $variant = $entry['model_instance'] ?? null;
+            if (!$variant instanceof ProductAccurate || $variant->id === $rep->id) {
+                continue;
+            }
+
+            $alt = $this->resolveDeviceMedia($variant);
+            if ($media['image_url'] === null && $alt['image_url'] !== null) {
+                $media['image_url'] = $alt['image_url'];
+                $media['thumbnail_url'] = $alt['thumbnail_url'];
+            }
+            if (!empty($alt['gallery'])) {
+                $gallery = array_merge($gallery, $alt['gallery']);
+            }
+        }
+
+        $media['gallery'] = array_slice(array_values(array_unique(array_filter($gallery))), 0, 10);
+
+        return $media;
     }
 }
