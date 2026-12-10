@@ -3,20 +3,22 @@
 namespace App\Http\Controllers\Api\Mobile;
 
 use App\Http\Controllers\Controller;
-use App\Models\Setting;
+use App\Services\SettingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class ConfigController extends Controller
 {
     /**
-     * Mengambil konfigurasi remote, status fitur dinamis (logistik & pembayaran), dan kontak toko.
+     * Mengambil konfigurasi remote, status fitur dinamis (logistik, pembayaran, tampilan HP Second), dan kontak toko.
      */
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, SettingService $settingService): JsonResponse
     {
-        $dynamicShipping = filter_var(Setting::where('key', 'ecommerce_dynamic_shipping')->value('value') ?? false, FILTER_VALIDATE_BOOLEAN);
-        $instantPayment = filter_var(Setting::where('key', 'ecommerce_instant_payment')->value('value') ?? false, FILTER_VALIDATE_BOOLEAN);
-        $csPhone = Setting::where('key', 'ecommerce_cs_phone')->value('value') ?? '081298765432';
+        $dynamicShipping = filter_var($settingService->get('ecommerce_dynamic_shipping', false), FILTER_VALIDATE_BOOLEAN);
+        $instantPayment = filter_var($settingService->get('ecommerce_instant_payment', false), FILTER_VALIDATE_BOOLEAN);
+        $csPhone = (string) $settingService->get('ecommerce_cs_phone', '081298765432');
+        $rawSecondMode = (string) $settingService->get('ecommerce_second_display_mode', 'per_imei');
+        $secondDisplayMode = in_array($rawSecondMode, ['per_imei', 'grouped_sku'], true) ? $rawSecondMode : 'per_imei';
 
         return response()->json([
             'success' => true,
@@ -28,6 +30,8 @@ class ConfigController extends Controller
                     'dynamic_shipping_enabled' => $dynamicShipping,
                     // Toggle Pembayaran Instan: false = Manual Transfer Saja, true = Xendit QRIS/VA Otomatis
                     'instant_payment_enabled' => $instantPayment,
+                    // Mode Tampilan Katalog HP Second: 'per_imei' (1 kartu = 1 unit fisik) | 'grouped_sku' (1 kartu = 1 model + pilih unit di detail)
+                    'second_unit_display_mode' => $secondDisplayMode,
                     'manual_transfer_enabled' => true,
                     'guest_checkout_enabled' => true,
                     'trade_in_enabled' => true,

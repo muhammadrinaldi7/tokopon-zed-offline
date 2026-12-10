@@ -55,9 +55,13 @@ class EcommerceSettingsController extends Controller
                     $opDays = [1, 2, 3, 4, 5, 6, 7];
                 }
 
+                $rawSecondMode = (string) $settingService->get('ecommerce_second_display_mode', 'per_imei');
+                $secondDisplayMode = in_array($rawSecondMode, ['per_imei', 'grouped_sku'], true) ? $rawSecondMode : 'per_imei';
+
                 $globalSettings = [
                     'dynamic_shipping' => filter_var($settingService->get('ecommerce_dynamic_shipping', false), FILTER_VALIDATE_BOOLEAN),
                     'instant_payment' => filter_var($settingService->get('ecommerce_instant_payment', false), FILTER_VALIDATE_BOOLEAN),
+                    'ecommerce_second_display_mode' => $secondDisplayMode,
                     'cs_phone' => (string) $settingService->get('ecommerce_cs_phone', '081298765432'),
                     'crm_auto_reopen_after_won' => filter_var($settingService->get('crm_auto_reopen_after_won', true), FILTER_VALIDATE_BOOLEAN),
                     'crm_repeat_lead_cooldown_minutes' => (int) $settingService->get('crm_repeat_lead_cooldown_minutes', 120),
@@ -139,6 +143,7 @@ class EcommerceSettingsController extends Controller
                 $globalSettings = [
                     'dynamic_shipping' => false,
                     'instant_payment' => false,
+                    'ecommerce_second_display_mode' => 'per_imei',
                     'cs_phone' => '081298765432',
                 ];
                 $referralSettings = [
@@ -540,6 +545,7 @@ class EcommerceSettingsController extends Controller
             'cs_phone' => 'required|string|max:20',
             'dynamic_shipping' => 'boolean',
             'instant_payment' => 'boolean',
+            'ecommerce_second_display_mode' => 'nullable|in:per_imei,grouped_sku',
             'crm_auto_reopen_after_won' => 'nullable|boolean',
             'crm_repeat_lead_cooldown_minutes' => 'nullable|integer|min:0|max:10080',
             'crm_auto_unassign_on_reopen' => 'nullable|boolean',
@@ -561,6 +567,9 @@ class EcommerceSettingsController extends Controller
         $settingService->set('ecommerce_cs_phone', $validated['cs_phone']);
         $settingService->set('ecommerce_dynamic_shipping', !empty($validated['dynamic_shipping']) ? '1' : '0');
         $settingService->set('ecommerce_instant_payment', !empty($validated['instant_payment']) ? '1' : '0');
+        if (!empty($validated['ecommerce_second_display_mode'])) {
+            $settingService->set('ecommerce_second_display_mode', $validated['ecommerce_second_display_mode'], 'string');
+        }
         if (array_key_exists('crm_auto_reopen_after_won', $validated)) {
             $settingService->set('crm_auto_reopen_after_won', $validated['crm_auto_reopen_after_won'] ? '1' : '0', 'boolean', 'crm');
         }

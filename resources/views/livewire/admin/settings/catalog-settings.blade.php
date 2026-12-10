@@ -23,6 +23,18 @@
                     <p class="text-xs text-gray-400 mt-1.5">Produk dengan stok di bawah nilai ini tidak akan muncul di website.</p>
                     @error('minimumStockThreshold') <span class="text-rose-500 text-xs font-semibold mt-1 block">{{ $message }}</span> @enderror
                 </div>
+
+                <div class="pt-3 border-t border-gray-100">
+                    <label class="block text-sm font-bold text-gray-700 mb-1.5">Mode Tampilan Katalog HP Second (Web & Mobile)</label>
+                    <select wire:model="ecommerceSecondDisplayMode" class="w-full text-[15px] rounded-lg border-gray-300 px-4 py-3 shadow-sm focus:ring-4 focus:ring-[#1c69d4]/10 focus:border-[#1c69d4] transition-all bg-white">
+                        <option value="per_imei">Per-IMEI — Tampilkan 1 Kartu = 1 Unit Fisik & Harga Pasti (/second-units)</option>
+                        <option value="grouped_sku">Per-Model SKU — Kelompokkan per Seri, Harga "Mulai Dari" & Pilih IMEI di Detail</option>
+                    </select>
+                    <p class="text-xs text-gray-500 mt-1.5">
+                        Pengaturan ini langsung terbaca melalui endpoint <code>GET /api/v1/mobile/config</code> untuk mengatur tampilan tab <strong>Beli HP Second</strong> di website dan aplikasi mobile.
+                    </p>
+                    @error('ecommerceSecondDisplayMode') <span class="text-rose-500 text-xs font-semibold mt-1 block">{{ $message }}</span> @enderror
+                </div>
             </div>
         </div>
 

@@ -72,6 +72,7 @@ export default function EcommerceSettingsIndex({
         cs_phone: globalSettings?.cs_phone || '081298765432',
         dynamic_shipping: Boolean(globalSettings?.dynamic_shipping),
         instant_payment: Boolean(globalSettings?.instant_payment),
+        ecommerce_second_display_mode: globalSettings?.ecommerce_second_display_mode || 'per_imei',
         crm_auto_reopen_after_won: globalSettings?.crm_auto_reopen_after_won ?? true,
         crm_repeat_lead_cooldown_minutes: Number(globalSettings?.crm_repeat_lead_cooldown_minutes ?? 120),
         crm_auto_unassign_on_reopen: globalSettings?.crm_auto_unassign_on_reopen ?? true,
@@ -215,6 +216,7 @@ export default function EcommerceSettingsIndex({
                 cs_phone: globalSettings?.cs_phone || '081298765432',
                 dynamic_shipping: Boolean(globalSettings?.dynamic_shipping),
                 instant_payment: Boolean(globalSettings?.instant_payment),
+                ecommerce_second_display_mode: globalSettings?.ecommerce_second_display_mode || 'per_imei',
                 crm_auto_reopen_after_won: globalSettings?.crm_auto_reopen_after_won ?? true,
                 crm_repeat_lead_cooldown_minutes: Number(globalSettings?.crm_repeat_lead_cooldown_minutes ?? 120),
                 crm_auto_unassign_on_reopen: globalSettings?.crm_auto_unassign_on_reopen ?? true,
@@ -1048,6 +1050,37 @@ export default function EcommerceSettingsIndex({
                                             Otomatisasi verifikasi pembayaran dengan Midtrans / Xendit tanpa verifikasi mutasi manual.
                                         </p>
                                     </div>
+                                </div>
+
+                                {/* Mode Tampilan Katalog HP Second */}
+                                <div className="p-4 bg-emerald-50/70 rounded-2xl border border-emerald-200/80 space-y-2">
+                                    <label
+                                        htmlFor="ecommerce_second_display_mode"
+                                        className="text-xs font-bold text-emerald-950 block"
+                                    >
+                                        Mode Tampilan Katalog HP Second (Web & Mobile)
+                                    </label>
+                                    <select
+                                        id="ecommerce_second_display_mode"
+                                        value={globalForm.ecommerce_second_display_mode || 'per_imei'}
+                                        onChange={(e) =>
+                                            setGlobalForm({
+                                                ...globalForm,
+                                                ecommerce_second_display_mode: e.target.value,
+                                            })
+                                        }
+                                        className="w-full px-3.5 py-2.5 bg-white border border-emerald-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                                    >
+                                        <option value="per_imei">
+                                            Per-IMEI — 1 Kartu = 1 Unit Fisik & Harga Pasti (/second-units)
+                                        </option>
+                                        <option value="grouped_sku">
+                                            Per-Model SKU — Harga "Mulai Dari" + Pilih Unit di Detail (/products)
+                                        </option>
+                                    </select>
+                                    <p className="text-[11px] text-emerald-900/80 leading-relaxed">
+                                        Mengatur bagaimana tab <strong>Beli HP Second</strong> di website & aplikasi mobile menampilkan unit yang berbeda harga per IMEI.
+                                    </p>
                                 </div>
                             </div>
 

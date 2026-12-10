@@ -11,6 +11,7 @@ use Livewire\Component;
 class CatalogSettings extends Component
 {
     public $minimumStockThreshold = 5;
+    public string $ecommerceSecondDisplayMode = 'per_imei';
 
     // Pengaturan Dinamis API Trade-In & Harga Unit Second
     public array $tradeinOldBusinessUnitIds = [2];
@@ -33,6 +34,10 @@ class CatalogSettings extends Component
     public function mount(SettingService $settingService)
     {
         $this->minimumStockThreshold = $settingService->get('minimum_stock_threshold', 5);
+        $rawSecondMode = (string) $settingService->get('ecommerce_second_display_mode', 'per_imei');
+        $this->ecommerceSecondDisplayMode = in_array($rawSecondMode, ['per_imei', 'grouped_sku'], true)
+            ? $rawSecondMode
+            : 'per_imei';
 
         $savedBuIds = $settingService->get('tradein_old_business_unit_ids', [2]);
         if (is_array($savedBuIds) && !empty($savedBuIds)) {
@@ -87,6 +92,7 @@ class CatalogSettings extends Component
 
         $this->validate([
             'minimumStockThreshold' => 'required|integer|min:0',
+            'ecommerceSecondDisplayMode' => 'required|in:per_imei,grouped_sku',
             'tradeinOldBusinessUnitIds' => 'required|array|min:1',
             'tradeinOldBusinessUnitIds.*' => 'integer|exists:business_units,id',
             'tradeinOldPriceSource' => 'required|in:buy_fallback,buy_only',
@@ -116,6 +122,7 @@ class CatalogSettings extends Component
         ]);
 
         $settingService->set('minimum_stock_threshold', $this->minimumStockThreshold, 'integer');
+        $settingService->set('ecommerce_second_display_mode', $this->ecommerceSecondDisplayMode, 'string');
         $settingService->set('tradein_old_business_unit_ids', $this->tradeinOldBusinessUnitIds, 'json');
         $settingService->set('tradein_old_price_source', $this->tradeinOldPriceSource, 'string');
         $settingService->set('tradein_old_allowed_proyeks', $this->tradeinOldAllowedProyeks, 'json');
