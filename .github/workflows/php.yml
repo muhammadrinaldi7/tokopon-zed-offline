@@ -5,121 +5,144 @@ on:
     branches:
       - mobileapp-api
 
+concurrency:
+  group: deploy-api-vps-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v3
-
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: 8.3
-
-      - name: Cache Composer dependencies
-        uses: actions/cache@v3
-        with:
-          path: vendor
-          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
-          restore-keys: ${{ runner.os }}-composer-
-
-      - name: Install Composer Dependencies (with dev)
-        run: composer install --no-interaction --optimize-autoloader
-
-      - name: Copy .env.example to .env
-        run: cp .env.example .env
-
-      - name: Generate APP_KEY
-        run: php artisan key:generate
-
-    #   - name: Run PHPUnit tests
-    #     run: vendor/bin/phpunit
-
   deploy_vps:
-    needs: test # Menunggu deploy staging web hosting selesai
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: 🚚 Mengambil kode terbaru dari GitHub
         uses: actions/checkout@v4
 
-      # 2. Setup Node.js untuk build asset frontend (Vite)
-      - name: Setup Node.js
+      - name: ⚙️ Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      - name: 📦 Cache Composer dependencies
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
+          restore-keys: ${{ runner.os }}-composer-
+
+      - name: 🔍 Validasi Composer & boot Artisan
+        run: |
+          composer install --no-interaction --prefer-dist --optimize-autoloader
+          cp .env.example .env
+          php artisan key:generate
+          rm -f .env
+
+      - name: ⚙️ Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
 
-      # 3. Cache NPM dependencies
-      - name: Cache NPM dependencies
+      - name: 📦 Cache NPM dependencies
         uses: actions/cache@v4
         with:
           path: ~/.npm
           key: ${{ runner.os }}-node-${{ hashFiles('**/package-lock.json') }}
           restore-keys: ${{ runner.os }}-node-
 
-      # 4. Install Node dependencies & Build assets
-      - name: Install Node dependencies & Build assets
+      - name: 🏗️ Install Node dependencies & Build assets
         run: |
-          npm install
+          npm ci --prefer-offline --no-audit || npm install --no-audit
           npm run build
 
-      # 5. ZIP file ringan (Mengecualikan vendor, storage, node_modules, dan file non-produksi)
-      # Ukuran zip berkurang dari 100MB+ menjadi ~3-5MB sehingga transfer SCP hanya butuh beberapa detik
-      - name: Compress files
+      - name: 🔑 Menyiapkan SSH key deploy
+        env:
+          API_SSH_KEY: ${{ secrets.API_SSH_KEY }}
         run: |
-          zip -q -r deploy.zip . -x \
-            "node_modules/*" \
-            "vendor/*" \
-            "storage/*" \
-            ".git/*" \
-            "tests/*" \
-            ".agents/*" \
-            "artifacts/*" \
-            "scratch/*" \
-            "desain-figma/*"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$API_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
 
-      - name: 📂 Mentransfer file ke CloudPanel (via SCP)
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.API_HOST }}
-          username: ${{ secrets.API_USERNAME }}
-          key: ${{ secrets.API_SSH_KEY }}
-          port: ${{ secrets.API_PORT }}
-          source: "deploy.zip"
-          target: "/home/${{ secrets.API_USERNAME }}/htdocs/${{secrets.API_URL}}/"
+      - name: 📂 Sinkronisasi file ke CloudPanel (delta transfer via SSH)
+        env:
+          API_HOST: ${{ secrets.API_HOST }}
+          API_USERNAME: ${{ secrets.API_USERNAME }}
+          API_PORT: ${{ secrets.API_PORT }}
+          API_URL: ${{ secrets.API_URL }}
+        run: |
+          PORT="${API_PORT:-22}"
+          TARGET_DIR="/home/${API_USERNAME}/htdocs/${API_URL}"
+          SSH_OPTS=(-i "$HOME/.ssh/deploy_key" -p "${PORT}" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=15 -o ServerAliveCountMax=6 -o ConnectTimeout=30)
+
+          if ssh "${SSH_OPTS[@]}" "${API_USERNAME}@${API_HOST}" "mkdir -p '${TARGET_DIR}' && command -v rsync >/dev/null 2>&1"; then
+            rsync -az \
+              --omit-dir-times \
+              --no-perms \
+              --no-owner \
+              --no-group \
+              --exclude='.git/' \
+              --exclude='.github/' \
+              --exclude='node_modules/' \
+              --exclude='vendor/' \
+              --exclude='storage/' \
+              --exclude='public/storage' \
+              --exclude='.env' \
+              --exclude='tests/' \
+              --exclude='.agents/' \
+              --exclude='artifacts/' \
+              --exclude='scratch/' \
+              --exclude='desain-figma/' \
+              --exclude='tokopon-go/' \
+              --exclude='tokopon-web/' \
+              -e "ssh -i $HOME/.ssh/deploy_key -p ${PORT} -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=15 -o ServerAliveCountMax=6 -o ConnectTimeout=30" \
+              ./ "${API_USERNAME}@${API_HOST}:${TARGET_DIR}/"
+          else
+            echo "rsync tidak tersedia di server, menggunakan fallback streaming tar via SSH..."
+            tar \
+              --exclude='./.git' \
+              --exclude='./.github' \
+              --exclude='./node_modules' \
+              --exclude='./vendor' \
+              --exclude='./storage' \
+              --exclude='./public/storage' \
+              --exclude='./.env' \
+              --exclude='./tests' \
+              --exclude='./.agents' \
+              --exclude='./artifacts' \
+              --exclude='./scratch' \
+              --exclude='./desain-figma' \
+              --exclude='./tokopon-go' \
+              --exclude='./tokopon-web' \
+              -czf - . | ssh "${SSH_OPTS[@]}" "${API_USERNAME}@${API_HOST}" "tar -xzf - -C '${TARGET_DIR}'"
+          fi
 
       - name: ⚙️ Menjalankan perintah post-deploy di server
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.API_HOST }}
-          username: ${{ secrets.API_USERNAME }}
-          key: ${{ secrets.API_SSH_KEY }}
-          port: ${{ secrets.API_PORT }}
-          script: |
-            # Pastikan direktori root tujuan tersedia
-            mkdir -p /home/${{ secrets.API_USERNAME }}/htdocs/${{secrets.API_URL}}/
-            
-            # Pindah ke folder project
-            cd /home/${{ secrets.API_USERNAME }}/htdocs/${{secrets.API_URL}}/
-            unzip -q -o deploy.zip
-            rm deploy.zip
-            
-            # Pastikan struktur folder storage dan permissions tersedia
-            mkdir -p storage/framework/sessions storage/framework/views storage/framework/cache storage/logs bootstrap/cache
-            
-            # Pasang / perbarui vendor production langsung di server CloudPanel
-            composer install --no-dev --optimize-autoloader
-            
-            # Jalankan migrasi database otomatis (aman & idempotent)
-            php artisan migrate --force
-            
-            # Hubungkan folder storage jika belum terhubung
-            php artisan storage:link
-            
-            # Bersihkan cache lama & buat cache baru untuk production
-            php artisan optimize:clear
-            php artisan config:cache
-            php artisan event:cache
-            php artisan route:cache
-            php artisan view:cache
+        env:
+          API_HOST: ${{ secrets.API_HOST }}
+          API_USERNAME: ${{ secrets.API_USERNAME }}
+          API_PORT: ${{ secrets.API_PORT }}
+          API_URL: ${{ secrets.API_URL }}
+        run: |
+          PORT="${API_PORT:-22}"
+          TARGET_DIR="/home/${API_USERNAME}/htdocs/${API_URL}"
+          SSH_OPTS=(-i "$HOME/.ssh/deploy_key" -p "${PORT}" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=15 -o ServerAliveCountMax=6 -o ConnectTimeout=30)
+
+          ssh "${SSH_OPTS[@]}" "${API_USERNAME}@${API_HOST}" bash -s -- "${TARGET_DIR}" <<'EOF'
+          set -e
+          cd "$1"
+          rm -f deploy.zip
+          mkdir -p storage/framework/sessions storage/framework/views storage/framework/cache storage/logs bootstrap/cache
+          composer install --no-dev --no-interaction --optimize-autoloader
+          php artisan migrate --force
+          [ -L public/storage ] || php artisan storage:link || true
+          php artisan optimize:clear
+          php artisan config:cache
+          php artisan event:cache
+          php artisan route:cache
+          php artisan view:cache
+          EOF
+
+      - name: 🧹 Hapus SSH key sementara
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
