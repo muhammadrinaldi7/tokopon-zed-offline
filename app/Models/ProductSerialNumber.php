@@ -8,6 +8,12 @@ class ProductSerialNumber extends Model
 {
     protected $guarded = ['id'];
 
+    protected $casts = [
+        'hpp' => 'decimal:2',
+        'sell_price' => 'decimal:2',
+        'sell_price_updated_at' => 'datetime',
+    ];
+
     public function warehouse()
     {
         return $this->belongsTo(Warehouse::class);
@@ -36,6 +42,55 @@ class ProductSerialNumber extends Model
     public function productAccurate()
     {
         return $this->belongsTo(ProductAccurate::class);
+    }
+
+    public function sellPriceUpdatedBy()
+    {
+        return $this->belongsTo(User::class, 'sell_price_updated_by');
+    }
+
+    public function inspections()
+    {
+        return $this->hasMany(DeviceInspection::class, 'imei', 'serial_number');
+    }
+
+    public function sellPhone()
+    {
+        return $this->hasOne(SellPhone::class, 'imei', 'serial_number')->latestOfMany();
+    }
+
+    public function approvalRequests()
+    {
+        return $this->morphMany(ApprovalRequest::class, 'approvable');
+    }
+
+    /**
+     * Cek apakah unit IMEI ini sudah memiliki harga jual khusus yang valid (> 0).
+     */
+    public function hasCustomSellPrice(): bool
+    {
+        return $this->sell_price !== null && (float) $this->sell_price > 0;
+    }
+
+    /**
+     * Harga jual efektif unit: utamakan sell_price per IMEI, fallback ke base_price SKU.
+     */
+    public function getEffectiveSellPriceAttribute(): float
+    {
+        if ($this->hasCustomSellPrice()) {
+            return (float) $this->sell_price;
+        }
+
+        return (float) $this->base_price;
+    }
+
+    /**
+     * Scope unit fisik yang sudah siap ditayangkan online (sell_price sudah diisi > 0).
+     */
+    public function scopePricedForOnline($query)
+    {
+        return $query->whereNotNull('product_serial_numbers.sell_price')
+            ->where('product_serial_numbers.sell_price', '>', 0);
     }
 
     public function getProductNameAttribute()

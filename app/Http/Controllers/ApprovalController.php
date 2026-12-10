@@ -90,6 +90,9 @@ class ApprovalController extends Controller
             }
         } elseif ($approval->approvable_type === \App\Models\Warranty::class && $approval->approvable) {
             $orderInfo = "SN: " . $approval->approvable->serial_number;
+        } elseif ($approval->approvable_type === \App\Models\ProductSerialNumber::class && $approval->approvable) {
+            $prodName = $approval->approvable->product_name ?? ($approval->payload['product_name'] ?? $approval->approvable->item_no);
+            $orderInfo = "{$prodName} (IMEI: {$approval->approvable->serial_number})";
         } elseif (!empty($approval->payload['serial_number'])) {
             $orderInfo = "SN: " . $approval->payload['serial_number'];
         }
@@ -260,6 +263,9 @@ class ApprovalController extends Controller
                         if ($adj->target_product_name) {
                             $orderInfo .= " utk {$adj->target_product_name}";
                         }
+                    } elseif ($approval->approvable_type === \App\Models\ProductSerialNumber::class && $approval->approvable) {
+                        $prodName = $approval->approvable->product_name ?? ($approval->payload['product_name'] ?? $approval->approvable->item_no);
+                        $orderInfo = "{$prodName} (IMEI: {$approval->approvable->serial_number})";
                     }
                     $cabang = $approval->branch?->name ?? ($approval->requestedBy?->branch?->name ?? '-');
                     $waktu = $approval->created_at->format('d M Y H:i');

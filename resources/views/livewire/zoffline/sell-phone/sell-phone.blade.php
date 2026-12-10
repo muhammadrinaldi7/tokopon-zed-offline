@@ -1547,6 +1547,33 @@
                             </div>
                         </div>
                     </div>
+
+                    {{-- Input Opsional Rencana Harga Jual Per-IMEI --}}
+                    <div class="mt-4 bg-neutral-50 rounded-3xl p-5 border border-neutral-200/80">
+                        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                            <div>
+                                <label for="target_sell_price" class="text-xs font-black text-neutral-800 uppercase tracking-wider flex items-center gap-1.5">
+                                    <span>Rencana Harga Jual Toko (Opsional)</span>
+                                    <span class="px-2 py-0.5 text-[10px] font-bold bg-indigo-100 text-indigo-700 rounded-full normal-case">Per-IMEI</span>
+                                </label>
+                                <p class="text-[11px] text-neutral-500 mt-1">
+                                    Otomatis dipasang ke stok IMEI setelah pembayaran selesai. Unit second akan ditahan dari katalog online hingga harga jual terisi.
+                                </p>
+                            </div>
+                            <div class="w-full md:w-64 shrink-0">
+                                <div class="relative">
+                                    <span class="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-bold text-neutral-400">Rp</span>
+                                    <input id="target_sell_price" type="text" inputmode="numeric"
+                                        wire:model.live.debounce.300ms="target_sell_price"
+                                        placeholder="Contoh: 11500000"
+                                        class="w-full pl-10 pr-4 py-3 bg-white border border-neutral-200 rounded-2xl text-sm font-bold text-neutral-900 focus:ring-2 focus:ring-[#A28153]/30 focus:border-[#A28153] outline-none">
+                                </div>
+                                @error('target_sell_price')
+                                    <p class="text-[11px] text-rose-600 font-semibold mt-1">{{ $message }}</p>
+                                @enderror
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
 

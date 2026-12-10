@@ -12,6 +12,7 @@ use App\Approvals\Handlers\StockOpnameApprovalHandler;
 use App\Approvals\Handlers\WarrantyReplacementHandler;
 use App\Approvals\Handlers\WarrantyExtraClaimHandler;
 use App\Approvals\Handlers\SwitchWarrantyApprovalHandler;
+use App\Approvals\Handlers\UnitBelowHppPriceHandler;
 use App\Http\Controllers\ApprovalController;
 use App\Models\ApprovalRequest;
 use App\Models\ApprovalRule;
@@ -38,6 +39,7 @@ class ApprovalService
         'STOCK_OPNAME_REPORT'  => StockOpnameApprovalHandler::class,
         'STOCK_ADJUSTMENT'     => StockAdjustmentApprovalHandler::class,
         'SWITCH_WARRANTY'      => SwitchWarrantyApprovalHandler::class,
+        'UNIT_BELOW_HPP_PRICE' => UnitBelowHppPriceHandler::class,
     ];
 
     /**

@@ -6,6 +6,7 @@ use App\Models\DeviceInspection;
 use App\Models\OnlineStockReservation;
 use App\Models\ProductAccurate;
 use App\Models\ProductSerialNumber;
+use App\Models\SellPhone;
 
 class SecondUnitShowcaseService
 {
@@ -36,7 +37,10 @@ class SecondUnitShowcaseService
         }
 
         $upperName = strtoupper((string) ($product->name ?? ''));
-        return str_contains($upperName, 'HP 2ND') || str_contains($upperName, 'SECOND');
+        $upperCat = strtoupper((string) ($product->categoryName ?? ''));
+        return str_contains($upperName, 'HP 2ND')
+            || str_contains($upperName, 'SECOND')
+            || str_contains($upperCat, 'SECOND');
     }
 
     /**
@@ -61,17 +65,19 @@ class SecondUnitShowcaseService
             return [];
         }
 
-        // Ambil SN yang sedang terkunci di reservasi aktif agar tidak ditawarkan ke customer lain
+        // Ambil semua SN yang sedang terkunci di reservasi aktif agar tidak ditawarkan ke customer lain
         $reservedSnIds = OnlineStockReservation::query()
             ->active()
-            ->where('product_accurate_id', $product->id)
             ->whereNotNull('product_serial_number_id')
             ->pluck('product_serial_number_id')
             ->map(fn($id) => (int) $id)
             ->all();
 
+        // Hanya unit yang sudah diisi sell_price > 0 yang siap tayang online
         $snQuery = ProductSerialNumber::with('warehouse')
             ->where('status', 'Available')
+            ->whereNotNull('sell_price')
+            ->where('sell_price', '>', 0)
             ->where(function ($q) use ($product) {
                 $q->where('product_accurate_id', $product->id);
                 if (!empty($product->item_no)) {
@@ -112,10 +118,22 @@ class SecondUnitShowcaseService
             ->groupBy('imei')
             ->map(fn($group) => $group->first());
 
-        return $serialNumbers->map(function (ProductSerialNumber $sn) use ($inspectionsByImei) {
+        $sellPhonesByImei = SellPhone::whereIn('imei', $imeis)
+            ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
+            ->latest('id')
+            ->get()
+            ->groupBy('imei')
+            ->map(fn($group) => $group->first());
+
+        $skuBasePrice = (float) ($product->base_price ?? 0);
+
+        return $serialNumbers->map(function (ProductSerialNumber $sn) use ($inspectionsByImei, $sellPhonesByImei, $skuBasePrice) {
             /** @var DeviceInspection|null $inspection */
             $inspection = $inspectionsByImei->get($sn->serial_number);
+            /** @var SellPhone|null $sellPhone */
+            $sellPhone = $sellPhonesByImei->get($sn->serial_number);
             $qcProfile = $this->formatInspectionForCustomer($inspection);
+            $unitPrice = (float) $sn->sell_price;
 
             return [
                 'unit_id' => $sn->id,
@@ -126,6 +144,10 @@ class SecondUnitShowcaseService
                 'warehouse_city' => $sn->warehouse?->city,
                 'allow_store_pickup' => (bool) ($sn->warehouse?->allow_store_pickup ?? false),
                 'allow_online_delivery' => (bool) ($sn->warehouse?->allow_online_delivery ?? false),
+                'price' => $unitPrice,
+                'formatted_price' => 'Rp ' . number_format($unitPrice, 0, ',', '.'),
+                'sku_base_price' => $skuBasePrice,
+                'price_notes' => $sn->price_notes,
                 'qc_status' => $sn->qc_status,
                 'receipt_date' => $sn->receipt_date,
                 'has_qc_report' => $qcProfile['has_qc_report'],
@@ -137,10 +159,134 @@ class SecondUnitShowcaseService
                 'total_items' => $qcProfile['total_items'],
                 'noted_issues' => $qcProfile['noted_issues'],
                 'inspector_notes' => $qcProfile['inspector_notes'],
+                'sell_phone_minus' => $sellPhone?->minus_desc,
                 'inspected_at' => $qcProfile['inspected_at'],
                 'qc_photos' => $qcProfile['qc_photos'],
             ];
         })->values()->all();
+    }
+
+    /**
+     * Hitung metrik harga (min/max) dan stok ATP unit second yang sudah siap jual (sell_price > 0)
+     * secara batch untuk listing katalog produk per-SKU tanpa N+1 query.
+     *
+     * @param array<int> $secondProductIds
+     * @param array<int> $deliveryWarehouseIds
+     * @param array<int> $pickupWarehouseIds
+     * @return array<int, array{min_price: float, max_price: float, has_varied_price: bool, delivery_stock: int, pickup_stock_total: int, available_warehouse_count: int, per_warehouse: array<int, int>}>
+     */
+    public function getBatchPricedSecondMetrics(
+        array $secondProductIds,
+        array $deliveryWarehouseIds,
+        array $pickupWarehouseIds
+    ): array {
+        if (empty($secondProductIds)) {
+            return [];
+        }
+
+        $allWarehouseIds = array_values(array_unique(array_merge($deliveryWarehouseIds, $pickupWarehouseIds)));
+        if (empty($allWarehouseIds)) {
+            return [];
+        }
+
+        $products = ProductAccurate::whereIn('id', $secondProductIds)
+            ->get(['id', 'item_no', 'business_unit_id', 'base_price'])
+            ->keyBy('id');
+
+        if ($products->isEmpty()) {
+            return [];
+        }
+
+        $itemNos = $products->pluck('item_no')->filter()->unique()->values()->all();
+        $reservedSnIds = OnlineStockReservation::query()
+            ->active()
+            ->whereNotNull('product_serial_number_id')
+            ->pluck('product_serial_number_id')
+            ->map(fn($id) => (int) $id)
+            ->all();
+
+        $snRows = ProductSerialNumber::query()
+            ->where('status', 'Available')
+            ->whereNotNull('sell_price')
+            ->where('sell_price', '>', 0)
+            ->whereIn('warehouse_id', $allWarehouseIds)
+            ->when(!empty($reservedSnIds), fn($q) => $q->whereNotIn('id', $reservedSnIds))
+            ->where(function ($q) use ($secondProductIds, $itemNos) {
+                $q->whereIn('product_accurate_id', $secondProductIds);
+                if (!empty($itemNos)) {
+                    $q->orWhereIn('item_no', $itemNos);
+                }
+            })
+            ->get(['id', 'product_accurate_id', 'item_no', 'business_unit_id', 'warehouse_id', 'sell_price']);
+
+        // Lookup cepat SKU+BU -> product_accurate_id untuk SN lama yang product_accurate_id-nya masih null
+        $skuBuMap = [];
+        foreach ($products as $p) {
+            if (!empty($p->item_no)) {
+                $skuBuMap[$p->item_no . '|' . ($p->business_unit_id ?? 0)] = (int) $p->id;
+            }
+        }
+
+        $grouped = [];
+        foreach ($snRows as $sn) {
+            $pId = $sn->product_accurate_id && $products->has((int) $sn->product_accurate_id)
+                ? (int) $sn->product_accurate_id
+                : ($skuBuMap[$sn->item_no . '|' . ($sn->business_unit_id ?? 0)] ?? null);
+
+            if (!$pId) {
+                continue;
+            }
+            $grouped[$pId][] = $sn;
+        }
+
+        // Hitung juga reservasi pool-level jika ada
+        $poolReservations = OnlineStockReservation::query()
+            ->active()
+            ->whereNull('product_serial_number_id')
+            ->whereIn('product_accurate_id', $secondProductIds)
+            ->selectRaw('product_accurate_id, SUM(qty) as total_reserved')
+            ->groupBy('product_accurate_id')
+            ->pluck('total_reserved', 'product_accurate_id');
+
+        $result = [];
+        foreach ($secondProductIds as $pId) {
+            $pId = (int) $pId;
+            $unitRows = $grouped[$pId] ?? [];
+            $perWh = [];
+            $prices = [];
+            $deliverySum = 0;
+            $pickupSum = 0;
+
+            foreach ($unitRows as $sn) {
+                $wId = (int) $sn->warehouse_id;
+                $perWh[$wId] = ($perWh[$wId] ?? 0) + 1;
+                $prices[] = (float) $sn->sell_price;
+
+                if (in_array($wId, $deliveryWarehouseIds, true)) {
+                    $deliverySum++;
+                }
+                if (in_array($wId, $pickupWarehouseIds, true)) {
+                    $pickupSum++;
+                }
+            }
+
+            $poolRes = (int) ($poolReservations[$pId] ?? 0);
+            $deliveryStock = max(0, $deliverySum - $poolRes);
+            $minPrice = !empty($prices) ? (float) min($prices) : 0.0;
+            $maxPrice = !empty($prices) ? (float) max($prices) : 0.0;
+
+            $result[$pId] = [
+                'min_price' => $minPrice,
+                'max_price' => $maxPrice,
+                'has_varied_price' => $maxPrice > $minPrice,
+                'delivery_stock' => $deliveryStock,
+                'pickup_stock_total' => $pickupSum,
+                'available_warehouse_count' => count(array_filter($perWh, fn($cnt) => $cnt > 0)),
+                'per_warehouse' => $perWh,
+            ];
+        }
+
+        return $result;
     }
 
     /**

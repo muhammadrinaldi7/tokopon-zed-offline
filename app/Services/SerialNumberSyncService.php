@@ -420,11 +420,24 @@ class SerialNumberSyncService
                     if ($sku) {
                         $updatePayload['item_no'] = $sku;
                     }
+
+                    $effectiveHpp = (float) ($updatePayload['hpp'] ?? $existingSn->hpp ?? 0);
+                    if ((float) ($existingSn->sell_price ?? 0) <= 0) {
+                        $targetInfo = $this->resolveTargetSellPriceForImei($sn, $bu->id, $effectiveHpp);
+                        if ($targetInfo !== null) {
+                            $updatePayload['sell_price'] = $targetInfo['sell_price'];
+                            $updatePayload['sell_price_updated_by'] = $targetInfo['updated_by'];
+                            $updatePayload['sell_price_updated_at'] = now();
+                        }
+                    }
+
                     $existingSn->update($updatePayload);
                     $updatedCount++;
                 } else {
                     $isAlreadySold = \App\Models\OrderItemSerialNumber::where('serial_number', $sn)->exists();
                     $finalStatus = $isAlreadySold ? 'Unavailable' : 'Available';
+
+                    $targetInfo = $this->resolveTargetSellPriceForImei($sn, $bu->id, (float) $hpp);
 
                     ProductSerialNumber::create([
                         'serial_number' => $sn,
@@ -433,6 +446,9 @@ class SerialNumberSyncService
                         'business_unit_id' => $bu->id,
                         'product_accurate_id' => $productAccurateId,
                         'hpp' => $hpp,
+                        'sell_price' => $targetInfo['sell_price'] ?? null,
+                        'sell_price_updated_by' => $targetInfo['updated_by'] ?? null,
+                        'sell_price_updated_at' => $targetInfo !== null ? now() : null,
                         'vendor_id' => $localVendorId,
                         'status' => $finalStatus,
                         'receipt_date' => $receiptDate,
@@ -611,6 +627,19 @@ class SerialNumberSyncService
                 $newReceiptDate = $sellPhone->created_at->format('Y-m-d');
             }
             $sourceDocNumber = $sellPhone->invoice_number ?? "Buyback #{$sellPhone->id}";
+
+            // Auto-terapkan rencana harga jual dari transaksi SellPhone jika SN belum memiliki sell_price
+            if ((float) ($sn->sell_price ?? 0) <= 0 && (float) ($sellPhone->target_sell_price ?? 0) > 0) {
+                $effectiveHpp = $newHpp !== null ? (float) $newHpp : (float) ($sn->hpp ?? 0);
+                $targetPrice = (float) $sellPhone->target_sell_price;
+                if ($effectiveHpp <= 0 || $targetPrice >= $effectiveHpp) {
+                    $sn->update([
+                        'sell_price' => $targetPrice,
+                        'sell_price_updated_by' => $sellPhone->handled_by,
+                        'sell_price_updated_at' => now(),
+                    ]);
+                }
+            }
 
             // 1. Cek apakah ada vendor customer di tabel vendors untuk database_source ini
             $customerVendor = \App\Models\Vendor::where('database_source', $dbSource)
@@ -1122,6 +1151,35 @@ class SerialNumberSyncService
         }
 
         return 0;
+    }
+
+    /**
+     * Ambil rencana harga jual (target_sell_price) dari transaksi SellPhone untuk IMEI terkait.
+     * Menolak otomatis jika rencana harga berada di bawah HPP aktual (misal setelah revisi nilai beli saat ACC).
+     */
+    private function resolveTargetSellPriceForImei(string $imei, ?int $buId, float $effectiveHpp): ?array
+    {
+        $sellPhone = \App\Models\SellPhone::where('imei', $imei)
+            ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
+            ->whereNotNull('target_sell_price')
+            ->where('target_sell_price', '>', 0)
+            ->when($buId, fn($q) => $q->orderByRaw('CASE WHEN business_unit_id = ? THEN 0 ELSE 1 END', [(int) $buId]))
+            ->latest('id')
+            ->first();
+
+        if (!$sellPhone) {
+            return null;
+        }
+
+        $targetPrice = (float) $sellPhone->target_sell_price;
+        if ($effectiveHpp > 0 && $targetPrice < $effectiveHpp) {
+            return null;
+        }
+
+        return [
+            'sell_price' => $targetPrice,
+            'updated_by' => $sellPhone->handled_by,
+        ];
     }
 }
 

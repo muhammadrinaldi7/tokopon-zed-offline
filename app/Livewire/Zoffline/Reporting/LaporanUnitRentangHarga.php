@@ -416,28 +416,44 @@ class LaporanUnitRentangHarga extends Component
                 $query->where('product_serial_numbers.hpp', '<=', $max);
             }
         } else {
-            // Default: Harga Jual (product_accurates.base_price)
+            // Default: Harga Jual efektif (sell_price per-IMEI jika ada, fallback ke base_price SKU)
             if ($min !== null || $max !== null) {
                 $query->where(function ($q) use ($min, $max) {
-                    $q->whereHas('productAccurate', function ($paQuery) use ($min, $max) {
+                    $q->where(function ($customQ) use ($min, $max) {
+                        $customQ->whereNotNull('product_serial_numbers.sell_price')
+                            ->where('product_serial_numbers.sell_price', '>', 0);
                         if ($min !== null) {
-                            $paQuery->where('base_price', '>=', $min);
+                            $customQ->where('product_serial_numbers.sell_price', '>=', $min);
                         }
                         if ($max !== null) {
-                            $paQuery->where('base_price', '<=', $max);
+                            $customQ->where('product_serial_numbers.sell_price', '<=', $max);
                         }
-                    })->orWhere(function ($fallback) use ($min, $max) {
-                        $fallback->whereNull('product_serial_numbers.product_accurate_id')
-                            ->whereIn('product_serial_numbers.item_no', function ($inner) use ($min, $max) {
-                                $inner->select('item_no')
-                                    ->from('product_accurates');
+                    })->orWhere(function ($baseQ) use ($min, $max) {
+                        $baseQ->where(function ($nullOrZero) {
+                            $nullOrZero->whereNull('product_serial_numbers.sell_price')
+                                ->orWhere('product_serial_numbers.sell_price', '<=', 0);
+                        })->where(function ($skuPriceQ) use ($min, $max) {
+                            $skuPriceQ->whereHas('productAccurate', function ($paQuery) use ($min, $max) {
                                 if ($min !== null) {
-                                    $inner->where('base_price', '>=', $min);
+                                    $paQuery->where('base_price', '>=', $min);
                                 }
                                 if ($max !== null) {
-                                    $inner->where('base_price', '<=', $max);
+                                    $paQuery->where('base_price', '<=', $max);
                                 }
+                            })->orWhere(function ($fallback) use ($min, $max) {
+                                $fallback->whereNull('product_serial_numbers.product_accurate_id')
+                                    ->whereIn('product_serial_numbers.item_no', function ($inner) use ($min, $max) {
+                                        $inner->select('item_no')
+                                            ->from('product_accurates');
+                                        if ($min !== null) {
+                                            $inner->where('base_price', '>=', $min);
+                                        }
+                                        if ($max !== null) {
+                                            $inner->where('base_price', '<=', $max);
+                                        }
+                                    });
                             });
+                        });
                     });
                 });
             }
@@ -523,8 +539,9 @@ class LaporanUnitRentangHarga extends Component
             $query->leftJoin('product_accurates', 'product_serial_numbers.product_accurate_id', '=', 'product_accurates.id')
                 ->orderBy('product_accurates.proyek', $this->sortDirection);
         } elseif (in_array($this->sortField, ['base_price', 'harga_jual'])) {
+            $dir = strtoupper($this->sortDirection) === 'DESC' ? 'DESC' : 'ASC';
             $query->leftJoin('product_accurates', 'product_serial_numbers.product_accurate_id', '=', 'product_accurates.id')
-                ->orderBy('product_accurates.base_price', $this->sortDirection);
+                ->orderByRaw("CASE WHEN product_serial_numbers.sell_price IS NOT NULL AND product_serial_numbers.sell_price > 0 THEN product_serial_numbers.sell_price ELSE COALESCE(product_accurates.base_price, 0) END {$dir}");
         } else {
             $query->orderBy('product_serial_numbers.' . $this->sortField, $this->sortDirection);
         }
@@ -564,25 +581,41 @@ class LaporanUnitRentangHarga extends Component
         } else {
             if ($min !== null || $max !== null) {
                 $baseQuery->where(function ($q) use ($min, $max) {
-                    $q->whereHas('productAccurate', function ($paQuery) use ($min, $max) {
+                    $q->where(function ($customQ) use ($min, $max) {
+                        $customQ->whereNotNull('product_serial_numbers.sell_price')
+                            ->where('product_serial_numbers.sell_price', '>', 0);
                         if ($min !== null) {
-                            $paQuery->where('base_price', '>=', $min);
+                            $customQ->where('product_serial_numbers.sell_price', '>=', $min);
                         }
                         if ($max !== null) {
-                            $paQuery->where('base_price', '<=', $max);
+                            $customQ->where('product_serial_numbers.sell_price', '<=', $max);
                         }
-                    })->orWhere(function ($fallback) use ($min, $max) {
-                        $fallback->whereNull('product_serial_numbers.product_accurate_id')
-                            ->whereIn('product_serial_numbers.item_no', function ($inner) use ($min, $max) {
-                                $inner->select('item_no')
-                                    ->from('product_accurates');
+                    })->orWhere(function ($baseQ) use ($min, $max) {
+                        $baseQ->where(function ($nullOrZero) {
+                            $nullOrZero->whereNull('product_serial_numbers.sell_price')
+                                ->orWhere('product_serial_numbers.sell_price', '<=', 0);
+                        })->where(function ($skuPriceQ) use ($min, $max) {
+                            $skuPriceQ->whereHas('productAccurate', function ($paQuery) use ($min, $max) {
                                 if ($min !== null) {
-                                    $inner->where('base_price', '>=', $min);
+                                    $paQuery->where('base_price', '>=', $min);
                                 }
                                 if ($max !== null) {
-                                    $inner->where('base_price', '<=', $max);
+                                    $paQuery->where('base_price', '<=', $max);
                                 }
+                            })->orWhere(function ($fallback) use ($min, $max) {
+                                $fallback->whereNull('product_serial_numbers.product_accurate_id')
+                                    ->whereIn('product_serial_numbers.item_no', function ($inner) use ($min, $max) {
+                                        $inner->select('item_no')
+                                            ->from('product_accurates');
+                                        if ($min !== null) {
+                                            $inner->where('base_price', '>=', $min);
+                                        }
+                                        if ($max !== null) {
+                                            $inner->where('base_price', '<=', $max);
+                                        }
+                                    });
                             });
+                        });
                     });
                 });
             }
@@ -662,9 +695,9 @@ class LaporanUnitRentangHarga extends Component
             ->selectRaw('
                 COUNT(DISTINCT product_serial_numbers.item_no) as total_skus,
                 COUNT(product_serial_numbers.id) as total_units,
-                SUM(COALESCE(product_accurates.base_price, 0)) as total_nilai_jual,
+                SUM(CASE WHEN product_serial_numbers.sell_price IS NOT NULL AND product_serial_numbers.sell_price > 0 THEN product_serial_numbers.sell_price ELSE COALESCE(product_accurates.base_price, 0) END) as total_nilai_jual,
                 SUM(COALESCE(product_serial_numbers.hpp, 0)) as total_nilai_hpp,
-                AVG(COALESCE(product_accurates.base_price, 0)) as avg_harga_jual
+                AVG(CASE WHEN product_serial_numbers.sell_price IS NOT NULL AND product_serial_numbers.sell_price > 0 THEN product_serial_numbers.sell_price ELSE COALESCE(product_accurates.base_price, 0) END) as avg_harga_jual
             ')
             ->first();
 
@@ -786,7 +819,7 @@ class LaporanUnitRentangHarga extends Component
                         $item->productAccurate->proyek ?? ($item->proyek ?? '-'),
                         $item->warehouse->name ?? 'Belum Dialokasikan',
                         round($item->hpp ?? 0),
-                        round($item->productAccurate->base_price ?? ($item->base_price ?? 0)),
+                        round($item->effective_sell_price),
                         $item->vendor->vendor_name ?? '-',
                         $item->status,
                         $item->receipt_date ? \Carbon\Carbon::parse($item->receipt_date)->format('Y-m-d') : '-',

@@ -38,6 +38,7 @@ class PermissionSeeder extends Seeder
             'manage-accurate-products',
             'manage-accurate-customers',
             'view-warehouse-stocks',
+            'manage-second-unit-price',
 
             // Inbound & QC
             'manage-inbound',
@@ -59,6 +60,7 @@ class PermissionSeeder extends Seeder
 
             // Pendukung Lainnya
             'manage-trade-in',
+            'manage-second-unit-price',
             'manage-sell-phone-issues',
             'correct-sell-phone-bank',
             'manage-buyback',
@@ -110,6 +112,7 @@ class PermissionSeeder extends Seeder
             'manage-accurate-products',
             'manage-accurate-customers',
             'view-warehouse-stocks',
+            'manage-second-unit-price',
             'manage-inbound',
             'manage-qc-inspections',
             'manage-qc-templates',
@@ -124,6 +127,7 @@ class PermissionSeeder extends Seeder
             'closing-kasir-report',
             'laporan-cancel-order',
             'manage-trade-in',
+            'manage-second-unit-price',
             'manage-sell-phone-issues',
             'correct-sell-phone-bank',
             'manage-buyback',

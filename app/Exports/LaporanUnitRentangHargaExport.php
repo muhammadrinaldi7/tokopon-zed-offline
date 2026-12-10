@@ -65,7 +65,10 @@ class LaporanUnitRentangHargaExport implements FromCollection, WithHeadings, Sho
         if ($this->mode === 'sku') {
             $sns = $item->productSerialNumbers ?? collect();
             $snList = $sns->map(function ($sn) {
-                return $sn->serial_number . ' [HPP: Rp ' . number_format($sn->hpp ?? 0, 0, ',', '.') . ']';
+                $sellPart = $sn->hasCustomSellPrice()
+                    ? ' | Jual: Rp ' . number_format($sn->sell_price, 0, ',', '.')
+                    : '';
+                return $sn->serial_number . ' [HPP: Rp ' . number_format($sn->hpp ?? 0, 0, ',', '.') . $sellPart . ']';
             })->implode(', ');
 
             $warehouses = $sns->map(fn($sn) => $sn->warehouse->name ?? 'Belum Dialokasikan')->unique()->implode(', ');
@@ -96,7 +99,7 @@ class LaporanUnitRentangHargaExport implements FromCollection, WithHeadings, Sho
             $item->productAccurate->proyek ?? ($item->proyek ?? '-'),
             $item->warehouse->name ?? 'Belum Dialokasikan',
             round($item->hpp ?? 0),
-            round($item->productAccurate->base_price ?? ($item->base_price ?? 0)),
+            round($item->effective_sell_price),
             $item->vendor->vendor_name ?? '-',
             $item->receipt_date ? \Carbon\Carbon::parse($item->receipt_date)->format('Y-m-d') : '-',
             $umur,

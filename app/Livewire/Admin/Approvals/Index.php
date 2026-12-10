@@ -284,6 +284,9 @@ class Index extends Component
                     if ($isPriceChanged) {
                         $orderInfo .= " (Harga Disesuaikan: Rp " . number_format($newPrice, 0, ',', '.') . ")";
                     }
+                } elseif ($request->approvable_type === \App\Models\ProductSerialNumber::class && $request->approvable) {
+                    $prodName = $request->approvable->product_name ?? ($request->payload['product_name'] ?? $request->approvable->item_no);
+                    $orderInfo = "{$prodName} (IMEI: {$request->approvable->serial_number})";
                 }
                 $cabang = $request->branch?->name ?? ($request->requestedBy?->branch?->name ?? '-');
                 $waktu = $request->created_at->format('d M Y H:i');
@@ -304,6 +307,7 @@ class Index extends Component
                     'SWITCH_WARRANTY'      => 'Persetujuan berhasil dan garansi telah dialihkan ke order baru.',
                     'WARRANTY_EXTRA_CLAIM' => 'Persetujuan berhasil. Kuota toleransi ganti unit ulang telah ditambahkan.',
                     'WARRANTY_EXTENSION'   => 'Persetujuan berhasil dan masa garansi telah diperpanjang.',
+                    'UNIT_BELOW_HPP_PRICE' => 'Persetujuan berhasil dan harga jual unit di bawah HPP telah diterapkan.',
                     default                => 'Persetujuan berhasil dieksekusi.',
                 };
 

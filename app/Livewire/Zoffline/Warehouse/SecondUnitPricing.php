@@ -1,0 +1,660 @@
+<?php
+
+namespace App\Livewire\Zoffline\Warehouse;
+
+use App\Http\Controllers\ApprovalController;
+use App\Models\ApprovalRequest;
+use App\Models\BusinessUnit;
+use App\Models\DeviceInspection;
+use App\Models\ProductAccurate;
+use App\Models\ProductSerialNumber;
+use App\Models\SellPhone;
+use App\Models\User;
+use App\Models\Warehouse;
+use App\Services\ApprovalService;
+use App\Services\SecondUnitShowcaseService;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
+use Livewire\Attributes\Layout;
+use Livewire\Component;
+use Livewire\WithPagination;
+
+#[Layout('layouts.z', ['title' => 'Kontrol Harga Unit (IMEI)'])]
+class SecondUnitPricing extends Component
+{
+    use WithPagination;
+
+    public string $search = '';
+    public string $scanImei = '';
+    public string $filterTab = 'unpriced'; // unpriced | priced | aging | all
+    public string $filterWarehouseId = '';
+    public string $filterBrand = '';
+    public ?int $selectedBuId = null;
+
+    // Modal Set / Edit Harga Jual Per-IMEI
+    public bool $showPriceModal = false;
+    public ?int $editingSnId = null;
+    public string $editingSnNumber = '';
+    public string $editingProductName = '';
+    public string $editingSku = '';
+    public string $editingWarehouseName = '';
+    public float $editingHpp = 0;
+    public float $editingSkuBasePrice = 0;
+    public string $editSellPrice = '';
+    public string $editPriceNotes = '';
+
+    // Pengajuan Approval Harga di Bawah HPP
+    public bool $showBelowHppApprovalBox = false;
+    public string $approvalReason = '';
+
+    // Modal Preview QC & Foto Unit
+    public bool $showQcDetailModal = false;
+    public array $qcDetailPayload = [];
+
+    public function mount(): void
+    {
+        $user = Auth::user();
+        if (!$user || !$this->canAccessPage($user)) {
+            abort(403, 'Anda tidak memiliki izin mengakses Kontrol Harga Unit.');
+        }
+
+        if ($this->isGlobalRole($user)) {
+            $activeBuId = $user->getActiveBusinessUnitId();
+            if (!$activeBuId) {
+                $activeBuId = BusinessUnit::where('code', 'second')->value('id')
+                    ?? BusinessUnit::where('is_active', true)->value('id');
+            }
+            $this->selectedBuId = $activeBuId ? (int) $activeBuId : null;
+        } else {
+            $this->selectedBuId = $user->getActiveBusinessUnitId() ? (int) $user->getActiveBusinessUnitId() : null;
+        }
+
+        if (!$this->isCrossWarehouseRole($user) && $user->warehouse_id) {
+            $this->filterWarehouseId = (string) $user->warehouse_id;
+        }
+    }
+
+    public function updatingSearch(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatingFilterTab(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatingFilterWarehouseId(): void
+    {
+        $user = Auth::user();
+        if ($user && !$this->isCrossWarehouseRole($user) && $user->warehouse_id) {
+            $this->filterWarehouseId = (string) $user->warehouse_id;
+        }
+        $this->resetPage();
+    }
+
+    public function updatingFilterBrand(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedSelectedBuId($value): void
+    {
+        $user = Auth::user();
+        if (!$user || !$this->isGlobalRole($user)) {
+            $this->selectedBuId = $user?->getActiveBusinessUnitId() ? (int) $user->getActiveBusinessUnitId() : null;
+            return;
+        }
+        $this->selectedBuId = $value ? (int) $value : null;
+        $this->filterWarehouseId = '';
+        $this->filterBrand = '';
+        $this->resetPage();
+    }
+
+    public function setTab(string $tab): void
+    {
+        if (in_array($tab, ['unpriced', 'priced', 'aging', 'all'], true)) {
+            $this->filterTab = $tab;
+            $this->resetPage();
+        }
+    }
+
+    public function scanImeiToEdit(): void
+    {
+        $imei = trim($this->scanImei);
+        if ($imei === '') {
+            return;
+        }
+
+        $sn = $this->baseScopedSnQuery()
+            ->where('product_serial_numbers.serial_number', $imei)
+            ->first();
+
+        if (!$sn) {
+            $this->dispatch('toast', title: 'IMEI Tidak Ditemukan', message: "IMEI '{$imei}' tidak ditemukan di stok Available cabang/unit bisnis Anda.", type: 'warning');
+            return;
+        }
+
+        $this->scanImei = '';
+        $this->openPriceModal($sn->id);
+    }
+
+    public function openPriceModal(int $snId): void
+    {
+        $sn = $this->findScopedSn($snId);
+        if (!$sn) {
+            $this->dispatch('toast', title: 'Akses Ditolak', message: 'Data unit tidak ditemukan pada gudang/unit bisnis Anda.', type: 'error');
+            return;
+        }
+
+        $sn->loadMissing(['productAccurate', 'warehouse']);
+        $effectiveHpp = $this->resolveEffectiveHpp($sn);
+
+        $this->editingSnId = $sn->id;
+        $this->editingSnNumber = (string) $sn->serial_number;
+        $this->editingProductName = (string) ($sn->productAccurate?->name ?? $sn->product_name ?? $sn->item_no ?? '-');
+        $this->editingSku = (string) ($sn->item_no ?? '-');
+        $this->editingWarehouseName = (string) ($sn->warehouse?->name ?? 'Tanpa Gudang');
+        $this->editingHpp = $effectiveHpp;
+        $this->editingSkuBasePrice = (float) ($sn->productAccurate?->base_price ?? $sn->base_price ?? 0);
+        $this->editSellPrice = $sn->hasCustomSellPrice() ? (string) ((int) round((float) $sn->sell_price)) : '';
+        $this->editPriceNotes = (string) ($sn->price_notes ?? '');
+        $this->showBelowHppApprovalBox = false;
+        $this->approvalReason = '';
+        $this->resetValidation();
+        $this->showPriceModal = true;
+    }
+
+    public function closePriceModal(): void
+    {
+        $this->showPriceModal = false;
+        $this->editingSnId = null;
+        $this->editingSnNumber = '';
+        $this->editingProductName = '';
+        $this->editingSku = '';
+        $this->editingWarehouseName = '';
+        $this->editingHpp = 0;
+        $this->editingSkuBasePrice = 0;
+        $this->editSellPrice = '';
+        $this->editPriceNotes = '';
+        $this->showBelowHppApprovalBox = false;
+        $this->approvalReason = '';
+        $this->resetValidation();
+    }
+
+    public function saveUnitPrice(): void
+    {
+        if (!$this->editingSnId) {
+            return;
+        }
+
+        $sn = $this->findScopedSn($this->editingSnId);
+        if (!$sn) {
+            $this->closePriceModal();
+            return;
+        }
+
+        $price = $this->parseNumericAmount($this->editSellPrice);
+        if ($price <= 0) {
+            $this->addError('editSellPrice', 'Masukkan nominal harga jual yang valid (lebih dari Rp 0).');
+            return;
+        }
+
+        $effectiveHpp = $this->resolveEffectiveHpp($sn);
+        if ($effectiveHpp > 0 && $price < $effectiveHpp) {
+            $this->showBelowHppApprovalBox = true;
+            $this->addError(
+                'editSellPrice',
+                'Ditolak: Harga jual (Rp ' . number_format($price, 0, ',', '.') . ') berada di bawah HPP (Rp ' . number_format($effectiveHpp, 0, ',', '.') . '). Isi alasan di bawah jika ingin mengajukan Approval.'
+            );
+            return;
+        }
+
+        $user = Auth::user();
+        $notes = trim($this->editPriceNotes) ?: null;
+
+        // Batalkan pengajuan approval bawah-HPP yang masih PENDING jika harga normal >= HPP sudah ditetapkan
+        ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+            ->where('approvable_id', $sn->id)
+            ->where('request_type', 'UNIT_BELOW_HPP_PRICE')
+            ->where('status', 'PENDING')
+            ->update([
+                'status' => 'REJECTED',
+                'reason' => 'Dibatalkan otomatis (harga jual >= HPP telah disimpan langsung)',
+            ]);
+
+        $sn->update([
+            'sell_price' => $price,
+            'price_notes' => $notes,
+            'sell_price_updated_by' => $user?->id,
+            'sell_price_updated_at' => now(),
+        ]);
+
+        // Sinkronkan juga ke record SellPhone jika ada agar konsisten di riwayat pembelian
+        SellPhone::where('imei', $sn->serial_number)
+            ->where('business_unit_id', $this->getEffectiveBusinessUnitId())
+            ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
+            ->latest('id')
+            ->limit(1)
+            ->update(['target_sell_price' => $price]);
+
+        $this->closePriceModal();
+        $this->dispatch(
+            'toast',
+            title: 'Harga Unit Disimpan',
+            message: "IMEI {$sn->serial_number} sekarang siap tayang dengan harga Rp " . number_format($price, 0, ',', '.') . '.',
+            type: 'success'
+        );
+    }
+
+    public function submitBelowHppApproval(): void
+    {
+        if (!$this->editingSnId) {
+            return;
+        }
+
+        $sn = $this->findScopedSn($this->editingSnId);
+        if (!$sn) {
+            $this->closePriceModal();
+            return;
+        }
+
+        $price = $this->parseNumericAmount($this->editSellPrice);
+        $effectiveHpp = $this->resolveEffectiveHpp($sn);
+
+        if ($price <= 0) {
+            $this->addError('editSellPrice', 'Nominal harga jual pengajuan harus lebih dari Rp 0.');
+            return;
+        }
+
+        if ($effectiveHpp <= 0 || $price >= $effectiveHpp) {
+            $this->saveUnitPrice();
+            return;
+        }
+
+        $this->validate([
+            'approvalReason' => 'required|string|min:5|max:500',
+        ], [
+            'approvalReason.required' => 'Alasan jual di bawah HPP wajib diisi.',
+            'approvalReason.min' => 'Alasan minimal 5 karakter.',
+            'approvalReason.max' => 'Alasan maksimal 500 karakter.',
+        ]);
+
+        $user = Auth::user();
+        $buId = $this->getEffectiveBusinessUnitId();
+        $sn->loadMissing(['productAccurate', 'warehouse']);
+        $productName = (string) ($sn->productAccurate?->name ?? $sn->product_name ?? $sn->item_no ?? 'Unit Second');
+        $lossGap = max(1.0, $effectiveHpp - $price);
+
+        // Tolak pengajuan lama yang masih pending agar tidak menumpuk
+        ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+            ->where('approvable_id', $sn->id)
+            ->where('request_type', 'UNIT_BELOW_HPP_PRICE')
+            ->where('status', 'PENDING')
+            ->update([
+                'status' => 'REJECTED',
+                'reason' => 'Digantikan oleh pengajuan harga baru.',
+            ]);
+
+        $approvalService = app(ApprovalService::class);
+        $branchId = $sn->warehouse?->branch_id ?? $user?->branch_id;
+        $requiredLevel = $approvalService->getRequiredLevel('UNIT_BELOW_HPP_PRICE', $buId, $lossGap, $branchId);
+        if ($requiredLevel <= 0) {
+            $requiredLevel = 1;
+        }
+
+        $reasonSummary = "Pengajuan Harga Jual di Bawah HPP\n"
+            . "Produk: {$productName} ({$sn->item_no})\n"
+            . "IMEI: {$sn->serial_number}\n"
+            . "HPP: Rp " . number_format($effectiveHpp, 0, ',', '.') . "\n"
+            . "Ajuan Harga Jual: Rp " . number_format($price, 0, ',', '.') . " (Selisih -Rp " . number_format($lossGap, 0, ',', '.') . ")\n"
+            . "Alasan: " . trim($this->approvalReason);
+
+        $approval = $approvalService->createRequest([
+            'approvable' => $sn,
+            'request_type' => 'UNIT_BELOW_HPP_PRICE',
+            'requested_by' => $user?->id,
+            'business_unit_id' => $buId,
+            'branch_id' => $branchId,
+            'total_amount' => $lossGap,
+            'required_level' => $requiredLevel,
+            'reason' => $reasonSummary,
+            'payload' => [
+                'product_serial_number_id' => $sn->id,
+                'serial_number' => $sn->serial_number,
+                'item_no' => $sn->item_no,
+                'product_name' => $productName,
+                'warehouse_name' => $sn->warehouse?->name,
+                'hpp' => $effectiveHpp,
+                'proposed_sell_price' => $price,
+                'price_notes' => trim($this->editPriceNotes) ?: trim($this->approvalReason),
+            ],
+        ]);
+
+        try {
+            ApprovalController::sendTelegramNotification($approval);
+        } catch (\Throwable $e) {
+            Log::warning("Gagal mengirim notifikasi Telegram approval UNIT_BELOW_HPP_PRICE #{$approval->id}: " . $e->getMessage());
+        }
+
+        $this->closePriceModal();
+        $this->dispatch(
+            'toast',
+            title: 'Pengajuan Approval Terkirim',
+            message: "Pengajuan harga Rp " . number_format($price, 0, ',', '.') . " untuk IMEI {$sn->serial_number} menunggu persetujuan.",
+            type: 'info'
+        );
+    }
+
+    public function openQcDetail(int $snId): void
+    {
+        $sn = $this->findScopedSn($snId);
+        if (!$sn) {
+            return;
+        }
+
+        $sn->loadMissing(['productAccurate', 'warehouse']);
+        $inspection = DeviceInspection::with('media')
+            ->where('imei', $sn->serial_number)
+            ->orderByDesc('inspected_at')
+            ->orderByDesc('id')
+            ->first();
+
+        $sellPhone = SellPhone::where('imei', $sn->serial_number)
+            ->where('business_unit_id', $this->getEffectiveBusinessUnitId())
+            ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
+            ->latest('id')
+            ->first();
+
+        $qcProfile = app(SecondUnitShowcaseService::class)->formatInspectionForCustomer($inspection);
+
+        $this->qcDetailPayload = [
+            'product_name' => $sn->productAccurate?->name ?? $sn->product_name ?? $sn->item_no,
+            'imei' => $sn->serial_number,
+            'warehouse_name' => $sn->warehouse?->name ?? '-',
+            'has_qc_report' => $qcProfile['has_qc_report'],
+            'battery_health' => $qcProfile['battery_health'],
+            'qc_verdict' => $qcProfile['qc_verdict'],
+            'qc_summary' => $qcProfile['qc_summary'],
+            'noted_issues' => $qcProfile['noted_issues'],
+            'inspector_notes' => $qcProfile['inspector_notes'],
+            'qc_photos' => $qcProfile['qc_photos'],
+            'minus_desc' => $sellPhone?->minus_desc,
+        ];
+        $this->showQcDetailModal = true;
+    }
+
+    public function closeQcDetail(): void
+    {
+        $this->showQcDetailModal = false;
+        $this->qcDetailPayload = [];
+    }
+
+    public function render()
+    {
+        $user = Auth::user();
+        $isGlobal = $user ? $this->isGlobalRole($user) : false;
+        $isCrossWh = $user ? $this->isCrossWarehouseRole($user) : false;
+        $buId = $this->getEffectiveBusinessUnitId();
+
+        // KPI Statistik sesuai ruang lingkup BU & gudang user
+        $statsBase = $this->baseScopedSnQuery();
+        $agingCutoff = now()->subDays(30)->toDateString();
+
+        $stats = [
+            'total_available' => (clone $statsBase)->count(),
+            'unpriced' => (clone $statsBase)->where(function ($q) {
+                $q->whereNull('product_serial_numbers.sell_price')
+                    ->orWhere('product_serial_numbers.sell_price', '<=', 0);
+            })->count(),
+            'priced' => (clone $statsBase)->whereNotNull('product_serial_numbers.sell_price')
+                ->where('product_serial_numbers.sell_price', '>', 0)->count(),
+            'aging' => (clone $statsBase)->whereNotNull('product_serial_numbers.receipt_date')
+                ->whereDate('product_serial_numbers.receipt_date', '<=', $agingCutoff)->count(),
+        ];
+
+        $query = $this->baseScopedSnQuery()
+            ->with(['warehouse', 'productAccurate', 'sellPriceUpdatedBy']);
+
+        switch ($this->filterTab) {
+            case 'unpriced':
+                $query->where(function ($q) {
+                    $q->whereNull('product_serial_numbers.sell_price')
+                        ->orWhere('product_serial_numbers.sell_price', '<=', 0);
+                });
+                break;
+            case 'priced':
+                $query->whereNotNull('product_serial_numbers.sell_price')
+                    ->where('product_serial_numbers.sell_price', '>', 0);
+                break;
+            case 'aging':
+                $query->whereNotNull('product_serial_numbers.receipt_date')
+                    ->whereDate('product_serial_numbers.receipt_date', '<=', $agingCutoff);
+                break;
+            case 'all':
+            default:
+                break;
+        }
+
+        if (trim($this->filterBrand) !== '') {
+            $brand = trim($this->filterBrand);
+            $query->whereHas('productAccurate', function ($q) use ($brand) {
+                $q->where('brandName', $brand);
+            });
+        }
+
+        if (trim($this->search) !== '') {
+            $term = '%' . trim($this->search) . '%';
+            $query->where(function ($q) use ($term) {
+                $q->where('product_serial_numbers.serial_number', 'like', $term)
+                    ->orWhere('product_serial_numbers.item_no', 'like', $term)
+                    ->orWhereHas('productAccurate', function ($pa) use ($term) {
+                        $pa->where('name', 'like', $term)
+                            ->orWhere('brandName', 'like', $term)
+                            ->orWhere('categoryName', 'like', $term);
+                    });
+            });
+        }
+
+        $units = $query
+            ->orderByRaw('CASE WHEN product_serial_numbers.sell_price IS NULL OR product_serial_numbers.sell_price <= 0 THEN 0 ELSE 1 END ASC')
+            ->orderByDesc('product_serial_numbers.id')
+            ->paginate(20);
+
+        // Batch load QC, SellPhone, dan Pending Approval untuk halaman aktif (0 N+1)
+        $pageItems = $units->getCollection();
+        $imeis = $pageItems->pluck('serial_number')->filter()->unique()->values()->all();
+        $snIds = $pageItems->pluck('id')->all();
+
+        $qcMap = [];
+        $sellPhoneMap = [];
+        $pendingApprovalMap = [];
+
+        if (!empty($imeis)) {
+            $showcaseService = app(SecondUnitShowcaseService::class);
+            $inspections = DeviceInspection::with('media')
+                ->whereIn('imei', $imeis)
+                ->orderByDesc('inspected_at')
+                ->orderByDesc('id')
+                ->get()
+                ->groupBy('imei');
+
+            foreach ($inspections as $imei => $group) {
+                $qcMap[$imei] = $showcaseService->formatInspectionForCustomer($group->first());
+            }
+
+            $sellPhones = SellPhone::whereIn('imei', $imeis)
+                ->where('business_unit_id', $buId)
+                ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
+                ->latest('id')
+                ->get()
+                ->groupBy('imei');
+
+            foreach ($sellPhones as $imei => $group) {
+                $sellPhoneMap[$imei] = $group->first();
+            }
+        }
+
+        if (!empty($snIds)) {
+            $pendingApprovalMap = ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+                ->whereIn('approvable_id', $snIds)
+                ->where('request_type', 'UNIT_BELOW_HPP_PRICE')
+                ->where('status', 'PENDING')
+                ->get()
+                ->keyBy('approvable_id')
+                ->all();
+        }
+
+        $warehouses = Warehouse::where('business_unit_id', $buId)
+            ->when(!$isCrossWh && $user?->warehouse_id, fn($q) => $q->where('id', $user->warehouse_id))
+            ->orderBy('name')
+            ->get();
+
+        $brands = ProductAccurate::where('business_unit_id', $buId)
+            ->whereNotNull('brandName')
+            ->where('brandName', '!=', '')
+            ->distinct()
+            ->orderBy('brandName')
+            ->pluck('brandName');
+
+        $businessUnits = $isGlobal ? BusinessUnit::where('is_active', true)->orderBy('id')->get() : collect();
+
+        return view('livewire.zoffline.warehouse.second-unit-pricing', [
+            'units' => $units,
+            'stats' => $stats,
+            'qcMap' => $qcMap,
+            'sellPhoneMap' => $sellPhoneMap,
+            'pendingApprovalMap' => $pendingApprovalMap,
+            'warehouses' => $warehouses,
+            'brands' => $brands,
+            'businessUnits' => $businessUnits,
+            'isGlobal' => $isGlobal,
+            'isCrossWh' => $isCrossWh,
+            'activeBuId' => $buId,
+        ]);
+    }
+
+    protected function canAccessPage(User $user): bool
+    {
+        return $user->can('manage-second-unit-price')
+            || $user->can('sell-phone')
+            || $user->hasAnyRole([
+                'superadmin',
+                'admin',
+                'director',
+                'fl',
+                'fl_gsk',
+                'fl_sju',
+                'bm',
+                'bm_gsk',
+                'manager_operasional',
+                'manager_operasional_gsk',
+            ]);
+    }
+
+    protected function isGlobalRole(User $user): bool
+    {
+        return $user->hasAnyRole(['superadmin', 'admin', 'director']);
+    }
+
+    protected function isCrossWarehouseRole(User $user): bool
+    {
+        return $user->hasAnyRole([
+            'superadmin',
+            'admin',
+            'director',
+            'bm',
+            'bm_gsk',
+            'manager_operasional',
+            'manager_operasional_gsk',
+        ]);
+    }
+
+    protected function getEffectiveBusinessUnitId(): int
+    {
+        $user = Auth::user();
+        if ($user && $this->isGlobalRole($user)) {
+            if ($this->selectedBuId) {
+                return (int) $this->selectedBuId;
+            }
+            $active = $user->getActiveBusinessUnitId();
+            if ($active) {
+                return (int) $active;
+            }
+            return (int) (BusinessUnit::where('code', 'second')->value('id')
+                ?? BusinessUnit::where('is_active', true)->value('id')
+                ?? 2);
+        }
+
+        return (int) ($user?->getActiveBusinessUnitId() ?? 2);
+    }
+
+    protected function getLockedWarehouseId(): ?int
+    {
+        $user = Auth::user();
+        if ($user && !$this->isCrossWarehouseRole($user) && $user->warehouse_id) {
+            return (int) $user->warehouse_id;
+        }
+        return null;
+    }
+
+    protected function baseScopedSnQuery(): Builder
+    {
+        $buId = $this->getEffectiveBusinessUnitId();
+        $validWhIds = Warehouse::where('business_unit_id', $buId)->pluck('id')->all();
+        $lockedWhId = $this->getLockedWarehouseId();
+
+        $query = ProductSerialNumber::query()
+            ->where('product_serial_numbers.status', 'Available')
+            ->where(function ($q) use ($buId, $validWhIds) {
+                $q->where('product_serial_numbers.business_unit_id', $buId);
+                if (!empty($validWhIds)) {
+                    $q->orWhere(function ($legacy) use ($validWhIds) {
+                        $legacy->whereNull('product_serial_numbers.business_unit_id')
+                            ->whereIn('product_serial_numbers.warehouse_id', $validWhIds);
+                    });
+                }
+            });
+
+        if ($lockedWhId !== null) {
+            $query->where('product_serial_numbers.warehouse_id', $lockedWhId);
+        } elseif (trim($this->filterWarehouseId) !== '') {
+            $query->where('product_serial_numbers.warehouse_id', (int) $this->filterWarehouseId);
+        }
+
+        return $query;
+    }
+
+    protected function findScopedSn(int $snId): ?ProductSerialNumber
+    {
+        return $this->baseScopedSnQuery()
+            ->where('product_serial_numbers.id', $snId)
+            ->first();
+    }
+
+    protected function resolveEffectiveHpp(ProductSerialNumber $sn): float
+    {
+        if ((float) ($sn->hpp ?? 0) > 0) {
+            return (float) $sn->hpp;
+        }
+
+        $sellPhone = SellPhone::where('imei', $sn->serial_number)
+            ->where('business_unit_id', $this->getEffectiveBusinessUnitId())
+            ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
+            ->latest('id')
+            ->first();
+
+        return (float) ($sellPhone?->appraised_value ?? 0);
+    }
+
+    protected function parseNumericAmount(string $raw): float
+    {
+        $cleaned = preg_replace('/[^0-9]/', '', $raw);
+        if ($cleaned === '' || $cleaned === null) {
+            return 0.0;
+        }
+        return (float) $cleaned;
+    }
+}

@@ -712,7 +712,10 @@
                                     <p class="text-sm font-bold text-amber-700">Rp {{ number_format($item->hpp ?? 0, 0, ',', '.') }}</p>
                                 </td>
                                 <td class="px-5 py-3 text-right">
-                                    <p class="text-sm font-black text-emerald-600">Rp {{ number_format($item->productAccurate->base_price ?? ($item->base_price ?? 0), 0, ',', '.') }}</p>
+                                    <p class="text-sm font-black text-emerald-600">Rp {{ number_format($item->effective_sell_price, 0, ',', '.') }}</p>
+                                    @if($item->hasCustomSellPrice())
+                                        <span class="text-[10px] font-bold text-indigo-600">Harga Khusus IMEI</span>
+                                    @endif
                                 </td>
                                 <td class="px-5 py-3">
                                     <p class="text-xs font-semibold text-gray-600">{{ $item->vendor->vendor_name ?? '-' }}</p>

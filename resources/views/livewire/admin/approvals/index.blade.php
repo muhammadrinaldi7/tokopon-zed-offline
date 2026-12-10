@@ -114,6 +114,11 @@
                                     @if($req->approvable?->appraised_value)
                                         <br><span class="text-gray-600 font-bold">Rp {{ number_format($req->approvable->appraised_value, 0, ',', '.') }}</span>
                                     @endif
+                                @elseif($req->request_type === 'UNIT_BELOW_HPP_PRICE')
+                                    {{ $req->payload['product_name'] ?? ($req->approvable->product_name ?? '-') }}<br>
+                                    IMEI: <span class="font-bold text-gray-800">{{ $req->payload['serial_number'] ?? ($req->approvable->serial_number ?? '-') }}</span><br>
+                                    HPP: Rp {{ number_format($req->payload['hpp'] ?? 0, 0, ',', '.') }} &rarr;
+                                    <span class="font-bold text-rose-600">Rp {{ number_format($req->payload['proposed_sell_price'] ?? 0, 0, ',', '.') }}</span>
                                 @else
                                     ID: {{ $req->approvable_id }}
                                 @endif
@@ -311,6 +316,17 @@
                     Anda akan mengesahkan hasil audit Berita Acara Stock Opname cabang ini.
                     <br><br>Apakah Anda yakin ingin menyetujui dan mengesahkan laporan audit ini?
                 </p>
+                @elseif($confirmingRequestType === 'UNIT_BELOW_HPP_PRICE')
+                <div class="w-16 h-16 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4 border-4 border-amber-50">
+                    <svg class="w-8 h-8 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+
+                <h3 class="mb-2 text-xl font-bold text-gray-900">Persetujuan Harga Jual di Bawah HPP</h3>
+                <p class="text-sm text-gray-500 mb-6 font-medium leading-relaxed">
+                    Jika disetujui, harga jual unit IMEI tersebut akan langsung diperbarui sesuai nominal pengajuan dan langsung aktif untuk POS maupun E-Commerce.
+                </p>
                 @else
                 <div class="w-16 h-16 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4 border-4 border-red-50">
                     <svg class="w-8 h-8 text-red-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -356,6 +372,10 @@
                     @elseif($confirmingRequestType === 'SELL_PHONE_APPROVAL')
                     <button wire:click="executeApprove" type="button" class="px-5 py-2.5 text-sm font-bold text-white bg-amber-600 rounded-xl hover:bg-amber-700 focus:ring-4 focus:ring-amber-300 transition-colors shadow-md shadow-amber-500/20 cursor-pointer">
                         Simpan & Setujui
+                    </button>
+                    @elseif($confirmingRequestType === 'UNIT_BELOW_HPP_PRICE')
+                    <button wire:click="executeApprove" type="button" class="px-5 py-2.5 text-sm font-bold text-white bg-amber-600 rounded-xl hover:bg-amber-700 focus:ring-4 focus:ring-amber-300 transition-colors shadow-md shadow-amber-500/20 cursor-pointer">
+                        Setujui Harga Jual
                     </button>
                     @else
                     <button wire:click="executeApprove" type="button" class="px-5 py-2.5 text-sm font-bold text-white bg-red-600 rounded-xl hover:bg-red-700 focus:ring-4 focus:ring-red-300 transition-colors shadow-md shadow-red-500/20 cursor-pointer">

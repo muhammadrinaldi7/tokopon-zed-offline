@@ -123,6 +123,26 @@
             </div>
         @endcan
 
+        {{-- Card: Kontrol Harga Unit (IMEI) --}}
+        @if(auth()->user()->can('manage-second-unit-price') || auth()->user()->can('sell-phone') || auth()->user()->hasAnyRole(['superadmin', 'admin', 'director', 'fl', 'fl_gsk', 'fl_sju', 'bm', 'bm_gsk', 'manager_operasional', 'manager_operasional_gsk']))
+            <div wire:click="navigateToUnitPricing"
+                class="md:nth-[3n+1]:col-span-2 w-full h-70 md:h-80 bg-white rounded-2xl relative flex flex-col justify-between overflow-hidden p-6 lg:p-8 group cursor-pointer shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-200 ease-out">
+
+                <div class="rounded-full w-20 h-20 bg-indigo-100 flex items-center justify-center text-indigo-700">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-auto" fill="none" viewBox="0 0 24 24"
+                        stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                            d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                    </svg>
+                </div>
+
+                <div>
+                    <h1 class="text-2xl ">Kontrol Harga <br> Unit (IMEI)</h1>
+                    <p class="text-neutral-500 text-sm mt-3 line-clamp-2">Atur harga jual unit second per IMEI untuk POS &amp; Online</p>
+                </div>
+            </div>
+        @endif
+
         {{-- Card: Estimasi Harga Beli (Simulasi Buyback HP) --}}
         <div wire:click="navigateToEstimasiHargaBeli"
             class="md:nth-[3n+1]:col-span-2 w-full h-70 md:h-80 bg-white rounded-2xl relative flex flex-col justify-between overflow-hidden p-6 lg:p-8 group cursor-pointer shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-200 ease-out">
@@ -350,7 +370,7 @@
                         <h3 class="text-xl font-bold text-gray-800 mb-2">Pilih Menu</h3>
                         <p class="text-sm text-gray-600 mb-8">Apa yang ingin Anda cek hari ini?</p>
 
-                        <div class="grid grid-cols-3 gap-3">
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                             <button wire:click="navigateToCekStock" @click="openCekModal = false"
                                 class="w-full aspect-square p-3 bg-white/80 hover:bg-white text-gray-800 font-semibold rounded-2xl shadow-sm border border-white/50 transition-all duration-200 flex flex-col items-center justify-center gap-2 group">
                                 <div
@@ -391,6 +411,21 @@
                                 <span
                                     class="block text-xs sm:text-sm text-center leading-tight">Pemakaian<br>Inventaris</span>
                             </button>
+
+                            @if(auth()->user()->can('manage-second-unit-price') || auth()->user()->can('sell-phone') || auth()->user()->hasAnyRole(['superadmin', 'admin', 'director', 'fl', 'fl_gsk', 'fl_sju', 'bm', 'bm_gsk', 'manager_operasional', 'manager_operasional_gsk']))
+                                <button wire:click="navigateToUnitPricing" @click="openCekModal = false"
+                                    class="w-full aspect-square p-3 bg-white/80 hover:bg-white text-gray-800 font-semibold rounded-2xl shadow-sm border border-white/50 transition-all duration-200 flex flex-col items-center justify-center gap-2 group">
+                                    <div
+                                        class="w-12 h-12 rounded-xl bg-indigo-100/70 flex items-center justify-center text-indigo-600 group-hover:scale-110 transition-transform">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none"
+                                            viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                                                d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                                        </svg>
+                                    </div>
+                                    <span class="block text-xs sm:text-sm text-center leading-tight">Harga Unit<br>(IMEI)</span>
+                                </button>
+                            @endif
                         </div>
 
                         <button @click="openCekModal = false"

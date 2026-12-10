@@ -366,11 +366,34 @@
                         @else
                             <p class="text-xs text-gray-400 italic mt-0.5">Belum ada taksiran</p>
                         @endif
+                        @php
+                            $activeSellPrice = $item->inventoryStatus?->hasCustomSellPrice()
+                                ? $item->inventoryStatus->sell_price
+                                : ($item->target_sell_price ?? null);
+                        @endphp
+                        @if($activeSellPrice && (float) $activeSellPrice > 0)
+                            <div class="mt-1.5 text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg">
+                                Harga Jual: Rp {{ number_format((float) $activeSellPrice, 0, ',', '.') }}
+                            </div>
+                        @elseif(!in_array($item->status, ['CANCELLED', 'REJECTED']))
+                            <div class="mt-1.5 text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md">
+                                Harga jual belum diset
+                            </div>
+                        @endif
                     </div>
                 </div>
 
                 {{-- Bottom Actions Bar --}}
                 <div class="pt-4 border-t border-gray-100 flex flex-wrap items-center justify-end gap-2">
+                    @if(!in_array($item->status, ['CANCELLED', 'REJECTED']))
+                        <button type="button" wire:click="openTargetPriceModal({{ $item->id }})"
+                            class="px-3.5 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                            </svg>
+                            Atur Harga Jual
+                        </button>
+                    @endif
                     {{-- Tombol Cetak Struk Jaminan --}}
                     @if(in_array($item->status, ['PAYING', 'COMPLETED']))
                         <button type="button" wire:click="showReceipt({{ $item->id }})"
@@ -638,6 +661,61 @@
                         Download Gambar
                     </a>
                 </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- Modal Set Rencana / Harga Jual Per-IMEI --}}
+    @if ($showTargetPriceModal)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fade-in">
+            <div class="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-gray-100">
+                <div class="p-5 bg-gray-50 border-b border-gray-100 flex justify-between items-center">
+                    <div>
+                        <h3 class="font-black text-gray-900 text-base">Atur Harga Jual Unit</h3>
+                        <p class="text-xs text-gray-500 mt-0.5">{{ $editingPriceModelName }} &bull; IMEI: {{ $editingPriceImei }}</p>
+                    </div>
+                    <button type="button" wire:click="closeTargetPriceModal" class="text-gray-400 hover:text-gray-600">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+                <form wire:submit="saveTargetSellPrice" class="p-5 space-y-4">
+                    {{-- [HPP VISIBILITY START] --}}
+                    <div class="p-3 bg-emerald-50/70 border border-emerald-200/60 rounded-2xl flex items-center justify-between">
+                        <span class="text-xs font-bold text-emerald-800">HPP / Nilai Beli Unit</span>
+                        <span class="text-sm font-black text-emerald-700 tabular-nums">Rp {{ number_format($editingPriceHpp, 0, ',', '.') }}</span>
+                    </div>
+                    {{-- [HPP VISIBILITY END] --}}
+
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1.5">Harga Jual Toko (Rp)</label>
+                        <input type="text" inputmode="numeric" wire:model="editingTargetSellPrice"
+                            placeholder="Contoh: 11500000"
+                            class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-gray-900 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none">
+                        @error('editingTargetSellPrice')
+                            <p class="text-xs text-rose-600 font-semibold mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1.5">Catatan Kondisi / Alasan Harga (Opsional)</label>
+                        <input type="text" wire:model="editingPriceNotes"
+                            placeholder="Contoh: Fullset Mulus BH 95%"
+                            class="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none">
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2 pt-2">
+                        <button type="button" wire:click="closeTargetPriceModal"
+                            class="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition">
+                            Batal
+                        </button>
+                        <button type="submit"
+                            class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-sm">
+                            Simpan Harga Jual
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     @endif

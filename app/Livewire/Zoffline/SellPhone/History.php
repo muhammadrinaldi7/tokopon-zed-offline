@@ -34,6 +34,15 @@ class History extends Component
     public bool $showProofModal = false;
     public string $proofImageUrl = '';
 
+    // Modal Set Rencana / Harga Jual Per-IMEI
+    public bool $showTargetPriceModal = false;
+    public ?int $editingPriceSellId = null;
+    public string $editingTargetSellPrice = '';
+    public string $editingPriceNotes = '';
+    public string $editingPriceModelName = '';
+    public string $editingPriceImei = '';
+    public float $editingPriceHpp = 0;
+
     public function updatingSearch()
     {
         $this->resetPage();
@@ -93,6 +102,121 @@ class History extends Component
     {
         $this->showProofModal = false;
         $this->proofImageUrl = '';
+    }
+
+    public function openTargetPriceModal(int $sellPhoneId): void
+    {
+        $user = Auth::user();
+        $buId = $user ? $user->getActiveBusinessUnitId() : 1;
+        $isAdmin = $user && ($user->hasRole('admin') || $user->hasRole('superadmin') || $user->can('manage-trade-in'));
+
+        $sell = SellPhone::where('id', $sellPhoneId)
+            ->where('business_unit_id', $buId)
+            ->when(!$isAdmin && $user && $user->branch_id, fn($q) => $q->where('branch_id', $user->branch_id))
+            ->first();
+
+        if (!$sell) {
+            $this->dispatch('toast', title: 'Tidak Ditemukan', message: 'Transaksi pembelian tidak ditemukan atau di luar akses cabang Anda.', type: 'error');
+            return;
+        }
+
+        if (in_array($sell->status, ['CANCELLED', 'REJECTED'], true)) {
+            $this->dispatch('toast', title: 'Tidak Bisa Diubah', message: 'Transaksi yang sudah dibatalkan tidak bisa diatur harga jualnya.', type: 'warning');
+            return;
+        }
+
+        $sn = !empty($sell->imei)
+            ? \App\Models\ProductSerialNumber::where('serial_number', $sell->imei)
+                ->where('business_unit_id', $sell->business_unit_id)
+                ->first()
+            : null;
+
+        $effectiveHpp = (float) (($sn && (float) $sn->hpp > 0) ? $sn->hpp : ($sell->appraised_value ?? 0));
+        $currentPrice = ($sn && $sn->hasCustomSellPrice())
+            ? (int) round((float) $sn->sell_price)
+            : ($sell->target_sell_price ? (int) $sell->target_sell_price : 0);
+
+        $this->editingPriceSellId = $sell->id;
+        $this->editingPriceModelName = trim(($sell->phone_brand ?? '') . ' ' . ($sell->phone_model ?? ''));
+        $this->editingPriceImei = (string) ($sell->imei ?? '-');
+        $this->editingPriceHpp = $effectiveHpp;
+        $this->editingTargetSellPrice = $currentPrice > 0 ? (string) $currentPrice : '';
+        $this->editingPriceNotes = (string) ($sn?->price_notes ?? '');
+        $this->showTargetPriceModal = true;
+    }
+
+    public function closeTargetPriceModal(): void
+    {
+        $this->showTargetPriceModal = false;
+        $this->editingPriceSellId = null;
+        $this->editingTargetSellPrice = '';
+        $this->editingPriceNotes = '';
+        $this->editingPriceModelName = '';
+        $this->editingPriceImei = '';
+        $this->editingPriceHpp = 0;
+        $this->resetValidation();
+    }
+
+    public function saveTargetSellPrice(): void
+    {
+        if (!$this->editingPriceSellId) {
+            return;
+        }
+
+        $user = Auth::user();
+        $buId = $user ? $user->getActiveBusinessUnitId() : 1;
+        $isAdmin = $user && ($user->hasRole('admin') || $user->hasRole('superadmin') || $user->can('manage-trade-in'));
+
+        $sell = SellPhone::where('id', $this->editingPriceSellId)
+            ->where('business_unit_id', $buId)
+            ->when(!$isAdmin && $user && $user->branch_id, fn($q) => $q->where('branch_id', $user->branch_id))
+            ->first();
+
+        if (!$sell) {
+            $this->closeTargetPriceModal();
+            return;
+        }
+
+        $cleanPrice = preg_replace('/[^0-9]/', '', $this->editingTargetSellPrice);
+        $price = $cleanPrice !== '' ? (float) $cleanPrice : 0.0;
+
+        if ($price <= 0) {
+            $this->addError('editingTargetSellPrice', 'Masukkan nominal harga jual yang valid (> Rp 0).');
+            return;
+        }
+
+        $sn = !empty($sell->imei)
+            ? \App\Models\ProductSerialNumber::where('serial_number', $sell->imei)
+                ->where('business_unit_id', $sell->business_unit_id)
+                ->first()
+            : null;
+
+        $effectiveHpp = (float) (($sn && (float) $sn->hpp > 0) ? $sn->hpp : ($sell->appraised_value ?? 0));
+        if ($effectiveHpp > 0 && $price < $effectiveHpp) {
+            $this->addError(
+                'editingTargetSellPrice',
+                'Ditolak: Harga jual tidak boleh di bawah HPP/Nilai Beli (Rp ' . number_format($effectiveHpp, 0, ',', '.') . '). Ajukan via menu Kontrol Harga Unit (IMEI) jika perlu Approval.'
+            );
+            return;
+        }
+
+        $notes = trim($this->editingPriceNotes) ?: null;
+        $sell->update(['target_sell_price' => $price]);
+
+        if ($sn) {
+            $sn->update([
+                'sell_price' => $price,
+                'price_notes' => $notes ?? $sn->price_notes,
+                'sell_price_updated_by' => $user?->id,
+                'sell_price_updated_at' => now(),
+            ]);
+            $msg = "Harga jual unit IMEI {$sell->imei} berhasil disimpan dan langsung aktif (Rp " . number_format($price, 0, ',', '.') . ").";
+        } else {
+            $msg = "Rencana harga jual Rp " . number_format($price, 0, ',', '.') . " tersimpan. Akan otomatis aktif setelah SN terbentuk dari Accurate.";
+        }
+
+        $this->closeTargetPriceModal();
+        $this->dispatch('toast', title: 'Harga Jual Disimpan', message: $msg, type: 'success');
     }
 
     public function printReceipt($sellPhoneId = null)
@@ -380,7 +504,7 @@ class History extends Component
 
         $availableBranches = Branch::where('business_unit_id', $buId)->orderBy('name')->get();
 
-        $baseQuery = SellPhone::with(['media', 'handledBy', 'salesBy', 'branch', 'user.profile', 'user.bankAccounts', 'businessUnit'])
+        $baseQuery = SellPhone::with(['media', 'handledBy', 'salesBy', 'branch', 'user.profile', 'user.bankAccounts', 'businessUnit', 'inventoryStatus'])
             ->where('business_unit_id', $buId);
 
         // Branch filtering

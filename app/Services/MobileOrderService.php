@@ -130,6 +130,10 @@ class MobileOrderService
             $totalDiscount = 0;
             $orderItemsToCreate = [];
             $reservationsToCreate = [];
+            $secondUnitService = app(SecondUnitShowcaseService::class);
+            $deliveryOnlineWarehouseIds = $fulfillmentType === 'DELIVERY'
+                ? $onlineStockService->getOnlineWarehouses($businessUnitId, 'delivery')->pluck('id')->map(fn($id) => (int) $id)->all()
+                : [];
 
             // 3. Validasi Stok ATP & Siapkan Reservasi Atomik
             foreach ($items as $item) {
@@ -142,6 +146,7 @@ class MobileOrderService
                 $product = $productsMap[$productAccurateId] ?? ProductAccurate::with('businessUnit')->findOrFail($productAccurateId);
                 $price = isset($item['price']) ? (float) $item['price'] : (float) $product->base_price;
                 $discount = (float) ($item['discount_amount'] ?? 0);
+                $isSecondSerialized = $secondUnitService->isSecondProduct($product) && (bool) $product->has_sn;
 
                 // Hitung ATP aktual (setelah live refresh & dikurangi reservasi aktif)
                 $breakdown = $onlineStockService->getProductStockBreakdown($product, refreshLiveFromAccurate: false);
@@ -161,8 +166,15 @@ class MobileOrderService
                     $selectedSnModel = ProductSerialNumber::where('id', $requestedUnitId)
                         ->where('status', 'Available')
                         ->where(function ($q) use ($product) {
-                            $q->where('product_accurate_id', $product->id)
-                                ->orWhere('item_no', $product->item_no);
+                            $q->where('product_accurate_id', $product->id);
+                            if (!empty($product->item_no)) {
+                                $q->orWhere(function ($sub) use ($product) {
+                                    $sub->where('item_no', $product->item_no);
+                                    if ($product->business_unit_id) {
+                                        $sub->where('business_unit_id', $product->business_unit_id);
+                                    }
+                                });
+                            }
                         })
                         ->lockForUpdate()
                         ->first();
@@ -184,10 +196,73 @@ class MobileOrderService
                         throw new Exception("Unit spesifik yang dipilih tidak berada di cabang pengambilan '{$pickupWarehouse->name}'.");
                     }
 
+                    if ($fulfillmentType === 'DELIVERY' && !in_array((int) $selectedSnModel->warehouse_id, $deliveryOnlineWarehouseIds, true)) {
+                        throw new Exception("Unit spesifik yang dipilih tidak berada di gudang pengiriman online aktif.");
+                    }
+
+                    // Unit second ber-IMEI wajib sudah diset sell_price > 0 dan harganya bersifat server-authoritative
+                    if ($isSecondSerialized && !$selectedSnModel->hasCustomSellPrice()) {
+                        throw new Exception("Unit spesifik yang dipilih untuk '{$product->name}' belum memiliki harga jual siap tayang.");
+                    }
+
+                    if ($selectedSnModel->hasCustomSellPrice()) {
+                        $price = (float) $selectedSnModel->sell_price;
+                    }
+
                     // Kunci unit spesifik GSK Second
                     $selectedSnModel->update(['status' => 'Reserved']);
                     $reservationWarehouseId = (int) $selectedSnModel->warehouse_id;
                     $cleanSns = [(string) $selectedSnModel->serial_number];
+                } elseif ($isSecondSerialized) {
+                    // Unit second ber-IMEI tanpa unit_id: hanya hitung unit Available dengan sell_price > 0 di gudang mode fulfillment
+                    $targetWhIds = $fulfillmentType === 'PICK_UP'
+                        ? ($pickupWarehouse ? [(int) $pickupWarehouse->id] : [])
+                        : $deliveryOnlineWarehouseIds;
+
+                    $reservedSnIds = OnlineStockReservation::active()
+                        ->whereNotNull('product_serial_number_id')
+                        ->pluck('product_serial_number_id')
+                        ->map(fn($id) => (int) $id)
+                        ->all();
+
+                    $eligibleSns = ProductSerialNumber::where('status', 'Available')
+                        ->whereNotNull('sell_price')
+                        ->where('sell_price', '>', 0)
+                        ->whereIn('warehouse_id', $targetWhIds)
+                        ->where(function ($q) use ($product) {
+                            $q->where('product_accurate_id', $product->id);
+                            if (!empty($product->item_no)) {
+                                $q->orWhere(function ($sub) use ($product) {
+                                    $sub->where('item_no', $product->item_no);
+                                    if ($product->business_unit_id) {
+                                        $sub->where('business_unit_id', $product->business_unit_id);
+                                    }
+                                });
+                            }
+                        })
+                        ->when(!empty($reservedSnIds), fn($q) => $q->whereNotIn('id', $reservedSnIds))
+                        ->lockForUpdate()
+                        ->orderBy('id')
+                        ->get();
+
+                    if ($eligibleSns->count() < $qty) {
+                        throw new Exception("Stok unit siap jual untuk '{$product->name}' tidak mencukupi (tersedia: {$eligibleSns->count()}, diminta: {$qty}).");
+                    }
+
+                    $distinctPrices = $eligibleSns->pluck('sell_price')->map(fn($v) => (float) $v)->unique()->values();
+                    if ($distinctPrices->count() > 1) {
+                        throw new Exception("Produk second '{$product->name}' memiliki harga berbeda tiap unit/IMEI. Silakan pilih unit spesifik (unit_id) terlebih dahulu.");
+                    }
+
+                    $price = (float) $distinctPrices->first();
+                    if ($qty === 1) {
+                        $selectedSnModel = $eligibleSns->first();
+                        $selectedSnModel->update(['status' => 'Reserved']);
+                        $reservationWarehouseId = (int) $selectedSnModel->warehouse_id;
+                        $cleanSns = [(string) $selectedSnModel->serial_number];
+                    } else {
+                        $reservationWarehouseId = $fulfillmentType === 'PICK_UP' ? (int) $pickupWarehouse->id : null;
+                    }
                 } else {
                     // Alur SO-First: Validasi berbasis KUOTA QTY (TANPA mengunci IMEI di tahap checkout!)
                     if ($fulfillmentType === 'PICK_UP') {

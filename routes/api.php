@@ -222,6 +222,10 @@ Route::prefix('v1/mobile')->middleware('throttle:120,1')->group(function () {
         ->name('api.mobile.products.serial-numbers');
     Route::get('/products/{id}/units', [\App\Http\Controllers\Api\Mobile\ProductController::class, 'serialNumbers'])
         ->name('api.mobile.products.units');
+    Route::get('/second-units', [\App\Http\Controllers\Api\Mobile\ProductController::class, 'secondUnits'])
+        ->name('api.mobile.second-units.index');
+    Route::get('/second-units/{unitId}', [\App\Http\Controllers\Api\Mobile\ProductController::class, 'showSecondUnit'])
+        ->name('api.mobile.second-units.show');
 
     // 3. Rekening Pembayaran Manual
     Route::get('/payment-methods', [\App\Http\Controllers\Api\Mobile\PaymentMethodController::class, 'index'])
@@ -317,4 +321,8 @@ Route::prefix('v1/catalog')->middleware('throttle:120,1')->name('api.catalog.')-
         ->name('products.units');
     Route::get('/products/{id}/serial-numbers', [\App\Http\Controllers\Api\Mobile\ProductController::class, 'serialNumbers'])
         ->name('products.serial-numbers');
+    Route::get('/second-units', [\App\Http\Controllers\Api\Mobile\ProductController::class, 'secondUnits'])
+        ->name('second-units.index');
+    Route::get('/second-units/{unitId}', [\App\Http\Controllers\Api\Mobile\ProductController::class, 'showSecondUnit'])
+        ->name('second-units.show');
 });
