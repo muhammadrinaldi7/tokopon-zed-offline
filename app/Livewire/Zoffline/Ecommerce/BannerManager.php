@@ -26,12 +26,15 @@ class BannerManager extends Component
     public string $target_type = 'none';
     public ?string $target_value = '';
     public ?int $business_unit_id = null;
+    public string $placement = 'home';
     public int $sort_order = 0;
     public bool $is_active = true;
+    public array $placementOptions = [];
 
     public function mount()
     {
         $this->businessUnits = BusinessUnit::where('is_active', true)->where('is_visible_mobile', true)->get();
+        $this->placementOptions = EcommerceBanner::placementLabels();
         $this->loadData();
     }
 
@@ -52,6 +55,7 @@ class BannerManager extends Component
         $this->target_type = 'none';
         $this->target_value = '';
         $this->business_unit_id = null;
+        $this->placement = EcommerceBanner::PLACEMENT_HOME;
         $this->sort_order = 0;
         $this->is_active = true;
     }
@@ -71,6 +75,7 @@ class BannerManager extends Component
         $this->target_type = $banner->target_type;
         $this->target_value = $banner->target_value;
         $this->business_unit_id = $banner->business_unit_id;
+        $this->placement = $banner->placement ?: EcommerceBanner::PLACEMENT_HOME;
         $this->sort_order = $banner->sort_order;
         $this->is_active = $banner->is_active;
         $this->imageFile = null;
@@ -82,6 +87,7 @@ class BannerManager extends Component
         $this->validate([
             'title' => 'required|string|max:255',
             'imageFile' => $this->bannerId ? 'nullable|image|max:3072' : 'required|image|max:3072',
+            'placement' => 'required|in:' . implode(',', EcommerceBanner::ALLOWED_PLACEMENTS),
             'target_type' => 'required|in:none,category,brand,product,url',
             'sort_order' => 'integer|min:0',
         ]);
@@ -100,6 +106,7 @@ class BannerManager extends Component
             [
                 'title' => $this->title,
                 'image_url' => $finalImageUrl,
+                'placement' => $this->placement,
                 'target_type' => $this->target_type,
                 'target_value' => $this->target_value ?: null,
                 'business_unit_id' => $this->business_unit_id ?: null,

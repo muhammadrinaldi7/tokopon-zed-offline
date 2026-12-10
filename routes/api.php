@@ -73,6 +73,8 @@ Route::prefix('v1/public/trade-in')->middleware('throttle:60,1')->group(function
         ->name('api.public.trade-in.calculate');
     Route::get('/device/{id}', [\App\Http\Controllers\Api\PublicTradeInController::class, 'getSingleDevicePrice'])
         ->name('api.public.trade-in.device');
+    Route::get('/banners', [\App\Http\Controllers\Api\Mobile\BannerController::class, 'index'])
+        ->name('api.public.trade-in.banners');
 });
 
 // ============================================

@@ -22,14 +22,34 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 
+const DEFAULT_PLACEMENT_OPTIONS = [
+    { value: 'home', label: 'Hero Halaman Utama (Beranda & Mobile App)' },
+    { value: 'trade_in', label: 'Hero Halaman Tukar Tambah (/tukartambah)' },
+    { value: 'catalog', label: 'Banner Halaman Katalog (/katalog)' },
+    { value: 'credit_sim', label: 'Banner Simulasi Kredit (/simulasi-kredit)' },
+    { value: 'all', label: 'Semua Halaman (Utama & Tukar Tambah)' },
+];
+
+const PLACEMENT_FILTER_TABS = [
+    { key: 'all_items', label: 'Semua' },
+    { key: 'home', label: 'Halaman Utama' },
+    { key: 'trade_in', label: 'Tukar Tambah' },
+    { key: 'catalog', label: 'Katalog' },
+    { key: 'credit_sim', label: 'Simulasi Kredit' },
+];
+
 export default function BannersIndex({
     banners = [],
     stats = {},
-    targetTypes = []
+    targetTypes = [],
+    placementOptions = [],
 }) {
     const { businessUnits } = usePage().props;
+    const resolvedPlacementOptions =
+        placementOptions.length > 0 ? placementOptions : DEFAULT_PLACEMENT_OPTIONS;
 
     const [bannerList, setBannerList] = useState(banners);
+    const [placementFilter, setPlacementFilter] = useState('all_items');
     const [previewIndex, setPreviewIndex] = useState(0);
 
     // Modal Form State (Create / Edit)
@@ -38,6 +58,7 @@ export default function BannersIndex({
     const [formData, setFormData] = useState({
         title: '',
         imageFile: null,
+        placement: 'home',
         target_type: 'none',
         target_value: '',
         business_unit_id: '',
@@ -53,8 +74,17 @@ export default function BannersIndex({
         setBannerList(banners);
     }, [banners]);
 
-    // Active banners for mobile mockup preview
-    const activeBanners = bannerList.filter((b) => b.is_active);
+    const filteredBanners =
+        placementFilter === 'all_items'
+            ? bannerList
+            : bannerList.filter((b) => {
+                  const p = (b.placement || 'home').toLowerCase();
+                  return p === placementFilter || p === 'all';
+              });
+
+    // Active banners for preview mockup
+    const activeBanners = filteredBanners.filter((b) => b.is_active);
+    const safePreviewIndex = activeBanners.length > 0 ? previewIndex % activeBanners.length : 0;
 
     // Auto rotate mockup carousel
     useEffect(() => {
@@ -71,6 +101,7 @@ export default function BannersIndex({
         setFormData({
             title: '',
             imageFile: null,
+            placement: placementFilter !== 'all_items' ? placementFilter : 'home',
             target_type: 'none',
             target_value: '',
             business_unit_id: '',
@@ -88,6 +119,7 @@ export default function BannersIndex({
         setFormData({
             title: banner.title,
             imageFile: null,
+            placement: banner.placement || 'home',
             target_type: banner.target_type || 'none',
             target_value: banner.target_value || '',
             business_unit_id: banner.business_unit_id || '',
@@ -119,6 +151,7 @@ export default function BannersIndex({
         if (formData.imageFile) {
             data.append('imageFile', formData.imageFile);
         }
+        data.append('placement', formData.placement || 'home');
         data.append('target_type', formData.target_type);
         data.append('target_value', formData.target_value || '');
         if (formData.business_unit_id) {
@@ -254,24 +287,50 @@ export default function BannersIndex({
                         <div>
                             <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Rasio Gambar Ideal</div>
                             <div className="text-sm font-black text-slate-800 mt-0.5">
-                                16:9 atau 21:9 (1080 x 540 px)
+                                1600 x 543 px (Rasio ~3:1 / Landscape)
                             </div>
                         </div>
                     </div>
+                </div>
+
+                {/* Filter Penempatan Halaman */}
+                <div className="flex flex-wrap items-center gap-2">
+                    {PLACEMENT_FILTER_TABS.map((tab) => {
+                        const isActive = placementFilter === tab.key;
+                        return (
+                            <button
+                                key={tab.key}
+                                type="button"
+                                onClick={() => {
+                                    setPlacementFilter(tab.key);
+                                    setPreviewIndex(0);
+                                }}
+                                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border ${
+                                    isActive
+                                        ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                                        : 'bg-white text-slate-600 border-slate-200 hover:border-blue-400 hover:text-blue-600'
+                                }`}
+                            >
+                                {tab.label}
+                            </button>
+                        );
+                    })}
                 </div>
 
                 {/* 3. Main Grid: Banner List (Kiri) + Smartphone Live Mockup (Kanan) */}
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
                     {/* Kolom Kiri: Daftar Banner (2 Kolom) */}
                     <div className="lg:col-span-2 space-y-4">
-                        {bannerList.length === 0 ? (
+                        {filteredBanners.length === 0 ? (
                             <div className="bg-white rounded-3xl border border-slate-200/80 p-12 text-center">
                                 <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-500 mx-auto flex items-center justify-center mb-3">
                                     <ImageIcon className="w-8 h-8" />
                                 </div>
                                 <h3 className="text-base font-bold text-slate-800">Belum ada banner promo</h3>
                                 <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-                                    Unggah banner promo pertama untuk mempercantik tampilan awal aplikasi mobile pembeli.
+                                    {placementFilter === 'all_items'
+                                        ? 'Unggah banner promo pertama untuk mempercantik tampilan web dan aplikasi mobile pembeli.'
+                                        : 'Belum ada banner untuk lokasi halaman ini.'}
                                 </p>
                                 <button
                                     onClick={handleOpenCreate}
@@ -281,7 +340,12 @@ export default function BannersIndex({
                                 </button>
                             </div>
                         ) : (
-                            bannerList.map((banner, index) => (
+                            filteredBanners.map((banner, index) => {
+                                const placementLabel =
+                                    banner.placement_label ||
+                                    resolvedPlacementOptions.find((o) => o.value === (banner.placement || 'home'))?.label ||
+                                    (banner.placement || 'home');
+                                return (
                                 <div
                                     key={banner.id}
                                     className={`bg-white rounded-2xl border transition-all duration-200 p-4 shadow-2xs hover:shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${
@@ -294,18 +358,18 @@ export default function BannersIndex({
                                         {/* Sort Reorder Buttons */}
                                         <div className="flex flex-col gap-1 shrink-0">
                                             <button
-                                                disabled={index === 0}
+                                                disabled={placementFilter !== 'all_items' || index === 0}
                                                 onClick={() => handleMoveOrder(index, -1)}
                                                 className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30 transition-colors"
-                                                title="Naikkan urutan"
+                                                title={placementFilter !== 'all_items' ? 'Ubah filter ke Semua untuk mengurutkan' : 'Naikkan urutan'}
                                             >
                                                 <ArrowUp className="w-3.5 h-3.5" />
                                             </button>
                                             <button
-                                                disabled={index === bannerList.length - 1}
+                                                disabled={placementFilter !== 'all_items' || index === filteredBanners.length - 1}
                                                 onClick={() => handleMoveOrder(index, 1)}
                                                 className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30 transition-colors"
-                                                title="Turunkan urutan"
+                                                title={placementFilter !== 'all_items' ? 'Ubah filter ke Semua untuk mengurutkan' : 'Turunkan urutan'}
                                             >
                                                 <ArrowDown className="w-3.5 h-3.5" />
                                             </button>
@@ -328,6 +392,9 @@ export default function BannersIndex({
                                                 </span>
                                                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
                                                     Urutan #{banner.sort_order + 1}
+                                                </span>
+                                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                                                    {placementLabel}
                                                 </span>
                                             </div>
 
@@ -375,7 +442,8 @@ export default function BannersIndex({
                                         </button>
                                     </div>
                                 </div>
-                            ))
+                                );
+                            })
                         )}
                     </div>
 
@@ -416,8 +484,8 @@ export default function BannersIndex({
                                     <div className="relative aspect-[16/9] w-full rounded-2xl overflow-hidden shadow-sm bg-slate-200">
                                         {activeBanners.length > 0 ? (
                                             <img
-                                                src={activeBanners[previewIndex]?.image_url}
-                                                alt={activeBanners[previewIndex]?.title}
+                                                src={activeBanners[safePreviewIndex]?.image_url}
+                                                alt={activeBanners[safePreviewIndex]?.title}
                                                 className="w-full h-full object-cover transition-all duration-300"
                                             />
                                         ) : (
@@ -435,7 +503,7 @@ export default function BannersIndex({
                                                         key={dotIdx}
                                                         onClick={() => setPreviewIndex(dotIdx)}
                                                         className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                                                            previewIndex === dotIdx
+                                                            safePreviewIndex === dotIdx
                                                                 ? 'w-4 bg-white'
                                                                 : 'w-1.5 bg-white/50'
                                                         }`}
@@ -498,7 +566,7 @@ export default function BannersIndex({
                             {/* Image Dropzone Preview */}
                             <div>
                                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                                    Gambar Banner * (Disarankan 1080 x 540 px)
+                                    Gambar Banner * (Disarankan 1600 x 543 px / Rasio ~3:1)
                                 </label>
                                 <div className="border-2 border-dashed border-slate-200 hover:border-blue-400 rounded-2xl p-4 text-center cursor-pointer relative bg-slate-50/60 overflow-hidden transition-colors group">
                                     <input
@@ -546,6 +614,22 @@ export default function BannersIndex({
                                     className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                                 />
                                 {formErrors.title && <p className="text-rose-500 text-[11px] mt-1">{formErrors.title}</p>}
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1">Lokasi Penempatan (Halaman)</label>
+                                <select
+                                    value={formData.placement}
+                                    onChange={(e) => setFormData({ ...formData, placement: e.target.value })}
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                                >
+                                    {resolvedPlacementOptions.map((opt) => (
+                                        <option key={opt.value} value={opt.value}>
+                                            {opt.label}
+                                        </option>
+                                    ))}
+                                </select>
+                                {formErrors.placement && <p className="text-rose-500 text-[11px] mt-1">{formErrors.placement}</p>}
                             </div>
 
                             <div className="grid grid-cols-2 gap-3">

@@ -7,8 +7,8 @@
         {{-- Table Toolbar --}}
         <div class="p-5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-                <h3 class="text-base font-extrabold text-gray-900">Daftar Banner Beranda Mobile</h3>
-                <p class="text-xs text-gray-500 mt-0.5">Banner otomatis bergeser di bagian paling atas aplikasi smartphone pembeli.</p>
+                <h3 class="text-base font-extrabold text-gray-900">Daftar Banner Promo Web &amp; Mobile</h3>
+                <p class="text-xs text-gray-500 mt-0.5">Banner otomatis bergeser di Hero Halaman Utama, Halaman Tukar Tambah, dan aplikasi mobile.</p>
             </div>
             <button wire:click="openModal"
                 class="px-4 py-2.5 bg-neutral-800 hover:bg-neutral-900 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-2 transition-all">
@@ -43,8 +43,11 @@
                             </td>
                             <td class="px-5 py-4">
                                 <div class="font-bold text-gray-900 text-sm">{{ $banner->title }}</div>
-                                <div class="text-[11px] text-gray-400 mt-0.5">
-                                    Unit: <strong class="text-indigo-600">{{ $banner->businessUnit?->name ?? 'Semua Toko' }}</strong>
+                                <div class="text-[11px] text-gray-400 mt-1 flex items-center gap-1.5 flex-wrap">
+                                    <span>Unit: <strong class="text-indigo-600">{{ $banner->businessUnit?->name ?? 'Semua Toko' }}</strong></span>
+                                    <span class="px-2 py-0.5 bg-emerald-50 text-emerald-700 font-bold rounded text-[10px]">
+                                        {{ $placementOptions[$banner->placement ?? 'home'] ?? ($banner->placement ?? 'home') }}
+                                    </span>
                                 </div>
                             </td>
                             <td class="px-5 py-4 font-medium text-gray-600">
@@ -104,7 +107,7 @@
                     </div>
 
                     <div>
-                        <label class="block text-xs font-bold text-gray-700 mb-1">Unggah Gambar Banner (Rasio 16:9 / Landscape)</label>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">Unggah Gambar Banner (Rasio ~3:1 / Disarankan 1600 x 543 px)</label>
                         <input type="file" wire:model="imageFile" accept="image/*"
                             class="w-full text-xs text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
                         @error('imageFile') <span class="text-rose-500 text-[10px]">{{ $message }}</span> @enderror
@@ -116,6 +119,16 @@
                             <div class="mt-2 text-[11px] text-gray-400">Gambar Saat Ini:</div>
                             <img src="{{ $existingImageUrl }}" class="mt-1 h-24 rounded-xl object-cover border border-gray-200">
                         @endif
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">Lokasi Penempatan Banner (Halaman)</label>
+                        <select wire:model="placement" class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold">
+                            @foreach($placementOptions as $val => $lbl)
+                                <option value="{{ $val }}">{{ $lbl }}</option>
+                            @endforeach
+                        </select>
+                        @error('placement') <span class="text-rose-500 text-[10px]">{{ $message }}</span> @enderror
                     </div>
 
                     <div class="grid grid-cols-2 gap-3">

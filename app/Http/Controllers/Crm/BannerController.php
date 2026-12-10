@@ -19,15 +19,20 @@ class BannerController extends Controller
      */
     public function index(Request $request): Response
     {
+        $placementLabels = EcommerceBanner::placementLabels();
+
         $banners = EcommerceBanner::with('businessUnit:id,name,code')
             ->orderBy('sort_order', 'asc')
             ->orderByDesc('id')
             ->get()
-            ->map(function ($banner) {
+            ->map(function ($banner) use ($placementLabels) {
+                $placement = $banner->placement ?: EcommerceBanner::PLACEMENT_HOME;
                 return [
                     'id' => $banner->id,
                     'title' => $banner->title,
                     'image_url' => $banner->image_url,
+                    'placement' => $placement,
+                    'placement_label' => $placementLabels[$placement] ?? $placement,
                     'target_type' => $banner->target_type,
                     'target_value' => $banner->target_value,
                     'business_unit_id' => $banner->business_unit_id,
@@ -48,6 +53,7 @@ class BannerController extends Controller
         return Inertia::render('Banners/Index', [
             'banners' => $banners,
             'stats' => $stats,
+            'placementOptions' => EcommerceBanner::placementOptionsForSelect(),
             'targetTypes' => [
                 ['value' => 'none', 'label' => 'Tanpa Aksi (Hanya Visual)'],
                 ['value' => 'category', 'label' => 'Buka Kategori Produk'],
@@ -66,6 +72,7 @@ class BannerController extends Controller
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'imageFile' => 'required|image|max:4096', // Max 4MB
+            'placement' => 'nullable|string|in:' . implode(',', EcommerceBanner::ALLOWED_PLACEMENTS),
             'target_type' => 'required|in:none,category,brand,product,url',
             'target_value' => 'nullable|string|max:500',
             'business_unit_id' => 'nullable|exists:business_units,id',
@@ -81,6 +88,7 @@ class BannerController extends Controller
         EcommerceBanner::create([
             'title' => $validated['title'],
             'image_url' => $imageUrl,
+            'placement' => $validated['placement'] ?? EcommerceBanner::PLACEMENT_HOME,
             'target_type' => $validated['target_type'],
             'target_value' => $validated['target_value'] ?? null,
             'business_unit_id' => $validated['business_unit_id'] ?? null,
@@ -99,6 +107,7 @@ class BannerController extends Controller
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'imageFile' => 'nullable|image|max:4096',
+            'placement' => 'nullable|string|in:' . implode(',', EcommerceBanner::ALLOWED_PLACEMENTS),
             'target_type' => 'required|in:none,category,brand,product,url',
             'target_value' => 'nullable|string|max:500',
             'business_unit_id' => 'nullable|exists:business_units,id',
@@ -118,6 +127,7 @@ class BannerController extends Controller
         $banner->update([
             'title' => $validated['title'],
             'image_url' => $imageUrl,
+            'placement' => $validated['placement'] ?? EcommerceBanner::PLACEMENT_HOME,
             'target_type' => $validated['target_type'],
             'target_value' => $validated['target_value'] ?? null,
             'business_unit_id' => $validated['business_unit_id'] ?? null,
