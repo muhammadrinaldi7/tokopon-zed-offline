@@ -21,6 +21,22 @@
             </div>
         </div>
 
+        <!-- Card: Laporan Account Marketing -->
+        <div wire:click="navigateToAccountManager"
+            class="w-full h-64 bg-white rounded-2xl relative flex flex-col justify-between overflow-hidden p-6 lg:p-8 group cursor-pointer shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-200 ease-out border border-indigo-100">
+            <div class="rounded-full w-16 h-16 bg-indigo-50 flex items-center justify-center text-indigo-600">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24"
+                    stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                        d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" />
+                </svg>
+            </div>
+            <div>
+                <h2 class="text-xl font-bold text-gray-800">Laporan Account Marketing</h2>
+                <p class="text-neutral-500 text-sm mt-2 line-clamp-2">Analisis efektivitas promo Instagram: sebelum vs selama promo</p>
+            </div>
+        </div>
+
         <!-- Card: Penjualan Management -->
         @can('sales-management')
             <div wire:click="navigateToSalesManagement"

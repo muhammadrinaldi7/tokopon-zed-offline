@@ -6,6 +6,10 @@
                 cabang</p>
         </div>
         <div class="flex items-center gap-2">
+            <a href="{{ route('reporting.account-manager') }}" wire:navigate
+                class="inline-flex items-center gap-2 bg-white hover:bg-gray-50 text-indigo-700 border border-indigo-200 text-xs font-bold py-2.5 px-4 rounded-xl shadow-sm transition-all">
+                <span>Account Marketing</span>
+            </a>
             @can('laporan-penjualan-perproyek')
                 <a href="{{ route('reporting.sales-project') }}" wire:navigate
                     class="inline-flex items-center gap-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 text-xs font-bold py-2.5 px-4 rounded-xl shadow-sm transition-all">

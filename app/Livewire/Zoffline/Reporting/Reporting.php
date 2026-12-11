@@ -13,6 +13,11 @@ class Reporting extends Component
         return $this->redirectRoute('reporting.sales', navigate: true);
     }
 
+    public function navigateToAccountManager()
+    {
+        return $this->redirectRoute('reporting.account-manager', navigate: true);
+    }
+
     public function navigateToSalesManagement()
     {
         return $this->redirectRoute('reporting.sales-management', navigate: true);
