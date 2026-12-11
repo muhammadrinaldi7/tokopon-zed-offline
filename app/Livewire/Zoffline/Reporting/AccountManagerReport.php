@@ -7,6 +7,7 @@ use App\Models\Branch;
 use App\Models\BusinessUnit;
 use App\Models\MarketingPromo;
 use App\Models\ProductAccurate;
+use App\Models\Promo;
 use App\Services\MarketingPromoAnalysisService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -19,7 +20,20 @@ class AccountManagerReport extends Component
 {
     public string $businessUnitFilter = '';
     public string $branchFilter = '';
+    public string $activeTab = 'ig';
     public ?int $selectedPromoId = null;
+    public ?int $selectedRealPromoId = null;
+    public string $realPromoStatusFilter = 'all';
+    public string $promoSearch = '';
+    public bool $showPromoList = true;
+
+    // Custom Comparison Range State
+    public bool $useCustomRange = false;
+    public ?string $customBeforeStart = null;
+    public ?string $customBeforeEnd = null;
+    public ?string $customPromoStart = null;
+    public ?string $customPromoEnd = null;
+    public ?string $customRangeError = null;
 
     // Form Modal State
     public bool $showForm = false;
@@ -44,18 +58,175 @@ class AccountManagerReport extends Component
         if ($firstPromo) {
             $this->selectedPromoId = $firstPromo->id;
         }
+
+        $firstRealPromo = $this->realPromosQuery()->first();
+        if ($firstRealPromo) {
+            $this->selectedRealPromoId = $firstRealPromo->id;
+        }
+    }
+
+    public function switchTab(string $tab): void
+    {
+        if (! in_array($tab, ['ig', 'real'], true)) {
+            return;
+        }
+
+        $this->activeTab = $tab;
+        $this->promoSearch = '';
+        $this->resetCustomRange();
+
+        if ($tab === 'ig' && ! $this->selectedPromoId) {
+            $this->selectedPromoId = $this->promosQuery()->first()?->id;
+        }
+
+        if ($tab === 'real' && ! $this->selectedRealPromoId) {
+            $this->selectedRealPromoId = $this->realPromosQuery()->first()?->id;
+        }
+    }
+
+    public function togglePromoList(): void
+    {
+        $this->showPromoList = ! $this->showPromoList;
     }
 
     public function updatedBusinessUnitFilter(): void
     {
         $this->branchFilter = '';
-        $firstPromo = $this->promosQuery()->first();
-        $this->selectedPromoId = $firstPromo?->id;
+        $this->resetCustomRange();
+        $this->selectedPromoId = $this->promosQuery()->first()?->id;
+        $this->selectedRealPromoId = $this->realPromosQuery()->first()?->id;
+    }
+
+    public function updatedRealPromoStatusFilter(): void
+    {
+        $this->resetCustomRange();
     }
 
     public function selectPromo(int $id): void
     {
         $this->selectedPromoId = $id;
+        $this->resetCustomRange();
+    }
+
+    public function selectRealPromo(int $id): void
+    {
+        $this->selectedRealPromoId = $id;
+        $this->resetCustomRange();
+    }
+
+    public function enableCustomRange(MarketingPromoAnalysisService $analysisService): void
+    {
+        $this->customRangeError = null;
+        $defaultPeriods = null;
+
+        if ($this->activeTab === 'ig' && $this->selectedPromoId) {
+            $promo = MarketingPromo::find($this->selectedPromoId);
+            if ($promo) {
+                $defaultPeriods = $analysisService->periods($promo);
+            }
+        } elseif ($this->activeTab === 'real' && $this->selectedRealPromoId) {
+            $promo = Promo::find($this->selectedRealPromoId);
+            if ($promo) {
+                $defaultPeriods = $analysisService->realPromoPeriods($promo);
+            }
+        }
+
+        if ($defaultPeriods && ! empty($defaultPeriods['before']) && ! empty($defaultPeriods['promo'])) {
+            $this->customBeforeStart = $defaultPeriods['before']['start']->format('Y-m-d');
+            $this->customBeforeEnd = $defaultPeriods['before']['end']->format('Y-m-d');
+            $this->customPromoStart = $defaultPeriods['promo']['start']->format('Y-m-d');
+            $this->customPromoEnd = $defaultPeriods['promo']['end']->format('Y-m-d');
+        } elseif ($defaultPeriods && ! empty($defaultPeriods['official']['start']) && ! empty($defaultPeriods['official']['end'])) {
+            $pStart = $defaultPeriods['official']['start']->copy();
+            $pEnd = $defaultPeriods['official']['end']->copy();
+            $days = max(1, (int) $pStart->diffInDays($pEnd) + 1);
+            $bEnd = $pStart->copy()->subDay();
+            $bStart = $bEnd->copy()->subDays($days - 1);
+
+            $this->customBeforeStart = $bStart->format('Y-m-d');
+            $this->customBeforeEnd = $bEnd->format('Y-m-d');
+            $this->customPromoStart = $pStart->format('Y-m-d');
+            $this->customPromoEnd = $pEnd->format('Y-m-d');
+        } else {
+            $pEnd = now()->subDay()->startOfDay();
+            $pStart = $pEnd->copy()->subDays(6);
+            $bEnd = $pStart->copy()->subDay();
+            $bStart = $bEnd->copy()->subDays(6);
+
+            $this->customBeforeStart = $bStart->format('Y-m-d');
+            $this->customBeforeEnd = $bEnd->format('Y-m-d');
+            $this->customPromoStart = $pStart->format('Y-m-d');
+            $this->customPromoEnd = $pEnd->format('Y-m-d');
+        }
+
+        $this->useCustomRange = true;
+    }
+
+    public function applyCustomRange(): void
+    {
+        $this->customRangeError = null;
+
+        if (! $this->customBeforeStart || ! $this->customBeforeEnd || ! $this->customPromoStart || ! $this->customPromoEnd) {
+            $this->customRangeError = 'Lengkapi tanggal mulai dan berakhir untuk kedua periode perbandingan.';
+
+            return;
+        }
+
+        try {
+            $bStart = Carbon::parse($this->customBeforeStart)->startOfDay();
+            $bEnd = Carbon::parse($this->customBeforeEnd)->startOfDay();
+            $pStart = Carbon::parse($this->customPromoStart)->startOfDay();
+            $pEnd = Carbon::parse($this->customPromoEnd)->startOfDay();
+        } catch (\Throwable) {
+            $this->customRangeError = 'Format tanggal tidak valid.';
+
+            return;
+        }
+
+        if ($bEnd->lt($bStart)) {
+            $this->customRangeError = 'Tanggal akhir periode pembanding tidak boleh lebih awal dari tanggal mulainya.';
+
+            return;
+        }
+
+        if ($pEnd->lt($pStart)) {
+            $this->customRangeError = 'Tanggal akhir periode promo tidak boleh lebih awal dari tanggal mulainya.';
+
+            return;
+        }
+
+        $this->useCustomRange = true;
+    }
+
+    public function resetCustomRange(): void
+    {
+        $this->useCustomRange = false;
+        $this->customBeforeStart = null;
+        $this->customBeforeEnd = null;
+        $this->customPromoStart = null;
+        $this->customPromoEnd = null;
+        $this->customRangeError = null;
+    }
+
+    /**
+     * @return array<string, ?string>|null
+     */
+    private function currentCustomRange(): ?array
+    {
+        if (! $this->useCustomRange || $this->customRangeError !== null) {
+            return null;
+        }
+
+        if (! $this->customBeforeStart || ! $this->customBeforeEnd || ! $this->customPromoStart || ! $this->customPromoEnd) {
+            return null;
+        }
+
+        return [
+            'before_start' => $this->customBeforeStart,
+            'before_end' => $this->customBeforeEnd,
+            'promo_start' => $this->customPromoStart,
+            'promo_end' => $this->customPromoEnd,
+        ];
     }
 
     public function openCreateForm(): void
@@ -202,15 +373,30 @@ class AccountManagerReport extends Component
 
     public function exportExcel(MarketingPromoAnalysisService $analysisService)
     {
+        $customRange = $this->currentCustomRange();
+
+        if ($this->activeTab === 'real') {
+            if (! $this->selectedRealPromoId) {
+                return null;
+            }
+
+            $promo = Promo::with(['businessUnit', 'brand', 'branches'])->findOrFail($this->selectedRealPromoId);
+            $analysis = $analysisService->analyzeRealPromo($promo, $this->branchFilter ?: null, null, $customRange);
+            $slug = Str::slug($promo->name) ?: 'promo-riil';
+            $fileName = 'analisis_promo_riil_' . $slug . '_' . now()->format('Ymd') . '.xlsx';
+
+            return Excel::download(new AccountManagerPromoExport($promo, $analysis), $fileName);
+        }
+
         if (! $this->selectedPromoId) {
             return null;
         }
 
         $promo = MarketingPromo::with('businessUnit')->findOrFail($this->selectedPromoId);
-        $analysis = $analysisService->analyze($promo, $this->branchFilter ?: null);
+        $analysis = $analysisService->analyze($promo, $this->branchFilter ?: null, null, $customRange);
 
         $slug = Str::slug($promo->name) ?: 'promo';
-        $fileName = 'analisis_promo_' . $slug . '_' . now()->format('Ymd') . '.xlsx';
+        $fileName = 'analisis_promo_ig_' . $slug . '_' . now()->format('Ymd') . '.xlsx';
 
         return Excel::download(new AccountManagerPromoExport($promo, $analysis), $fileName);
     }
@@ -256,12 +442,44 @@ class AccountManagerReport extends Component
         return $date->day . ' ' . $months[$date->month] . ' ' . $date->year;
     }
 
-    private function promosQuery()
+    private function promosQuery(bool $applySearch = true)
     {
+        $search = trim($this->promoSearch);
+
         return MarketingPromo::with('businessUnit')
             ->when($this->businessUnitFilter && $this->businessUnitFilter !== 'all', function ($q) {
                 $q->where('business_unit_id', (int) $this->businessUnitFilter);
             })
+            ->when($applySearch && $this->activeTab === 'ig' && $search !== '', function ($q) use ($search) {
+                $q->where(function ($sub) use ($search) {
+                    $sub->where('name', 'like', '%' . $search . '%')
+                        ->orWhere('brand_name', 'like', '%' . $search . '%');
+                });
+            })
+            ->orderByDesc('end_date')
+            ->orderByDesc('id');
+    }
+
+    private function realPromosQuery(bool $applySearch = true)
+    {
+        $search = trim($this->promoSearch);
+
+        return Promo::with(['businessUnit', 'brand', 'branches'])
+            ->withCount(['skus', 'bundleSkus'])
+            ->when($this->businessUnitFilter && $this->businessUnitFilter !== 'all', function ($q) {
+                $buId = (int) $this->businessUnitFilter;
+                $q->where(function ($sub) use ($buId) {
+                    $sub->where('business_unit_id', $buId)
+                        ->orWhereNull('business_unit_id');
+                });
+            })
+            ->when($applySearch && $this->activeTab === 'real' && $search !== '', function ($q) use ($search) {
+                $q->where(function ($sub) use ($search) {
+                    $sub->where('name', 'like', '%' . $search . '%')
+                        ->orWhere('code', 'like', '%' . $search . '%');
+                });
+            })
+            ->orderByDesc('is_active')
             ->orderByDesc('end_date')
             ->orderByDesc('id');
     }
@@ -292,19 +510,63 @@ class AccountManagerReport extends Component
         }
         $availableBranches = $branchQuery->orderBy('name')->pluck('name');
 
+        $igPromoCount = $this->promosQuery(false)->count();
+        $realPromoCount = $this->realPromosQuery(false)->count();
+
         $promos = $this->promosQuery()->withCount('skus')->get()->map(function ($promo) use ($analysisService) {
             $promo->computed_periods = $analysisService->periods($promo);
 
             return $promo;
         });
 
-        $selectedPromo = $this->selectedPromoId
-            ? $promos->firstWhere('id', $this->selectedPromoId) ?? MarketingPromo::with('businessUnit')->find($this->selectedPromoId)
-            : null;
+        $realPromos = $this->realPromosQuery()->get()->map(function ($promo) use ($analysisService) {
+            $promo->computed_periods = $analysisService->realPromoPeriods($promo);
 
-        $analysis = $selectedPromo
-            ? $analysisService->analyze($selectedPromo, $this->branchFilter ?: null)
-            : null;
+            return $promo;
+        });
+
+        if ($this->realPromoStatusFilter !== 'all') {
+            $realPromos = $realPromos->filter(function ($promo) {
+                $status = $promo->computed_periods['status'] ?? '';
+
+                return match ($this->realPromoStatusFilter) {
+                    'running' => $status === 'PROMO BERJALAN',
+                    'finished' => $status === 'PROMO SELESAI',
+                    'other' => in_array($status, ['BELUM MULAI', 'BELUM ADA DATA', 'NON-AKTIF', 'TANPA JADWAL'], true),
+                    default => true,
+                };
+            })->values();
+        }
+
+        $selectedPromo = null;
+        $selectedRealPromo = null;
+        $analysis = null;
+        $customRange = $this->currentCustomRange();
+
+        if ($this->activeTab === 'ig') {
+            if ($this->selectedPromoId) {
+                $selectedPromo = $promos->firstWhere('id', $this->selectedPromoId)
+                    ?? MarketingPromo::with('businessUnit')->find($this->selectedPromoId);
+            }
+            if (! $selectedPromo && $promos->isNotEmpty()) {
+                $selectedPromo = $promos->first();
+                $this->selectedPromoId = $selectedPromo->id;
+            }
+            if ($selectedPromo) {
+                $analysis = $analysisService->analyze($selectedPromo, $this->branchFilter ?: null, null, $customRange);
+            }
+        } else {
+            if ($this->selectedRealPromoId) {
+                $selectedRealPromo = $realPromos->firstWhere('id', $this->selectedRealPromoId);
+            }
+            if (! $selectedRealPromo && $realPromos->isNotEmpty()) {
+                $selectedRealPromo = $realPromos->first();
+                $this->selectedRealPromoId = $selectedRealPromo->id;
+            }
+            if ($selectedRealPromo) {
+                $analysis = $analysisService->analyzeRealPromo($selectedRealPromo, $this->branchFilter ?: null, null, $customRange);
+            }
+        }
 
         $skuResults = collect();
         if ($this->showForm && $this->scope === 'sku' && mb_strlen(trim($this->skuSearch)) >= 2) {
@@ -340,7 +602,11 @@ class AccountManagerReport extends Component
             'businessUnits' => $businessUnits,
             'availableBranches' => $availableBranches,
             'promos' => $promos,
+            'realPromos' => $realPromos,
+            'igPromoCount' => $igPromoCount,
+            'realPromoCount' => $realPromoCount,
             'selectedPromo' => $selectedPromo,
+            'selectedRealPromo' => $selectedRealPromo,
             'analysis' => $analysis,
             'skuResults' => $skuResults,
             'selectedSkus' => $selectedSkus,

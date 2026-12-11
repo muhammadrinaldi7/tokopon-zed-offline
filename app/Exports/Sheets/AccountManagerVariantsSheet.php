@@ -25,7 +25,7 @@ class AccountManagerVariantsSheet implements FromArray, ShouldAutoSize, WithColu
 
     public function headings(): array
     {
-        return [
+        $headers = [
             'NO',
             'NAMA PRODUK / VARIAN',
             'QTY SEBELUM',
@@ -37,13 +37,21 @@ class AccountManagerVariantsSheet implements FromArray, ShouldAutoSize, WithColu
             'SELISIH AMOUNT',
             '% AMOUNT',
         ];
+
+        if (($this->analysis['promo_type'] ?? 'ig') === 'real') {
+            $headers[] = 'QTY KLAIM POS';
+            $headers[] = 'DISKON POS';
+        }
+
+        return $headers;
     }
 
     public function array(): array
     {
+        $isReal = ($this->analysis['promo_type'] ?? 'ig') === 'real';
         $rows = [];
         foreach ($this->analysis['rows'] as $idx => $row) {
-            $rows[] = [
+            $entry = [
                 $idx + 1,
                 $row['name'],
                 (int) $row['qty_before'],
@@ -55,10 +63,17 @@ class AccountManagerVariantsSheet implements FromArray, ShouldAutoSize, WithColu
                 (float) $row['amount_diff'],
                 $this->formatPct($row['amount_pct']),
             ];
+
+            if ($isReal) {
+                $entry[] = (int) ($row['promo_used_qty'] ?? 0);
+                $entry[] = (float) ($row['promo_discount'] ?? 0);
+            }
+
+            $rows[] = $entry;
         }
 
         $totals = $this->analysis['totals'];
-        $rows[] = [
+        $totalRow = [
             '',
             'TOTAL',
             (int) $totals['qty_before'],
@@ -71,12 +86,20 @@ class AccountManagerVariantsSheet implements FromArray, ShouldAutoSize, WithColu
             $this->formatPct($totals['amount_pct']),
         ];
 
+        if ($isReal) {
+            $usage = $this->analysis['promo_usage'] ?? [];
+            $totalRow[] = (int) ($usage['claimed_qty'] ?? 0);
+            $totalRow[] = (float) ($usage['total_discount'] ?? 0);
+        }
+
+        $rows[] = $totalRow;
+
         return $rows;
     }
 
     public function columnFormats(): array
     {
-        return [
+        $formats = [
             'C' => '#,##0',
             'D' => '#,##0',
             'E' => '#,##0',
@@ -84,6 +107,13 @@ class AccountManagerVariantsSheet implements FromArray, ShouldAutoSize, WithColu
             'H' => '#,##0',
             'I' => '#,##0',
         ];
+
+        if (($this->analysis['promo_type'] ?? 'ig') === 'real') {
+            $formats['K'] = '#,##0';
+            $formats['L'] = '#,##0';
+        }
+
+        return $formats;
     }
 
     public function styles(Worksheet $sheet): array

@@ -3,6 +3,7 @@
 namespace App\Exports\Sheets;
 
 use App\Models\MarketingPromo;
+use App\Models\Promo;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithColumnFormatting;
@@ -14,8 +15,16 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 class AccountManagerSummarySheet implements FromArray, ShouldAutoSize, WithColumnFormatting, WithStrictNullComparison, WithStyles, WithTitle
 {
+    /** @var array<int, int> */
+    private array $headerRows = [];
+
+    /** @var array<int, int> */
+    private array $numberRows = [];
+
+    private int $metaLastRow = 1;
+
     public function __construct(
-        private readonly MarketingPromo $promo,
+        private readonly MarketingPromo|Promo $promo,
         private readonly array $analysis
     ) {}
 
@@ -28,8 +37,8 @@ class AccountManagerSummarySheet implements FromArray, ShouldAutoSize, WithColum
     {
         $periods = $this->analysis['periods'];
         $totals = $this->analysis['totals'];
+        $isRealPromo = $this->promo instanceof Promo;
 
-        $posted = $periods['posted_at']?->format('d-m-Y') ?? '-';
         $promoPeriod = $periods['promo']
             ? $periods['promo']['start']->format('d-m-Y') . ' s/d ' . $periods['promo']['end']->format('d-m-Y')
             : '-';
@@ -37,30 +46,82 @@ class AccountManagerSummarySheet implements FromArray, ShouldAutoSize, WithColum
             ? $periods['before']['start']->format('d-m-Y') . ' s/d ' . $periods['before']['end']->format('d-m-Y')
             : '-';
 
-        return [
+        $beforeDays = (int) ($periods['before_days'] ?? $periods['days'] ?? 0);
+        $promoDays = (int) ($periods['promo_days'] ?? $periods['days'] ?? 0);
+        $daysLabel = $beforeDays !== $promoDays
+            ? "Pembanding: {$beforeDays} hari | Promo: {$promoDays} hari"
+            : $promoDays;
+
+        $rows = [
+            ['Jenis Promo', $isRealPromo ? 'Promo Riil (POS)' : 'Promo IG'],
             ['Nama Promo', $this->promo->name],
-            ['Status', $periods['status'] ?? '-'],
-            ['Tanggal Posting', $posted],
-            ['Periode Promo', $promoPeriod],
-            ['Periode Sebelum', $beforePeriod],
-            ['Jumlah Hari', (int) ($periods['days'] ?? 0)],
-            [],
-            ['Indikator', 'Sebelum', 'Selama', 'Selisih', '% Perubahan'],
-            [
-                'QTY',
-                (int) $totals['qty_before'],
-                (int) $totals['qty_promo'],
-                (int) $totals['qty_diff'],
-                $this->formatPct($totals['qty_pct']),
-            ],
-            [
-                'AMOUNT',
-                (float) $totals['amount_before'],
-                (float) $totals['amount_promo'],
-                (float) $totals['amount_diff'],
-                $this->formatPct($totals['amount_pct']),
-            ],
         ];
+
+        if ($isRealPromo) {
+            $scopeLabel = $this->promo->apply_to_all_items ? 'Semua Produk' : 'SKU Target';
+            if ($this->promo->is_bundle) {
+                $scopeLabel .= ' + Bundling';
+            }
+            $rows[] = ['Kode Promo', $this->promo->code ?: '-'];
+            $rows[] = ['Cakupan', $scopeLabel];
+        } else {
+            $posted = $periods['posted_at']?->format('d-m-Y') ?? '-';
+            $rows[] = ['Tanggal Posting', $posted];
+        }
+
+        $rows[] = ['Status', $periods['status'] ?? '-'];
+        $rows[] = ['Mode Perbandingan', ! empty($periods['is_custom']) ? 'Custom Range' : 'Default Promo'];
+        $rows[] = ['Periode Promo', $promoPeriod];
+        $rows[] = ['Periode Pembanding', $beforePeriod];
+        $rows[] = ['Jumlah Hari', $daysLabel];
+
+        $this->metaLastRow = count($rows);
+        $rows[] = [];
+
+        $this->headerRows = [];
+        $this->numberRows = [];
+
+        $rows[] = ['Indikator', 'Sebelum', 'Selama', 'Selisih', '% Perubahan'];
+        $this->headerRows[] = count($rows);
+
+        $rows[] = [
+            'QTY',
+            (int) $totals['qty_before'],
+            (int) $totals['qty_promo'],
+            (int) $totals['qty_diff'],
+            $this->formatPct($totals['qty_pct']),
+        ];
+        $this->numberRows[] = count($rows);
+
+        $rows[] = [
+            'AMOUNT',
+            (float) $totals['amount_before'],
+            (float) $totals['amount_promo'],
+            (float) $totals['amount_diff'],
+            $this->formatPct($totals['amount_pct']),
+        ];
+        $this->numberRows[] = count($rows);
+
+        if ($isRealPromo && isset($this->analysis['promo_usage'])) {
+            $usage = $this->analysis['promo_usage'];
+            $rows[] = [];
+            $rows[] = ['Realisasi Pemakaian Promo (POS)', 'Nilai'];
+            $this->headerRows[] = count($rows);
+
+            $rows[] = ['Transaksi Memakai Promo', (int) ($usage['orders_count'] ?? 0)];
+            $this->numberRows[] = count($rows);
+
+            $rows[] = ['Unit Memakai Promo', (int) ($usage['claimed_qty'] ?? 0)];
+            $this->numberRows[] = count($rows);
+
+            $rows[] = ['Total Diskon Promo Riil', (float) ($usage['total_discount'] ?? 0)];
+            $this->numberRows[] = count($rows);
+
+            $rows[] = ['Penjualan Bersih Berpromo', (float) ($usage['claimed_amount'] ?? 0)];
+            $this->numberRows[] = count($rows);
+        }
+
+        return $rows;
     }
 
     public function columnFormats(): array
@@ -74,20 +135,30 @@ class AccountManagerSummarySheet implements FromArray, ShouldAutoSize, WithColum
 
     public function styles(Worksheet $sheet): array
     {
-        $sheet->getStyle('B9:D9')->getNumberFormat()->setFormatCode('#,##0');
-        $sheet->getStyle('B10:D10')->getNumberFormat()->setFormatCode('#,##0');
+        if (empty($this->headerRows)) {
+            $this->array();
+        }
 
-        return [
-            'A1:A6' => ['font' => ['bold' => true]],
-            8 => [
+        foreach ($this->numberRows as $rowIdx) {
+            $sheet->getStyle("B{$rowIdx}:D{$rowIdx}")->getNumberFormat()->setFormatCode('#,##0');
+            $sheet->getStyle("A{$rowIdx}")->getFont()->setBold(true);
+        }
+
+        $styles = [
+            "A1:A{$this->metaLastRow}" => ['font' => ['bold' => true]],
+        ];
+
+        foreach ($this->headerRows as $headerRowIdx) {
+            $styles[$headerRowIdx] = [
                 'font' => ['bold' => true, 'color' => ['argb' => 'FFFFFFFF']],
                 'fill' => [
                     'fillType' => Fill::FILL_SOLID,
                     'startColor' => ['argb' => 'FF1E3A5F'],
                 ],
-            ],
-            'A9:A10' => ['font' => ['bold' => true]],
-        ];
+            ];
+        }
+
+        return $styles;
     }
 
     private function formatPct(?float $pct): string
