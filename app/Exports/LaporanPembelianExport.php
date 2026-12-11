@@ -140,6 +140,10 @@ class LaporanPembelianExport implements FromQuery, WithHeadings, WithMapping, Sh
             }
         }
 
+        if (!empty($sellPhone->catatan_harga)) {
+            array_unshift($historyNotes, "Catatan Nego FL: " . $sellPhone->catatan_harga);
+        }
+
         $catatanApproval = !empty($historyNotes) ? implode("\n", $historyNotes) : '-';
 
         return [

@@ -39,6 +39,7 @@ class Index extends Component
     public $editingPriceId = null;
     public $adjustedPrice = 0;
     public $priceAdjustmentReason = '';
+    public ?string $confirmingCatatanHarga = null;
 
     public function updatedAdjustedPrice($value)
     {
@@ -159,9 +160,12 @@ class Index extends Component
 
             if ($request->request_type === 'SELL_PHONE_APPROVAL') {
                 $this->editingPriceId = $id;
+                $this->confirmingCatatanHarga = $request->approvable?->catatan_harga ?: null;
                 if ($request->approvable && isset($request->approvable->appraised_value)) {
                     $this->adjustedPrice = (int) round((float) $request->approvable->appraised_value);
                 }
+            } else {
+                $this->confirmingCatatanHarga = null;
             }
         } else {
             $this->approve($id); // Langsung setujui kalau belum tahap akhir
@@ -196,6 +200,7 @@ class Index extends Component
         $this->editingPriceId = null;
         $this->adjustedPrice = 0;
         $this->priceAdjustmentReason = '';
+        $this->confirmingCatatanHarga = null;
     }
 
     public function approve($id)

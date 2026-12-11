@@ -151,6 +151,15 @@
                             {{ $sellPhone->minus_desc ?: 'Tidak ada catatan.' }}
                         </div>
 
+                        @if (!empty($sellPhone->catatan_harga))
+                            <div class="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl">
+                                <p class="text-[11px] font-bold text-amber-800 uppercase tracking-widest mb-1">
+                                    Catatan Nego Harga (Untuk Approval)
+                                </p>
+                                <p class="text-sm text-amber-950 font-semibold whitespace-pre-line">{{ $sellPhone->catatan_harga }}</p>
+                            </div>
+                        @endif
+
                         @if ($sellPhone->status !== 'PENDING' && $sellPhone->status !== 'WAITING_FOR_DEVICE')
                             <button @click="showQcModal = true"
                                 class="mt-3 px-4 py-2 bg-indigo-50 text-indigo-600 border border-indigo-100 rounded-lg text-sm font-bold hover:bg-indigo-100 transition">

@@ -1221,6 +1221,20 @@
                         placeholder="Jelaskan kondisi detail jika ada minus..."
                         class="w-full p-4 bg-gray-50 shadow-sm border-2 border-transparent rounded-2xl focus:border-[#D3AD7B] focus:ring-4 focus:ring-[#D3AD7B]/20 outline-none transition-all font-medium text-neutral-700"></textarea>
                 </div>
+
+                <div class="space-y-3 pt-4 border-t border-neutral-100">
+                    <div class="flex items-center justify-between gap-2">
+                        <h1 class="text-xs font-black text-amber-700 uppercase ml-1 tracking-wider block">
+                            Catatan Nego Harga <span class="text-neutral-400 font-semibold normal-case">(Opsional — Untuk Approval Pusat)</span>
+                        </h1>
+                    </div>
+                    <textarea wire:model.lazy="catatan_harga" rows="3"
+                        placeholder="Contoh: Customer nego harga menjadi Rp X.XXX.XXX karena unit masih mulus / fullset / baterai sehat..."
+                        class="w-full p-4 bg-amber-50/40 shadow-sm border-2 border-amber-200/70 rounded-2xl focus:border-[#D3AD7B] focus:ring-4 focus:ring-[#D3AD7B]/20 outline-none transition-all font-medium text-neutral-700"></textarea>
+                    @error('catatan_harga')
+                        <span class="text-xs text-rose-500 font-bold block mt-1">{{ $message }}</span>
+                    @enderror
+                </div>
             </div>
 
             @php

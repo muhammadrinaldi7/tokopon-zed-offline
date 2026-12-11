@@ -268,6 +268,14 @@
                             </div>
                         </div>
 
+                        {{-- Catatan Nego Harga khusus SELL_PHONE_APPROVAL --}}
+                        @if($detailRequest->request_type === 'SELL_PHONE_APPROVAL' && $detailRequest->approvable && !empty($detailRequest->approvable->catatan_harga))
+                            <div class="bg-amber-50/80 border border-amber-200 rounded-xl p-4">
+                                <h4 class="text-xs font-bold text-amber-900 uppercase tracking-wider mb-1.5">Catatan Nego Harga (FL / Sales)</h4>
+                                <p class="text-xs font-semibold text-amber-950 whitespace-pre-line leading-relaxed bg-white/80 p-3 rounded-lg border border-amber-100">{{ $detailRequest->approvable->catatan_harga }}</p>
+                            </div>
+                        @endif
+
                         {{-- Payload Data (Jika ada) --}}
                         @if($detailRequest->payload)
                             <div class="bg-blue-50/50 border border-blue-100 rounded-xl p-4">

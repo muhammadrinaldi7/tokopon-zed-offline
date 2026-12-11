@@ -74,6 +74,7 @@ class SellPhone extends Component
 
     // Fallback notes
     public $old_phone_additional_note;
+    public $catatan_harga = '';
     public $photos = [];
     public $photo_depan;
     public $photo_belakang;
@@ -993,6 +994,7 @@ class SellPhone extends Component
             'photo_kelengkapan'         => 'required|image|max:5120',
 
             'old_phone_additional_note' => 'nullable|string|max:1000',
+            'catatan_harga'             => 'nullable|string|max:1000',
             // 'old_phone_battery_health'  => 'required_if:buyback_device->brand->name,Apple,APPLE|nullable|numeric|min:1|max:100',
             // Jika kamu masih memakai BH atau RAM secara manual, tambahkan di sini. 
             // Tapi jika sudah include di selected_rules, ini sudah cukup.
@@ -1093,6 +1095,7 @@ class SellPhone extends Component
         'photo_kelengkapan.max'         => 'Ukuran foto kelengkapan maksimal 5MB.',
         'photo_kelengkapan.uploaded'    => 'Gagal mengunggah foto kelengkapan. Silakan ambil ulang.',
         'old_phone_additional_note.max' => 'Catatan tambahan maksimal 1000 karakter.',
+        'catatan_harga.max'             => 'Catatan nego harga maksimal 1000 karakter.',
 
         // Tambahkan baris ini di dalam array $messages Anda yang sudah ada
         'name.required'       => 'Nama lengkap wajib diisi.',
@@ -1594,6 +1597,7 @@ class SellPhone extends Component
                 'phone_storage'            => null,
                 'imei'                     => $this->imei,
                 'minus_desc'               => $minusDesc,
+                'catatan_harga'            => trim((string) $this->catatan_harga) ?: null,
                 'appraised_value'          => $this->final_price,
                 'original_appraised_value' => $this->calculated_price,
                 'is_price_adjusted'        => false, // Set false karena kasir tidak bisa mengubah harga lagi
@@ -1677,6 +1681,10 @@ class SellPhone extends Component
                     "IMEI: " . $sellPhone->imei . "\n\n" .
                     "List QC:\n" . $qcListText . "\n\n" .
                     "Minus:\n" . str_replace(" | ", "\n", $sellPhone->minus_desc);
+
+                if (!empty($sellPhone->catatan_harga)) {
+                    $reasonText .= "\n\n💬 *Catatan Nego Harga (FL/Sales):*\n" . $sellPhone->catatan_harga;
+                }
 
                 // Peringatan Nego Harga
                 if ($sellPhone->is_price_adjusted) {
@@ -1792,6 +1800,7 @@ class SellPhone extends Component
             'final_price',
             'base_price',
             'old_phone_additional_note',
+            'catatan_harga',
             // Bersihkan state file upload per slot di memory
             'photo_depan',
             'photo_belakang',

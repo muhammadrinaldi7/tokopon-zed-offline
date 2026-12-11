@@ -309,6 +309,15 @@
                     Anda dapat menyetujui dengan harga asli, atau menyesuaikan harga terlebih dahulu sebelum menyetujui.
                 </p>
 
+                @if(!empty($confirmingCatatanHarga))
+                    <div class="mb-4 text-left bg-amber-50 p-3.5 rounded-xl border border-amber-200">
+                        <span class="block text-[10px] font-black uppercase tracking-wider text-amber-800 mb-1">
+                            Catatan Nego Harga (FL / Sales):
+                        </span>
+                        <p class="text-xs font-semibold text-amber-950 whitespace-pre-line leading-relaxed">{{ $confirmingCatatanHarga }}</p>
+                    </div>
+                @endif
+
                 <div class="mb-5 text-left bg-gray-50 p-4 rounded-xl border border-gray-200">
                     <label class="block text-xs font-bold text-gray-700 mb-1.5">
                         Harga Disetujui (Rp)

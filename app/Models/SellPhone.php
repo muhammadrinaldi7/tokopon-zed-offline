@@ -17,6 +17,7 @@ class SellPhone extends Model implements HasMedia
         'phone_ram',
         'phone_storage',
         'minus_desc',
+        'catatan_harga',
         'appraised_value',
         'original_appraised_value',
         'is_price_adjusted',
