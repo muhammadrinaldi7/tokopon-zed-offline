@@ -1734,6 +1734,106 @@
                                 </span>
                             </div>
                         </div>
+
+                        @php
+                            $summaryImeiRaw = trim((string) ($imei ?? ''));
+                            $summaryImeiCheck = $summaryImeiRaw !== ''
+                                ? ($imeiValidation ?? \App\Support\ImeiValidator::validate($summaryImeiRaw))
+                                : null;
+                            $summaryImeiClean = $summaryImeiCheck['clean'] ?? strtoupper(preg_replace('/[\s\-\.]/', '', $summaryImeiRaw));
+                            $summaryImeiType = $summaryImeiCheck['type'] ?? 'empty';
+                            $summaryImeiLen = strlen($summaryImeiClean);
+                            $summaryImeiPrefix = $summaryImeiLen >= 4 ? substr($summaryImeiClean, 0, -4) : $summaryImeiClean;
+                            $summaryImeiSuffix = $summaryImeiLen >= 4 ? substr($summaryImeiClean, -4) : '';
+                        @endphp
+
+                        <div class="border-t border-neutral-200 pt-5 mt-5">
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                <span class="text-[10px] font-black text-neutral-400 uppercase tracking-widest">
+                                    IMEI / Serial Number Perangkat
+                                </span>
+                                <button type="button"
+                                    @click="step = 2; $dispatch('set-qc-step', { qcStep: 0 }); window.scrollTo({ top: 0, behavior: 'smooth' })"
+                                    class="inline-flex items-center gap-1.5 text-xs font-bold text-[#A28153] hover:text-neutral-900 bg-white hover:bg-[#D3AD7B]/15 border border-[#D3AD7B]/40 px-3 py-1.5 rounded-xl transition-colors cursor-pointer">
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                    </svg>
+                                    Ubah di Step 2
+                                </button>
+                            </div>
+
+                            @if ($summaryImeiClean !== '')
+                                <div class="font-mono text-lg md:text-xl font-black tracking-wider text-neutral-900 break-all">
+                                    @if ($summaryImeiLen >= 4)
+                                        <span>{{ $summaryImeiPrefix }}</span><span class="text-[#A28153] bg-[#D3AD7B]/20 px-1.5 py-0.5 rounded-lg border border-[#D3AD7B]/40">{{ $summaryImeiSuffix }}</span>
+                                    @else
+                                        <span>{{ $summaryImeiClean }}</span>
+                                    @endif
+                                </div>
+                            @else
+                                <span class="text-sm font-bold text-rose-500">Belum diisi</span>
+                            @endif
+
+                            <div class="flex flex-wrap items-center gap-2 mt-2.5 text-xs">
+                                @if ($summaryImeiType === 'imei_valid')
+                                    <span class="bg-emerald-100 text-emerald-700 font-bold inline-flex items-center gap-1 px-2.5 py-1 rounded-lg">
+                                        ✓ IMEI 15 Digit Valid (Luhn Terverifikasi)
+                                    </span>
+                                @elseif ($summaryImeiType === 'imei_14_digit')
+                                    <span class="bg-amber-100 text-amber-700 font-bold inline-flex items-center gap-1 px-2.5 py-1 rounded-lg">
+                                        ⚠ IMEI 14 Digit (Tanpa Check Digit)
+                                    </span>
+                                @elseif ($summaryImeiType === 'alphanumeric_sn')
+                                    <span class="bg-sky-100 text-sky-700 font-bold inline-flex items-center gap-1 px-2.5 py-1 rounded-lg">
+                                        ℹ Serial Number Alfanumerik
+                                    </span>
+                                @elseif ($summaryImeiType === 'numeric_sn')
+                                    <span class="bg-sky-100 text-sky-700 font-bold inline-flex items-center gap-1 px-2.5 py-1 rounded-lg">
+                                        ℹ Serial Number Numerik
+                                    </span>
+                                @elseif ($summaryImeiType === 'imei_invalid_luhn')
+                                    @if ($imeiOverrideConfirmed)
+                                        <span class="bg-amber-100 text-amber-700 font-bold inline-flex items-center gap-1 px-2.5 py-1 rounded-lg">
+                                            ⚠ Luhn Tidak Cocok (Override Dikonfirmasi)
+                                        </span>
+                                    @else
+                                        <span class="bg-rose-100 text-rose-700 font-bold inline-flex items-center gap-1 px-2.5 py-1 rounded-lg">
+                                            ⚠ Luhn Tidak Cocok (Perlu Cek Ulang)
+                                        </span>
+                                    @endif
+                                @elseif (in_array($summaryImeiType, ['invalid_length', 'invalid_sn']))
+                                    @if ($imeiOverrideConfirmed)
+                                        <span class="bg-amber-100 text-amber-700 font-bold inline-flex items-center gap-1 px-2.5 py-1 rounded-lg">
+                                            ⚠ Panjang Tidak Standar (Override Dikonfirmasi)
+                                        </span>
+                                    @else
+                                        <span class="bg-rose-100 text-rose-700 font-bold inline-flex items-center gap-1 px-2.5 py-1 rounded-lg">
+                                            ⚠ Panjang Tidak Standar (Perlu Cek Ulang)
+                                        </span>
+                                    @endif
+                                @elseif ($summaryImeiType === 'invalid_chars')
+                                    <span class="bg-rose-100 text-rose-700 font-bold inline-flex items-center gap-1 px-2.5 py-1 rounded-lg">
+                                        ✕ Karakter Simbol Tidak Valid
+                                    </span>
+                                @else
+                                    <span class="bg-rose-100 text-rose-700 font-bold inline-flex items-center gap-1 px-2.5 py-1 rounded-lg">
+                                        ⚠ IMEI / SN Belum Diisi
+                                    </span>
+                                @endif
+
+                                @if ($summaryImeiClean !== '')
+                                    <span class="text-[11px] font-mono text-neutral-600 bg-white px-2 py-0.5 rounded border border-neutral-200">
+                                        <strong>{{ $summaryImeiLen }}</strong> karakter
+                                    </span>
+                                    @if ($summaryImeiLen >= 4)
+                                        <span class="text-[11px] font-mono text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                                            Akhiran: <strong class="font-black text-xs">{{ $summaryImeiSuffix }}</strong>
+                                        </span>
+                                    @endif
+                                @endif
+                            </div>
+                        </div>
                     </div>
 
                     <div
