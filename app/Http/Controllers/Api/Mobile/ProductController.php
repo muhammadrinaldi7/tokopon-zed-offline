@@ -1589,13 +1589,12 @@ class ProductController extends Controller
         }
 
         $imeis = $serialNumbers->pluck('serial_number')->filter()->unique()->values()->all();
-        $inspectionsByImei = DeviceInspection::with('media')
+        $inspectionsGroupedByImei = DeviceInspection::with('media')
             ->whereIn('imei', $imeis)
             ->orderByDesc('inspected_at')
             ->orderByDesc('id')
             ->get()
-            ->groupBy('imei')
-            ->map(fn($group) => $group->first());
+            ->groupBy('imei');
 
         $sellPhonesByImei = SellPhone::whereIn('imei', $imeis)
             ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
@@ -1604,7 +1603,7 @@ class ProductController extends Controller
             ->groupBy('imei')
             ->map(fn($group) => $group->first());
 
-        return $serialNumbers->map(function (ProductSerialNumber $sn) use ($productsById, $skuBuToProduct, $inspectionsByImei, $sellPhonesByImei) {
+        return $serialNumbers->map(function (ProductSerialNumber $sn) use ($productsById, $skuBuToProduct, $inspectionsGroupedByImei, $sellPhonesByImei) {
             /** @var ProductAccurate|null $product */
             $product = $sn->product_accurate_id ? $productsById->get((int) $sn->product_accurate_id) : null;
             if (!$product && !empty($sn->item_no)) {
@@ -1617,11 +1616,13 @@ class ProductController extends Controller
                 return null;
             }
 
+            /** @var \Illuminate\Support\Collection<int, DeviceInspection>|null $inspectionGroup */
+            $inspectionGroup = $inspectionsGroupedByImei->get($sn->serial_number);
             /** @var DeviceInspection|null $inspection */
-            $inspection = $inspectionsByImei->get($sn->serial_number);
+            $inspection = $inspectionGroup?->first();
             /** @var SellPhone|null $sellPhone */
             $sellPhone = $sellPhonesByImei->get($sn->serial_number);
-            $qcProfile = $this->secondUnitService->formatInspectionForCustomer($inspection);
+            $qcProfile = $this->secondUnitService->formatInspectionForCustomer($inspection, $inspectionGroup);
             $unitPrice = (float) $sn->sell_price;
             $primaryImage = !empty($qcProfile['qc_photos']) ? $qcProfile['qc_photos'][0] : $this->resolvePrimaryImage($product);
 

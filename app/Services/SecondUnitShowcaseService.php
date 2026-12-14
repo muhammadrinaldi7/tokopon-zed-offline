@@ -108,15 +108,14 @@ class SecondUnitShowcaseService
             return [];
         }
 
-        // Batch query DeviceInspection terbaru berdasarkan IMEI (1 query, tanpa N+1)
+        // Batch query seluruh riwayat DeviceInspection berdasarkan IMEI (1 query, tanpa N+1)
         $imeis = $serialNumbers->pluck('serial_number')->filter()->unique()->values()->all();
-        $inspectionsByImei = DeviceInspection::with('media')
+        $inspectionsGroupedByImei = DeviceInspection::with('media')
             ->whereIn('imei', $imeis)
             ->orderByDesc('inspected_at')
             ->orderByDesc('id')
             ->get()
-            ->groupBy('imei')
-            ->map(fn($group) => $group->first());
+            ->groupBy('imei');
 
         $sellPhonesByImei = SellPhone::whereIn('imei', $imeis)
             ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
@@ -127,12 +126,14 @@ class SecondUnitShowcaseService
 
         $skuBasePrice = (float) ($product->base_price ?? 0);
 
-        return $serialNumbers->map(function (ProductSerialNumber $sn) use ($inspectionsByImei, $sellPhonesByImei, $skuBasePrice) {
+        return $serialNumbers->map(function (ProductSerialNumber $sn) use ($inspectionsGroupedByImei, $sellPhonesByImei, $skuBasePrice) {
+            /** @var \Illuminate\Support\Collection<int, DeviceInspection>|null $inspectionGroup */
+            $inspectionGroup = $inspectionsGroupedByImei->get($sn->serial_number);
             /** @var DeviceInspection|null $inspection */
-            $inspection = $inspectionsByImei->get($sn->serial_number);
+            $inspection = $inspectionGroup?->first();
             /** @var SellPhone|null $sellPhone */
             $sellPhone = $sellPhonesByImei->get($sn->serial_number);
-            $qcProfile = $this->formatInspectionForCustomer($inspection);
+            $qcProfile = $this->formatInspectionForCustomer($inspection, $inspectionGroup);
             $unitPrice = (float) $sn->sell_price;
 
             return [
@@ -162,6 +163,12 @@ class SecondUnitShowcaseService
                 'sell_phone_minus' => $sellPhone?->minus_desc,
                 'inspected_at' => $qcProfile['inspected_at'],
                 'qc_photos' => $qcProfile['qc_photos'],
+                'honest_verdict_label' => $qcProfile['honest_verdict_label'],
+                'honest_verdict_tone' => $qcProfile['honest_verdict_tone'],
+                'honest_notes' => $qcProfile['honest_notes'],
+                'qc_checklist_groups' => $qcProfile['qc_checklist_groups'],
+                'qc_history' => $qcProfile['qc_history'],
+                'qc_sessions_count' => $qcProfile['qc_sessions_count'],
             ];
         })->values()->all();
     }
@@ -290,9 +297,9 @@ class SecondUnitShowcaseService
     }
 
     /**
-     * Ekstrak profil QC ramah customer dari DeviceInspection.
+     * Ekstrak profil QC ramah customer dari DeviceInspection + riwayat cek (tanpa data internal / PII).
      */
-    public function formatInspectionForCustomer(?DeviceInspection $inspection): array
+    public function formatInspectionForCustomer(?DeviceInspection $inspection, ?iterable $allInspections = null): array
     {
         if (!$inspection) {
             return [
@@ -304,13 +311,21 @@ class SecondUnitShowcaseService
                 'failed_count' => 0,
                 'total_items' => 0,
                 'noted_issues' => [],
-                'inspector_notes' => 'Siap dicekkan kondisi fisik, foto, & Battery Health oleh CS via Chat.',
+                'inspector_notes' => 'Siap dicekkan kondisi fisik, foto, & Battery Health oleh CS via Live Chat.',
                 'inspected_at' => null,
                 'qc_photos' => [],
+                'honest_verdict_label' => 'Siap Dicekkan CS',
+                'honest_verdict_tone' => 'pending',
+                'honest_notes' => 'Siap dicekkan kondisi fisik, foto, & Battery Health oleh CS via Live Chat.',
+                'qc_checklist_groups' => [],
+                'qc_history' => [],
+                'qc_sessions_count' => 0,
             ];
         }
 
-        $checklist = is_array($inspection->checklist_results) ? $inspection->checklist_results : [];
+        $checklist = is_array($inspection->checklist_results)
+            ? $inspection->checklist_results
+            : (is_string($inspection->checklist_results) ? (json_decode($inspection->checklist_results, true) ?: []) : []);
         $batteryHealth = null;
         $notedIssues = [];
 
@@ -329,7 +344,7 @@ class SecondUnitShowcaseService
                 }
             }
 
-            if ($type === 'boolean' && $val === false && $name !== '') {
+            if ($type === 'boolean' && ($val === false || $val === 0 || $val === '0' || $val === 'false') && $name !== '') {
                 $notedIssues[] = $name;
             }
         }
@@ -339,19 +354,248 @@ class SecondUnitShowcaseService
             ->values()
             ->all();
 
+        $passedCount = (int) ($inspection->passed_count ?? 0);
+        $failedCount = (int) ($inspection->failed_count ?? 0);
+        $totalItems = (int) ($inspection->total_items ?? 0);
+        $verdictMeta = $this->translateVerdictForCustomer($inspection->verdict, $failedCount);
+        $honestNotes = $this->sanitizeInspectorNotesForCustomer($inspection->inspector_notes);
+        $checklistGroups = $this->buildChecklistGroups($checklist);
+
+        $historySource = $allInspections !== null ? collect($allInspections) : collect([$inspection]);
+        $qcHistory = $this->formatInspectionHistoryForCustomer($historySource);
+
         return [
             'has_qc_report' => true,
             'battery_health' => $batteryHealth,
             'qc_verdict' => $inspection->verdict,
             'qc_summary' => $inspection->summary_label,
-            'passed_count' => (int) ($inspection->passed_count ?? 0),
-            'failed_count' => (int) ($inspection->failed_count ?? 0),
-            'total_items' => (int) ($inspection->total_items ?? 0),
+            'passed_count' => $passedCount,
+            'failed_count' => $failedCount,
+            'total_items' => $totalItems,
             'noted_issues' => $notedIssues,
             'inspector_notes' => $inspection->inspector_notes,
             'inspected_at' => $inspection->inspected_at?->toIso8601String(),
             'qc_photos' => $photos,
+            'honest_verdict_label' => $verdictMeta['label'],
+            'honest_verdict_tone' => $verdictMeta['tone'],
+            'honest_notes' => $honestNotes,
+            'qc_checklist_groups' => $checklistGroups,
+            'qc_history' => $qcHistory,
+            'qc_sessions_count' => count($qcHistory),
         ];
+    }
+
+    /**
+     * Ubah catatan teknisi internal menjadi bahasa jujur yang ramah pembeli (tanpa bobot/FATAL internal).
+     */
+    public function sanitizeInspectorNotesForCustomer(?string $notes): ?string
+    {
+        if ($notes === null || trim($notes) === '') {
+            return null;
+        }
+
+        $lines = preg_split('/\r\n|\r|\n/', trim($notes)) ?: [];
+        $cleaned = [];
+
+        foreach ($lines as $line) {
+            $t = trim($line);
+            if ($t === '') {
+                continue;
+            }
+            $t = preg_replace('/\s*\(Bobot:\s*[\d.]+\)/i', '', $t) ?? $t;
+            $t = preg_replace('/^-\s*FATAL:\s*/i', '- Perlu perhatian: ', $t) ?? $t;
+            $t = preg_replace('/\bFATAL:\s*/i', 'Perlu perhatian: ', $t) ?? $t;
+            $t = str_ireplace('rusak/bermasalah', 'ada catatan / minus', $t);
+            $t = trim($t);
+            if ($t !== '') {
+                $cleaned[] = $t;
+            }
+        }
+
+        return empty($cleaned) ? null : implode("\n", $cleaned);
+    }
+
+    /**
+     * Terjemahkan verdict QC internal menjadi label positif & transparan bagi pembeli.
+     *
+     * @return array{label: string, tone: string}
+     */
+    public function translateVerdictForCustomer(?string $verdict, int $failedCount = 0): array
+    {
+        $v = strtolower(trim((string) $verdict));
+
+        return match ($v) {
+            'pass' => $failedCount === 0
+                ? ['label' => 'Lulus Cek Penuh', 'tone' => 'excellent']
+                : ['label' => 'Lulus Cek Teknisi', 'tone' => 'good'],
+            'conditional' => ['label' => 'Lulus Cek dengan Catatan', 'tone' => 'noted'],
+            'fail' => ['label' => 'Ada Catatan Khusus', 'tone' => 'noted'],
+            default => ['label' => 'Siap Dicekkan CS', 'tone' => 'pending'],
+        };
+    }
+
+    /**
+     * Label tahapan pemeriksaan QC yang mudah dipahami pembeli tanpa membocorkan nama kelas internal.
+     */
+    public function translateStageLabelForCustomer(DeviceInspection $inspection): string
+    {
+        $label = strtolower(trim((string) ($inspection->label ?? '')));
+        if ($label !== '') {
+            if (str_contains($label, 'inbound') || str_contains($label, 'masuk') || str_contains($label, 'buyback') || str_contains($label, 'sell')) {
+                return 'Cek Awal Masuk Unit';
+            }
+            if (str_contains($label, 'outbound') || str_contains($label, 'ready') || str_contains($label, 'siap') || str_contains($label, 'showcase') || str_contains($label, 'jual')) {
+                return 'Cek Ulang Siap Jual';
+            }
+            if (str_contains($label, 'warranty') || str_contains($label, 'garansi')) {
+                return 'Cek Verifikasi Garansi';
+            }
+        }
+
+        $type = strtolower((string) ($inspection->inspectable_type ?? ''));
+        if (str_contains($type, 'sellphone') || str_contains($type, 'tradein')) {
+            return 'Cek Awal Masuk Unit';
+        }
+        if (str_contains($type, 'productserialnumber')) {
+            return 'Cek Kelayakan Siap Jual';
+        }
+        if (str_contains($type, 'orderitem') || str_contains($type, 'warranty')) {
+            return 'Cek Verifikasi Unit';
+        }
+
+        return 'Pemeriksaan QC Teknisi';
+    }
+
+    /**
+     * Kelompokkan hasil checklist QC berdasarkan kategori dengan bahasa awam & tanpa atribut internal.
+     */
+    public function buildChecklistGroups(array $checklist): array
+    {
+        $groups = [];
+
+        foreach ($checklist as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $name = trim((string) ($item['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+
+            $category = trim((string) ($item['category'] ?? '')) ?: 'Pengecekan Umum';
+            $type = $item['type'] ?? 'boolean';
+            $val = $item['value'] ?? null;
+
+            if (!isset($groups[$category])) {
+                $groups[$category] = [
+                    'category' => $category,
+                    'passed_count' => 0,
+                    'issue_count' => 0,
+                    'total_count' => 0,
+                    'items' => [],
+                ];
+            }
+
+            if ($type === 'boolean') {
+                $isOk = ($val === true || $val === 1 || $val === '1' || $val === 'true');
+                $groups[$category]['total_count']++;
+                if ($isOk) {
+                    $groups[$category]['passed_count']++;
+                } else {
+                    $groups[$category]['issue_count']++;
+                }
+                $groups[$category]['items'][] = [
+                    'name' => $name,
+                    'type' => 'boolean',
+                    'status' => $isOk ? 'ok' : 'issue',
+                    'status_label' => $isOk ? 'Normal' : 'Ada Catatan',
+                    'value_text' => null,
+                ];
+            } else {
+                $strVal = trim((string) ($val ?? ''));
+                if ($strVal === '') {
+                    continue;
+                }
+                if ((str_contains(strtolower($name), 'battery') || str_contains(strtolower($name), 'baterai')) && !str_ends_with($strVal, '%')) {
+                    $strVal .= '%';
+                }
+                $groups[$category]['total_count']++;
+                $groups[$category]['passed_count']++;
+                $groups[$category]['items'][] = [
+                    'name' => $name,
+                    'type' => 'text',
+                    'status' => 'info',
+                    'status_label' => $strVal,
+                    'value_text' => $strVal,
+                ];
+            }
+        }
+
+        return array_values($groups);
+    }
+
+    /**
+     * Susun timeline riwayat QC unit per-IMEI (maks. 10 sesi terbaru, bebas PII & harga buyback).
+     */
+    public function formatInspectionHistoryForCustomer(iterable $inspections): array
+    {
+        $history = [];
+
+        foreach ($inspections as $ins) {
+            if (!$ins instanceof DeviceInspection) {
+                continue;
+            }
+            if (count($history) >= 10) {
+                break;
+            }
+
+            $checklist = is_array($ins->checklist_results)
+                ? $ins->checklist_results
+                : (is_string($ins->checklist_results) ? (json_decode($ins->checklist_results, true) ?: []) : []);
+            $batteryHealth = null;
+            $notedIssues = [];
+
+            foreach ($checklist as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                $name = trim((string) ($item['name'] ?? ''));
+                $type = $item['type'] ?? 'boolean';
+                $val = $item['value'] ?? null;
+
+                if ($name !== '' && (str_contains(strtolower($name), 'battery') || str_contains(strtolower($name), 'baterai'))) {
+                    if ($val !== null && $val !== '' && !is_bool($val)) {
+                        $strVal = trim((string) $val);
+                        $batteryHealth = str_ends_with($strVal, '%') ? $strVal : ($strVal . '%');
+                    }
+                }
+                if ($type === 'boolean' && ($val === false || $val === 0 || $val === '0' || $val === 'false') && $name !== '') {
+                    $notedIssues[] = $name;
+                }
+            }
+
+            $failedCount = (int) ($ins->failed_count ?? count($notedIssues));
+            $verdictMeta = $this->translateVerdictForCustomer($ins->verdict, $failedCount);
+
+            $history[] = [
+                'inspection_id' => $ins->id,
+                'stage_label' => $this->translateStageLabelForCustomer($ins),
+                'verdict' => $ins->verdict,
+                'verdict_label' => $verdictMeta['label'],
+                'verdict_tone' => $verdictMeta['tone'],
+                'summary' => $ins->summary_label,
+                'passed_count' => (int) ($ins->passed_count ?? 0),
+                'failed_count' => $failedCount,
+                'total_items' => (int) ($ins->total_items ?? 0),
+                'battery_health' => $batteryHealth,
+                'noted_issues' => $notedIssues,
+                'honest_notes' => $this->sanitizeInspectorNotesForCustomer($ins->inspector_notes),
+                'inspected_at' => ($ins->inspected_at ?? $ins->created_at)?->toIso8601String(),
+                'photo_count' => $ins->getMedia('qc_photos')->count(),
+            ];
+        }
+
+        return $history;
     }
 
     /**
