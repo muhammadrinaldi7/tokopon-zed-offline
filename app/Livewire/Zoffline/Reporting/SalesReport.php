@@ -502,7 +502,7 @@ class SalesReport extends Component
                 $itemPromosTotal = $order->promos->sum('pivot.discount_applied');
 
                 $rowData = [
-                    $order->order_date ? $order->order_date->format('Y-m-d') : $order->created_at->format('Y-m-d'),
+                    $order->order_date ? $order->order_date->format('d-m-Y') : $order->created_at->format('d-m-Y'),
                     $order->order_number,
                     $order->accurate_invoice_no ?? '-',
                     $order->accurate_so_number ?? '-',

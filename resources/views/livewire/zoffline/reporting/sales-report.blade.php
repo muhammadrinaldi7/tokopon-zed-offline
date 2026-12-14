@@ -489,7 +489,12 @@
                             <tr class="hover:bg-gray-50/50 transition-colors">
                                 <td class="px-5 py-3">
                                     <p class="text-xs font-semibold text-gray-800">
-                                        {{ $order->created_at->format('d M Y H:i') }}</p>
+                                        {{ $order->receipt_date_formatted }}</p>
+                                    @if ($order->so_created_date_label)
+                                        <p class="text-[10px] text-amber-600 font-medium">
+                                            Tgl SO: {{ $order->so_created_date_label }}
+                                        </p>
+                                    @endif
                                     <p class="text-[11px] text-gray-500 mt-0.5 font-mono">{{ $order->order_number }}
                                     </p>
                                     @if ($order->accurate_invoice_no)
