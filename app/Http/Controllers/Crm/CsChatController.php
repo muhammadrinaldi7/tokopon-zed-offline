@@ -556,6 +556,7 @@ class CsChatController extends Controller
                 'isCs' => $isCs,
                 'product' => $this->formatMessageProduct($msg->productAccurate),
                 'attachments' => $this->formatMessageAttachments($msg),
+                'metadata' => $msg->metadata ?? null,
             ];
         })->toArray();
     }
@@ -723,7 +724,228 @@ class CsChatController extends Controller
                 'isCs' => true,
                 'product' => $productInfo,
                 'attachments' => $attachmentUrls,
+                'metadata' => $message->metadata ?? null,
             ],
+        ]);
+    }
+
+    /**
+     * Finalisasi efek samping pesan CS terstruktur (update timestamp, push notification, WebSocket broadcast).
+     */
+    protected function finalizeStructuredCsMessage(Conversation $conv, Message $message, $user, string $pushBody): array
+    {
+        $conv->update(['updated_at' => now()]);
+
+        $pushToken = $conv->user?->push_token ?: $conv->push_token;
+        if (!empty($pushToken)) {
+            try {
+                SendExpoPushNotificationJob::dispatch(
+                    $pushToken,
+                    $user->name ?: 'Admin CS Syihab Store',
+                    $pushBody,
+                    [
+                        'url' => '/(tabs)/chat',
+                        'conversation_id' => (string) $conv->id,
+                    ],
+                    'chat-messages'
+                )->afterResponse();
+            } catch (\Throwable $e) {
+                Log::error('Gagal dispatch push notification: ' . $e->getMessage());
+            }
+        }
+
+        $message->loadMissing(['productAccurate.product', 'productAccurate.productVariants']);
+        $productInfo = $this->formatMessageProduct($message->productAccurate);
+        $metadata = $message->metadata ?? null;
+
+        try {
+            broadcast(new MessageSent(
+                user: $user->name ?: 'Admin CS',
+                message: $message->message,
+                time: now()->format('H:i'),
+                userId: $user->id,
+                conversationId: (int) $conv->id,
+                senderType: 'cs',
+                id: (int) $message->id,
+                product: $productInfo,
+                attachments: [],
+                metadata: $metadata
+            ))->toOthers();
+        } catch (\Throwable $e) {}
+
+        return [
+            'id' => (int) $message->id,
+            'user' => $user->name,
+            'text' => $message->message,
+            'message' => $message->message,
+            'time' => now()->format('H:i'),
+            'created_at' => now()->format('H:i'),
+            'isCs' => true,
+            'product' => $productInfo,
+            'attachments' => [],
+            'metadata' => $metadata,
+        ];
+    }
+
+    /**
+     * Kirim Kartu Closing Handoff ke WhatsApp dari CS agar hanya hot buyer yang masuk WA Mekari / CS Closing.
+     */
+    public function sendWaHandoff(Request $request, int $conversationId): JsonResponse
+    {
+        if (!Schema::hasColumn('messages', 'metadata')) {
+            return response()->json([
+                'message' => 'Kolom metadata pesan belum tersedia. Jalankan php artisan migrate terlebih dahulu.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'product_name' => 'required|string|max:200',
+            'product_accurate_id' => 'nullable|exists:product_accurates,id',
+            'deal_price' => 'nullable|numeric|min:0',
+            'payment_method' => 'nullable|string|max:80',
+            'fulfillment' => 'nullable|string|max:80',
+            'voucher_code' => 'nullable|string|max:50',
+            'notes' => 'nullable|string|max:500',
+            'wa_phone' => 'required|string|min:8|max:25',
+            'wa_label' => 'nullable|string|max:80',
+        ]);
+
+        $normalizedPhone = preg_replace('/[^0-9]/', '', (string) $validated['wa_phone']);
+        if (str_starts_with($normalizedPhone, '0')) {
+            $normalizedPhone = '62' . substr($normalizedPhone, 1);
+        } elseif (str_starts_with($normalizedPhone, '8')) {
+            $normalizedPhone = '62' . $normalizedPhone;
+        }
+        if (strlen($normalizedPhone) < 9) {
+            return response()->json(['message' => 'Nomor WhatsApp tujuan tidak valid.'], 422);
+        }
+
+        $conv = Conversation::with('user')->findOrFail($conversationId);
+        $user = Auth::user();
+        $csName = $user?->name ?: 'CS Syihab Store';
+        $customerName = $conv->user?->name ?: ($conv->guest_name ?: 'Pelanggan');
+
+        $productName = trim((string) $validated['product_name']);
+        $dealPrice = isset($validated['deal_price']) && $validated['deal_price'] !== ''
+            ? (float) $validated['deal_price']
+            : null;
+        $formattedPrice = ($dealPrice !== null && $dealPrice > 0)
+            ? 'Rp ' . number_format($dealPrice, 0, ',', '.')
+            : null;
+        $paymentMethod = trim((string) ($validated['payment_method'] ?? '')) ?: null;
+        $fulfillment = trim((string) ($validated['fulfillment'] ?? '')) ?: null;
+        $voucherCode = trim((string) ($validated['voucher_code'] ?? '')) ?: null;
+        $notes = trim((string) ($validated['notes'] ?? '')) ?: null;
+        $waLabel = trim((string) ($validated['wa_label'] ?? '')) ?: 'CS Closing Syihab Store';
+
+        $refCode = 'SYH-' . $conv->id . '-' . strtoupper(Str::random(3));
+
+        $waLines = [
+            'Halo Syihab Store, saya lanjut proses pesanan dari Live Chat Web:',
+            "Kode Ref: #{$refCode}",
+            "Nama: {$customerName}",
+            "Produk: {$productName}",
+        ];
+        if ($formattedPrice) {
+            $waLines[] = "Harga Deal: {$formattedPrice}";
+        }
+        if ($paymentMethod) {
+            $waLines[] = "Pembayaran: {$paymentMethod}";
+        }
+        if ($fulfillment) {
+            $waLines[] = "Pengambilan: {$fulfillment}";
+        }
+        if ($voucherCode) {
+            $waLines[] = "Kode Voucher: {$voucherCode}";
+        }
+        if ($notes) {
+            $waLines[] = "Catatan: {$notes}";
+        }
+        $waLines[] = "Dilayani CS: {$csName}";
+        $waLines[] = '';
+        $waLines[] = 'Mohon dibantu proses pesanannya ya kak!';
+
+        $waUrl = 'https://wa.me/' . $normalizedPhone . '?text=' . rawurlencode(implode("\n", $waLines));
+
+        $metadata = [
+            'card_type' => 'wa_closing_handoff',
+            'ref_code' => $refCode,
+            'product_name' => $productName,
+            'deal_price' => $dealPrice,
+            'formatted_price' => $formattedPrice,
+            'payment_method' => $paymentMethod,
+            'fulfillment' => $fulfillment,
+            'voucher_code' => $voucherCode,
+            'notes' => $notes,
+            'cs_name' => $csName,
+            'wa_phone' => $normalizedPhone,
+            'wa_label' => $waLabel,
+            'wa_url' => $waUrl,
+        ];
+
+        $fallbackText = "Kartu Konfirmasi Closing (#{$refCode}) untuk {$productName}"
+            . ($formattedPrice ? " ({$formattedPrice})" : '')
+            . '. Silakan klik tombol Lanjut ke WhatsApp untuk menyelesaikan pesanan Anda.';
+
+        $message = Message::create([
+            'conversation_id' => $conversationId,
+            'user_id' => $user->id,
+            'sender_type' => 'cs',
+            'product_accurate_id' => $validated['product_accurate_id'] ?? null,
+            'message' => $fallbackText,
+            'metadata' => $metadata,
+        ]);
+
+        $formattedMessage = $this->finalizeStructuredCsMessage($conv, $message, $user, $fallbackText);
+
+        return response()->json([
+            'success' => true,
+            'message' => $formattedMessage,
+        ]);
+    }
+
+    /**
+     * Kirim Kartu Permintaan Nomor WhatsApp & Data Rencana Pembelian ke dalam chat pelanggan.
+     */
+    public function sendContactRequest(Request $request, int $conversationId): JsonResponse
+    {
+        if (!Schema::hasColumn('messages', 'metadata')) {
+            return response()->json([
+                'message' => 'Kolom metadata pesan belum tersedia. Jalankan php artisan migrate terlebih dahulu.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'prompt' => 'nullable|string|max:300',
+            'ask_fulfillment' => 'nullable|boolean',
+        ]);
+
+        $conv = Conversation::with('user')->findOrFail($conversationId);
+        $user = Auth::user();
+
+        $prompt = trim((string) ($validated['prompt'] ?? ''))
+            ?: 'Boleh dibantu isi Nomor WhatsApp aktif & rencana pembeliannya di bawah ya kak, agar pesanan atau info unitnya bisa segera kami proses 😊';
+
+        $metadata = [
+            'card_type' => 'contact_request',
+            'prompt' => $prompt,
+            'ask_fulfillment' => $request->boolean('ask_fulfillment', true),
+            'cs_name' => $user?->name ?: 'CS Support',
+        ];
+
+        $message = Message::create([
+            'conversation_id' => $conversationId,
+            'user_id' => $user->id,
+            'sender_type' => 'cs',
+            'message' => $prompt,
+            'metadata' => $metadata,
+        ]);
+
+        $formattedMessage = $this->finalizeStructuredCsMessage($conv, $message, $user, $prompt);
+
+        return response()->json([
+            'success' => true,
+            'message' => $formattedMessage,
         ]);
     }
 
@@ -1133,6 +1355,7 @@ class CsChatController extends Controller
                 'isActiveConv' => (int) $msg->conversation_id === (int) $activeConvId,
                 'product' => $productInfo,
                 'attachments' => $attachments,
+                'metadata' => $msg->metadata ?? null,
             ];
         });
 

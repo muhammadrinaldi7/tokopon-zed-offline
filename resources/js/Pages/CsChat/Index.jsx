@@ -9,6 +9,7 @@ import ClosingModal from './Components/ClosingModal';
 import ProductPickerModal from './Components/ProductPickerModal';
 import BuybackSimulatorModal from './Components/BuybackSimulatorModal';
 import QuickReplyManagerModal from './Components/QuickReplyManagerModal';
+import WaClosingHandoffModal from './Components/WaClosingHandoffModal';
 import axios from 'axios';
 
 export default function CsChatIndex({
@@ -53,6 +54,8 @@ export default function CsChatIndex({
     const [isProductPickerOpen, setIsProductPickerOpen] = useState(false);
     const [isBuybackModalOpen, setIsBuybackModalOpen] = useState(false);
     const [isQuickReplyManagerOpen, setIsQuickReplyManagerOpen] = useState(false);
+    const [isWaHandoffModalOpen, setIsWaHandoffModalOpen] = useState(false);
+    const [isSendingContactRequest, setIsSendingContactRequest] = useState(false);
 
     const handleToggleCrmPanel = () => {
         if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
@@ -161,6 +164,7 @@ export default function CsChatIndex({
                             isCs: e.senderType === 'cs',
                             attachments: e.attachments || [],
                             product: e.product || null,
+                            metadata: e.metadata || null,
                         },
                     ];
                 });
@@ -221,6 +225,7 @@ export default function CsChatIndex({
                             isCs: e.senderType === 'cs',
                             attachments: e.attachments || [],
                             product: e.product || null,
+                            metadata: e.metadata || null,
                         },
                     ];
                 });
@@ -563,6 +568,25 @@ export default function CsChatIndex({
         setSelectedProduct(null);
     };
 
+    // Kirim form permintaan No. WA & Data Order ke chat pelanggan
+    const handleSendContactRequest = async () => {
+        if (!activeConv?.id || isSendingContactRequest) return;
+        setIsSendingContactRequest(true);
+        try {
+            const res = await axios.post(`/crm/chat/${activeConv.id}/request-contact`, {
+                ask_fulfillment: true,
+            });
+            if (res.data?.success && res.data.message) {
+                handleNewMessageSent(res.data.message);
+                showChatToast('📋 Form permintaan No. WA terkirim ke pelanggan.');
+            }
+        } catch (err) {
+            showChatToast(err.response?.data?.message || 'Gagal mengirim form permintaan kontak.', 'info');
+        } finally {
+            setIsSendingContactRequest(false);
+        }
+    };
+
     return (
         <EcommerceLayout title="Live Chat CS & CRM Suite">
             <Head title="Live Chat CS & CRM" />
@@ -606,6 +630,9 @@ export default function CsChatIndex({
                         onOpenVoucherModal={() => setIsVoucherModalOpen(true)}
                         onOpenProductPicker={() => setIsProductPickerOpen(true)}
                         onOpenBuybackModal={() => setIsBuybackModalOpen(true)}
+                        onOpenWaHandoffModal={() => setIsWaHandoffModalOpen(true)}
+                        onSendContactRequest={handleSendContactRequest}
+                        isSendingContactRequest={isSendingContactRequest}
                         onClaimToggle={handleClaimToggle}
                         pipelineStages={pipelineStages}
                         onQuickStageChange={handleQuickStageChange}
@@ -629,6 +656,8 @@ export default function CsChatIndex({
                             onClaimToggle={handleClaimToggle}
                             onOpenClosingModal={() => setIsClosingModalOpen(true)}
                             onCreateNewDeal={handleCreateNewDeal}
+                            onSendContactRequest={handleSendContactRequest}
+                            isSendingContactRequest={isSendingContactRequest}
                             onNotesSaved={(savedNotes, savedBuId, savedBuName) => {
                                 setActiveConv((prev) =>
                                     prev
@@ -675,6 +704,8 @@ export default function CsChatIndex({
                         setIsClosingModalOpen(true);
                     }}
                     onCreateNewDeal={handleCreateNewDeal}
+                    onSendContactRequest={handleSendContactRequest}
+                    isSendingContactRequest={isSendingContactRequest}
                     onNotesSaved={(savedNotes, savedBuId, savedBuName) => {
                         setActiveConv((prev) =>
                             prev
@@ -775,6 +806,19 @@ export default function CsChatIndex({
                             .catch((err) => {
                                 console.error('Gagal mengirim estimasi buyback:', err);
                             });
+                    }}
+                />
+
+                {/* 8. WhatsApp Closing Handoff Modal */}
+                <WaClosingHandoffModal
+                    isOpen={isWaHandoffModalOpen}
+                    onClose={() => setIsWaHandoffModalOpen(false)}
+                    activeConv={activeConv}
+                    selectedProduct={selectedProduct}
+                    activeCoupons={activeCoupons}
+                    onHandoffSent={(msg) => {
+                        handleNewMessageSent(msg);
+                        showChatToast('📲 Kartu Closing WhatsApp terkirim ke pelanggan.');
                     }}
                 />
             </div>

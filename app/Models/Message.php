@@ -16,10 +16,12 @@ class Message extends Model implements HasMedia
         'sender_type',
         'message',
         'product_accurate_id',
+        'metadata',
         'read_at',
     ];
 
     protected $casts = [
+        'metadata' => 'array',
         'read_at' => 'datetime',
     ];
 

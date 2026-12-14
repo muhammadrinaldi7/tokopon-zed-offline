@@ -24,6 +24,7 @@ import {
     Radio,
     Smartphone,
     Globe,
+    UserPlus,
 } from 'lucide-react';
 
 export default function Customer360Drawer({
@@ -36,6 +37,8 @@ export default function Customer360Drawer({
     onOpenClosingModal,
     onCreateNewDeal,
     onNotesSaved,
+    onSendContactRequest,
+    isSendingContactRequest = false,
 }) {
     const { businessUnits = [] } = usePage().props || {};
     const [copiedPhone, setCopiedPhone] = useState(false);
@@ -188,9 +191,26 @@ export default function Customer360Drawer({
                             )}
                         </div>
                     ) : (
-                        <p className="text-[11px] text-slate-400 italic">
-                            Nomor HP belum ditautkan pada pelanggan ini.
-                        </p>
+                        <div className="space-y-2">
+                            <p className="text-[11px] text-slate-400 italic">
+                                Nomor HP belum ditautkan pada pelanggan ini.
+                            </p>
+                            {onSendContactRequest && (
+                                <button
+                                    type="button"
+                                    disabled={isSendingContactRequest}
+                                    onClick={onSendContactRequest}
+                                    className="w-full py-2 px-3 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                                >
+                                    {isSendingContactRequest ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                        <UserPlus className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>Minta No. WA di Chat</span>
+                                </button>
+                            )}
+                        </div>
                     )}
 
                     {customerCrm?.address && (

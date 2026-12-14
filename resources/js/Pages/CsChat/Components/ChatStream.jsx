@@ -24,6 +24,8 @@ import {
     Plus,
     Settings2,
     Search,
+    PhoneForwarded,
+    UserPlus,
 } from 'lucide-react';
 import axios from 'axios';
 
@@ -40,6 +42,9 @@ export default function ChatStream({
     onOpenVoucherModal,
     onOpenProductPicker,
     onOpenBuybackModal,
+    onOpenWaHandoffModal,
+    onSendContactRequest,
+    isSendingContactRequest = false,
     onClaimToggle,
     pipelineStages = [],
     onQuickStageChange,
@@ -655,16 +660,61 @@ export default function ChatStream({
                                 </div>
                             )}
 
-                            {/* Message Bubble */}
-                            {(msg.text || msg.message) && (
-                                <div
-                                    className={`px-3.5 py-2.5 rounded-2xl max-w-md text-[12.5px] leading-relaxed whitespace-pre-line shadow-2xs ${
-                                        msg.isCs
-                                            ? 'bg-indigo-600 text-white rounded-tr-sm'
-                                            : 'bg-white text-slate-800 border border-slate-200/80 rounded-tl-sm'
-                                    }`}
-                                >
-                                    {msg.text || msg.message}
+                            {/* Message Bubble or Structured CRM Cards */}
+                            {msg.metadata?.card_type === 'wa_closing_handoff' ? (
+                                <div className="max-w-sm rounded-2xl border border-emerald-200 bg-white p-3.5 shadow-2xs space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                                            <PhoneForwarded className="w-3.5 h-3.5" />
+                                            Kartu Closing WhatsApp
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 font-mono text-[10px] font-bold text-emerald-800">
+                                            #{msg.metadata.ref_code}
+                                        </span>
+                                    </div>
+                                    <div className="text-xs font-extrabold text-slate-900 leading-snug">
+                                        {msg.metadata.product_name}
+                                    </div>
+                                    {msg.metadata.formatted_price && (
+                                        <div className="text-sm font-black text-emerald-700">
+                                            {msg.metadata.formatted_price}
+                                        </div>
+                                    )}
+                                    <div className="text-[11px] text-slate-600 space-y-0.5">
+                                        {msg.metadata.payment_method && (
+                                            <div>Pembayaran: <strong>{msg.metadata.payment_method}</strong></div>
+                                        )}
+                                        {msg.metadata.fulfillment && (
+                                            <div>Pengambilan: <strong>{msg.metadata.fulfillment}</strong></div>
+                                        )}
+                                        {msg.metadata.voucher_code && (
+                                            <div>Voucher: <strong className="font-mono">{msg.metadata.voucher_code}</strong></div>
+                                        )}
+                                        {msg.metadata.notes && (
+                                            <div>Catatan: {msg.metadata.notes}</div>
+                                        )}
+                                    </div>
+                                    <div className="pt-1.5 border-t border-slate-100 text-[10px] text-slate-400 flex items-center justify-between gap-2">
+                                        <span>Tujuan: {msg.metadata.wa_label} ({msg.metadata.wa_phone})</span>
+                                    </div>
+                                </div>
+                            ) : (
+                                (msg.text || msg.message) && (
+                                    <div
+                                        className={`px-3.5 py-2.5 rounded-2xl max-w-md text-[12.5px] leading-relaxed whitespace-pre-line shadow-2xs ${
+                                            msg.isCs
+                                                ? 'bg-indigo-600 text-white rounded-tr-sm'
+                                                : 'bg-white text-slate-800 border border-slate-200/80 rounded-tl-sm'
+                                        }`}
+                                    >
+                                        {msg.text || msg.message}
+                                    </div>
+                                )
+                            )}
+                            {msg.metadata?.card_type === 'contact_request' && (
+                                <div className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-[10px] font-bold text-sky-700">
+                                    <UserPlus className="w-3 h-3" />
+                                    <span>Form Permintaan No. WA &amp; Data Order terkirim ke pelanggan</span>
                                 </div>
                             )}
                         </div>
@@ -886,6 +936,29 @@ export default function ChatStream({
                             title="Simulasi Taksiran Buyback / Trade-In"
                         >
                             <Calculator className="w-4 h-4" />
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={onOpenWaHandoffModal}
+                            className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-600 hover:text-white transition-colors cursor-pointer"
+                            title="Kirim Kartu Closing ke WhatsApp"
+                        >
+                            <PhoneForwarded className="w-4 h-4" />
+                        </button>
+
+                        <button
+                            type="button"
+                            disabled={isSendingContactRequest}
+                            onClick={onSendContactRequest}
+                            className="p-2 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 hover:bg-sky-600 hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
+                            title="Minta No. WA & Data Order Pelanggan"
+                        >
+                            {isSendingContactRequest ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                                <UserPlus className="w-4 h-4" />
+                            )}
                         </button>
 
                         <label

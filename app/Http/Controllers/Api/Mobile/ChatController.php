@@ -342,6 +342,7 @@ class ChatController extends Controller
                 'product_accurate_id' => $msg->product_accurate_id,
                 'attachment_url' => $attachmentUrl,
                 'attachments' => $attachmentUrls,
+                'metadata' => $msg->metadata ?? null,
                 'read_at' => $msg->read_at?->toIso8601String(),
                 'is_read' => !is_null($msg->read_at),
                 'created_at' => $msg->created_at?->toIso8601String(),
@@ -542,6 +543,7 @@ class ChatController extends Controller
                 'product_accurate_id' => $message->product_accurate_id,
                 'attachment_url' => !empty($attachmentUrls) ? $attachmentUrls[0]['url'] : null,
                 'attachments' => $attachmentUrls,
+                'metadata' => $message->metadata ?? null,
                 'created_at' => $message->created_at?->toIso8601String(),
             ]
         ], 201);
