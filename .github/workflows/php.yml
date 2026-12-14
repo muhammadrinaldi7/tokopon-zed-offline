@@ -36,7 +36,7 @@ jobs:
           composer install --no-interaction --prefer-dist --optimize-autoloader
           cp .env.example .env
           php artisan key:generate
-          rm -f .env
+          rm -f .env bootstrap/cache/*.php
 
       - name: ⚙️ Setup Node.js
         uses: actions/setup-node@v4
@@ -86,8 +86,11 @@ jobs:
               --exclude='node_modules/' \
               --exclude='vendor/' \
               --exclude='storage/' \
+              --exclude='bootstrap/cache/*' \
               --exclude='public/storage' \
               --exclude='.env' \
+              --exclude='.well-known/' \
+              --exclude='.user.ini' \
               --exclude='tests/' \
               --exclude='.agents/' \
               --exclude='artifacts/' \
@@ -105,8 +108,11 @@ jobs:
               --exclude='./node_modules' \
               --exclude='./vendor' \
               --exclude='./storage' \
+              --exclude='./bootstrap/cache/*' \
               --exclude='./public/storage' \
               --exclude='./.env' \
+              --exclude='./.well-known' \
+              --exclude='./.user.ini' \
               --exclude='./tests' \
               --exclude='./.agents' \
               --exclude='./artifacts' \
@@ -130,10 +136,12 @@ jobs:
 
           ssh "${SSH_OPTS[@]}" "${API_USERNAME}@${API_HOST}" bash -s -- "${TARGET_DIR}" <<'EOF'
           set -e
+          export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
           cd "$1"
-          rm -f deploy.zip
+          rm -f deploy.zip bootstrap/cache/*.php
           mkdir -p storage/framework/sessions storage/framework/views storage/framework/cache storage/logs bootstrap/cache
           composer install --no-dev --no-interaction --optimize-autoloader
+          php artisan package:discover --ansi
           php artisan migrate --force
           [ -L public/storage ] || php artisan storage:link || true
           php artisan optimize:clear
