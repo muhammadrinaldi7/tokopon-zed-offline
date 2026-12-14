@@ -1,0 +1,177 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Http\File;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+
+class BannerImageService
+{
+    public const MAX_WIDTH = 1920;
+    public const MAX_HEIGHT = 1080;
+    public const WEBP_QUALITY = 82;
+    public const JPEG_QUALITY = 84;
+
+    /**
+     * Kompres dan simpan gambar banner ke disk storage secara proporsional (tanpa crop).
+     */
+    public function storeCompressed(UploadedFile $file, string $defaultDisk = 'public'): string
+    {
+        $diskName = config('media-library.disk_name', $defaultDisk);
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+
+        // SVG & GIF (termasuk animasi) disimpan langsung tanpa re-encode raster
+        if (in_array($ext, ['svg', 'gif'], true)) {
+            return $this->storeRaw($file, $diskName, $ext);
+        }
+
+        $realPath = $file->getRealPath();
+        if (
+            !$realPath ||
+            !is_file($realPath) ||
+            !extension_loaded('gd') ||
+            !function_exists('imagecreatefromstring')
+        ) {
+            return $this->storeRaw($file, $diskName, $ext);
+        }
+
+        $rawBytes = @file_get_contents($realPath);
+        if ($rawBytes === false) {
+            return $this->storeRaw($file, $diskName, $ext);
+        }
+
+        $src = @imagecreatefromstring($rawBytes);
+        if (!$src) {
+            return $this->storeRaw($file, $diskName, $ext);
+        }
+
+        $dst = null;
+        $tmpPath = null;
+
+        try {
+            if (in_array($ext, ['jpg', 'jpeg'], true) && function_exists('exif_read_data')) {
+                $exif = @exif_read_data($realPath);
+                $orientation = is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
+                $src = $this->applyExifOrientation($src, $orientation);
+            }
+
+            $origW = imagesx($src);
+            $origH = imagesy($src);
+
+            // Resize proporsional hanya jika melebihi batas (tidak pernah crop atau upscale)
+            $scale = min(1.0, self::MAX_WIDTH / max(1, $origW), self::MAX_HEIGHT / max(1, $origH));
+            $targetW = max(1, (int) round($origW * $scale));
+            $targetH = max(1, (int) round($origH * $scale));
+
+            if ($scale < 1.0) {
+                $dst = imagecreatetruecolor($targetW, $targetH);
+                if (!$dst) {
+                    return $this->storeRaw($file, $diskName, $ext);
+                }
+                imagealphablending($dst, false);
+                imagesavealpha($dst, true);
+                $transparent = imagecolorallocatealpha($dst, 0, 0, 0, 127);
+                imagefilledrectangle($dst, 0, 0, $targetW, $targetH, $transparent);
+                imagecopyresampled($dst, $src, 0, 0, 0, 0, $targetW, $targetH, $origW, $origH);
+            } else {
+                $dst = $src;
+                $src = null;
+                if (function_exists('imageistruecolor') && !imageistruecolor($dst)) {
+                    imagepalettetotruecolor($dst);
+                }
+                imagealphablending($dst, false);
+                imagesavealpha($dst, true);
+            }
+
+            $baseTmp = @tempnam(sys_get_temp_dir(), 'banner_cmp_');
+            if ($baseTmp === false) {
+                return $this->storeRaw($file, $diskName, $ext);
+            }
+            @unlink($baseTmp);
+
+            $useWebp = function_exists('imagewebp');
+            $targetExt = $useWebp ? 'webp' : 'jpg';
+            $tmpPath = $baseTmp . '.' . $targetExt;
+
+            if ($useWebp) {
+                $encoded = @imagewebp($dst, $tmpPath, self::WEBP_QUALITY);
+            } else {
+                $flat = imagecreatetruecolor($targetW, $targetH);
+                if ($flat) {
+                    $bg = imagecolorallocate($flat, 6, 6, 6);
+                    imagefilledrectangle($flat, 0, 0, $targetW, $targetH, $bg);
+                    imagecopy($flat, $dst, 0, 0, 0, 0, $targetW, $targetH);
+                    imagedestroy($dst);
+                    $dst = $flat;
+                }
+                $encoded = @imagejpeg($dst, $tmpPath, self::JPEG_QUALITY);
+            }
+
+            if (!$encoded || !is_file($tmpPath)) {
+                return $this->storeRaw($file, $diskName, $ext);
+            }
+
+            $compressedSize = @filesize($tmpPath);
+            $originalSize = $file->getSize();
+            if ($scale >= 1.0 && $originalSize && $compressedSize !== false && $compressedSize >= $originalSize) {
+                return $this->storeRaw($file, $diskName, $ext);
+            }
+
+            $fileName = $this->generateFilename($targetExt);
+            $storedPath = Storage::disk($diskName)->putFileAs('banners', new File($tmpPath), $fileName);
+            if (!$storedPath) {
+                return $this->storeRaw($file, $diskName, $ext);
+            }
+
+            return Storage::disk($diskName)->url($storedPath);
+        } finally {
+            if ($src instanceof \GdImage) {
+                imagedestroy($src);
+            }
+            if ($dst instanceof \GdImage) {
+                imagedestroy($dst);
+            }
+            if ($tmpPath && is_file($tmpPath)) {
+                @unlink($tmpPath);
+            }
+        }
+    }
+
+    /**
+     * Terapkan rotasi EXIF agar foto tidak miring saat di-reencode.
+     */
+    protected function applyExifOrientation(\GdImage $img, int $orientation): \GdImage
+    {
+        $angle = match ($orientation) {
+            3 => 180,
+            6 => -90,
+            8 => 90,
+            default => 0,
+        };
+
+        if ($angle === 0) {
+            return $img;
+        }
+
+        $rotated = @imagerotate($img, $angle, 0);
+        if ($rotated instanceof \GdImage) {
+            imagedestroy($img);
+            return $rotated;
+        }
+
+        return $img;
+    }
+
+    protected function storeRaw(UploadedFile $file, string $diskName, string $ext): string
+    {
+        $fileName = $this->generateFilename($ext);
+        $path = $file->storeAs('banners', $fileName, $diskName);
+        return Storage::disk($diskName)->url($path);
+    }
+
+    protected function generateFilename(string $ext): string
+    {
+        return 'banner-' . time() . '-' . uniqid() . '.' . ltrim($ext, '.');
+    }
+}

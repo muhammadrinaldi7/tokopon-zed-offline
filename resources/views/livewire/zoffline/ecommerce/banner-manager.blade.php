@@ -37,8 +37,8 @@
                                 #{{ $banner->sort_order }}
                             </td>
                             <td class="px-5 py-4">
-                                <div class="w-36 h-18 rounded-xl overflow-hidden border border-gray-200 bg-gray-100 shadow-2xs">
-                                    <img src="{{ $banner->image_url }}" alt="{{ $banner->title }}" class="w-full h-full object-cover">
+                                <div class="w-36 rounded-xl overflow-hidden border border-gray-200 bg-neutral-900 shadow-2xs flex items-center justify-center">
+                                    <img src="{{ $banner->image_url }}" alt="{{ $banner->title }}" class="w-full h-auto max-h-20 object-contain block">
                                 </div>
                             </td>
                             <td class="px-5 py-4">
@@ -106,18 +106,101 @@
                         @error('title') <span class="text-rose-500 text-[10px]">{{ $message }}</span> @enderror
                     </div>
 
-                    <div>
-                        <label class="block text-xs font-bold text-gray-700 mb-1">Unggah Gambar Banner (Rasio ~3:1 / Disarankan 1600 x 543 px)</label>
-                        <input type="file" wire:model="imageFile" accept="image/*"
+                    <div
+                        x-data="{
+                            compressing: false,
+                            compressInfo: '',
+                            formatBytes(b) {
+                                if (!b) return '0 KB';
+                                return b >= 1048576 ? (b / 1048576).toFixed(2) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+                            },
+                            async compressBanner(file) {
+                                const ext = (file.name.split('.').pop() || '').toLowerCase();
+                                if (ext === 'gif' || ext === 'svg' || file.type === 'image/gif' || file.type === 'image/svg+xml') {
+                                    return { file, orig: file.size, next: file.size, w: null, h: null, fmt: ext.toUpperCase() };
+                                }
+                                const url = URL.createObjectURL(file);
+                                try {
+                                    const img = await new Promise((res, rej) => {
+                                        const el = new Image();
+                                        el.onload = () => res(el);
+                                        el.onerror = rej;
+                                        el.src = url;
+                                    });
+                                    const ow = img.naturalWidth || img.width;
+                                    const oh = img.naturalHeight || img.height;
+                                    const scale = Math.min(1, 1920 / Math.max(1, ow), 1080 / Math.max(1, oh));
+                                    if (scale >= 1 && file.size <= 150 * 1024) {
+                                        return { file, orig: file.size, next: file.size, w: ow, h: oh, fmt: ext.toUpperCase() };
+                                    }
+                                    const tw = Math.max(1, Math.round(ow * scale));
+                                    const th = Math.max(1, Math.round(oh * scale));
+                                    const c = document.createElement('canvas');
+                                    c.width = tw; c.height = th;
+                                    const ctx = c.getContext('2d');
+                                    if (!ctx) return { file, orig: file.size, next: file.size, w: ow, h: oh, fmt: ext.toUpperCase() };
+                                    ctx.imageSmoothingEnabled = true;
+                                    ctx.imageSmoothingQuality = 'high';
+                                    ctx.drawImage(img, 0, 0, tw, th);
+                                    const toBlob = (m, q) => new Promise((r) => c.toBlob(r, m, q));
+                                    let blob = await toBlob('image/webp', 0.84);
+                                    let outExt = 'webp';
+                                    let outMime = 'image/webp';
+                                    if (!blob || blob.type !== 'image/webp') {
+                                        blob = await toBlob('image/jpeg', 0.84);
+                                        outExt = 'jpg';
+                                        outMime = 'image/jpeg';
+                                    }
+                                    if (!blob || (scale >= 1 && blob.size >= file.size)) {
+                                        return { file, orig: file.size, next: file.size, w: ow, h: oh, fmt: ext.toUpperCase() };
+                                    }
+                                    const base = file.name.replace(/\.[^.]+$/, '') || 'banner';
+                                    const nextFile = new File([blob], base + '.' + outExt, { type: outMime, lastModified: Date.now() });
+                                    return { file: nextFile, orig: file.size, next: nextFile.size, w: tw, h: th, fmt: outExt.toUpperCase() };
+                                } finally {
+                                    URL.revokeObjectURL(url);
+                                }
+                            },
+                            async handleFile(e) {
+                                const file = e.target.files && e.target.files[0];
+                                if (!file) return;
+                                this.compressing = true;
+                                this.compressInfo = '';
+                                let toUpload = file;
+                                try {
+                                    const r = await this.compressBanner(file);
+                                    toUpload = r.file;
+                                    if (r.next < r.orig) {
+                                        const pct = Math.max(1, Math.round(((r.orig - r.next) / Math.max(1, r.orig)) * 100));
+                                        this.compressInfo = 'Dikompres otomatis: ' + this.formatBytes(r.orig) + ' -> ' + this.formatBytes(r.next) + ' (Hemat ' + pct + '%' + (r.w ? ' · ' + r.w + 'x' + r.h : '') + ' ' + r.fmt + ')';
+                                    } else {
+                                        this.compressInfo = 'Siap diunggah (' + this.formatBytes(r.next) + (r.w ? ' · ' + r.w + 'x' + r.h : '') + ')';
+                                    }
+                                } catch (err) {
+                                    toUpload = file;
+                                }
+                                $wire.upload(
+                                    'imageFile',
+                                    toUpload,
+                                    () => { this.compressing = false; },
+                                    () => { this.compressing = false; }
+                                );
+                            }
+                        }"
+                    >
+                        <label class="block text-xs font-bold text-gray-700 mb-1">Unggah Gambar Banner (Bebas rasio landscape, otomatis tidak terpotong &amp; dikompres ke WebP, maks 10MB)</label>
+                        <input type="file" accept="image/*" @change="handleFile($event)"
                             class="w-full text-xs text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
-                        @error('imageFile') <span class="text-rose-500 text-[10px]">{{ $message }}</span> @enderror
+                        <div x-show="compressing" class="mt-1.5 text-[11px] font-bold text-indigo-600">Mengompresi &amp; mengunggah gambar...</div>
+                        <div x-show="!compressing && compressInfo" x-text="compressInfo" class="mt-1.5 inline-block px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold"></div>
+                        @error('imageFile') <span class="text-rose-500 text-[10px] block mt-1">{{ $message }}</span> @enderror
 
                         @if ($imageFile)
                             <div class="mt-2 text-[11px] text-emerald-600 font-bold">Preview Gambar Baru:</div>
-                            <img src="{{ $imageFile->temporaryUrl() }}" class="mt-1 h-24 rounded-xl object-cover border border-gray-200">
+                            <img src="{{ $imageFile->temporaryUrl() }}" class="mt-1 w-full max-h-36 rounded-xl object-contain bg-neutral-900 border border-gray-200">
                         @elseif ($existingImageUrl)
                             <div class="mt-2 text-[11px] text-gray-400">Gambar Saat Ini:</div>
-                            <img src="{{ $existingImageUrl }}" class="mt-1 h-24 rounded-xl object-cover border border-gray-200">
+                            <img src="{{ $existingImageUrl }}" class="mt-1 w-full max-h-36 rounded-xl object-contain bg-neutral-900 border border-gray-200">
                         @endif
                     </div>
 

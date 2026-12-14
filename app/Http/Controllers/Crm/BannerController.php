@@ -5,10 +5,10 @@ namespace App\Http\Controllers\Crm;
 use App\Http\Controllers\Controller;
 use App\Models\BusinessUnit;
 use App\Models\EcommerceBanner;
+use App\Services\BannerImageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -67,11 +67,11 @@ class BannerController extends Controller
     /**
      * Simpan banner promo baru
      */
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, BannerImageService $bannerImageService): RedirectResponse
     {
         $validated = $request->validate([
             'title' => 'required|string|max:255',
-            'imageFile' => 'required|image|max:4096', // Max 4MB
+            'imageFile' => 'required|image|mimes:jpg,jpeg,png,webp,gif|max:10240', // Max 10MB (dikompres otomatis)
             'placement' => 'nullable|string|in:' . implode(',', EcommerceBanner::ALLOWED_PLACEMENTS),
             'target_type' => 'required|in:none,category,brand,product,url',
             'target_value' => 'nullable|string|max:500',
@@ -80,10 +80,7 @@ class BannerController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $diskName = config('media-library.disk_name', 'public');
-        $fileName = 'banner-' . time() . '-' . uniqid() . '.' . $request->file('imageFile')->getClientOriginalExtension();
-        $path = $request->file('imageFile')->storeAs('banners', $fileName, $diskName);
-        $imageUrl = Storage::disk($diskName)->url($path);
+        $imageUrl = $bannerImageService->storeCompressed($request->file('imageFile'), 'public');
 
         EcommerceBanner::create([
             'title' => $validated['title'],
@@ -96,17 +93,17 @@ class BannerController extends Controller
             'is_active' => $validated['is_active'] ?? true,
         ]);
 
-        return redirect()->back()->with('success', 'Banner promo baru berhasil diunggah.');
+        return redirect()->back()->with('success', 'Banner promo baru berhasil diunggah & dikompres otomatis.');
     }
 
     /**
      * Perbarui banner promo yang ada
      */
-    public function update(Request $request, EcommerceBanner $banner): RedirectResponse
+    public function update(Request $request, EcommerceBanner $banner, BannerImageService $bannerImageService): RedirectResponse
     {
         $validated = $request->validate([
             'title' => 'required|string|max:255',
-            'imageFile' => 'nullable|image|max:4096',
+            'imageFile' => 'nullable|image|mimes:jpg,jpeg,png,webp,gif|max:10240',
             'placement' => 'nullable|string|in:' . implode(',', EcommerceBanner::ALLOWED_PLACEMENTS),
             'target_type' => 'required|in:none,category,brand,product,url',
             'target_value' => 'nullable|string|max:500',
@@ -118,10 +115,7 @@ class BannerController extends Controller
         $imageUrl = $banner->image_url;
 
         if ($request->hasFile('imageFile')) {
-            $diskName = config('media-library.disk_name', 'public');
-            $fileName = 'banner-' . time() . '-' . uniqid() . '.' . $request->file('imageFile')->getClientOriginalExtension();
-            $path = $request->file('imageFile')->storeAs('banners', $fileName, $diskName);
-            $imageUrl = Storage::disk($diskName)->url($path);
+            $imageUrl = $bannerImageService->storeCompressed($request->file('imageFile'), 'public');
         }
 
         $banner->update([

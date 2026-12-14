@@ -4,7 +4,7 @@ namespace App\Livewire\Zoffline\Ecommerce;
 
 use App\Models\BusinessUnit;
 use App\Models\EcommerceBanner;
-use Illuminate\Support\Facades\Storage;
+use App\Services\BannerImageService;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -86,7 +86,9 @@ class BannerManager extends Component
     {
         $this->validate([
             'title' => 'required|string|max:255',
-            'imageFile' => $this->bannerId ? 'nullable|image|max:3072' : 'required|image|max:3072',
+            'imageFile' => $this->bannerId
+                ? 'nullable|image|mimes:jpg,jpeg,png,webp,gif|max:10240'
+                : 'required|image|mimes:jpg,jpeg,png,webp,gif|max:10240',
             'placement' => 'required|in:' . implode(',', EcommerceBanner::ALLOWED_PLACEMENTS),
             'target_type' => 'required|in:none,category,brand,product,url',
             'sort_order' => 'integer|min:0',
@@ -95,10 +97,7 @@ class BannerManager extends Component
         $finalImageUrl = $this->existingImageUrl;
 
         if ($this->imageFile) {
-            $diskName = config('media-library.disk_name', 'r2');
-            $fileName = 'banner-' . time() . '-' . uniqid() . '.' . $this->imageFile->getClientOriginalExtension();
-            $path = $this->imageFile->storeAs('banners', $fileName, $diskName);
-            $finalImageUrl = Storage::disk($diskName)->url($path);
+            $finalImageUrl = app(BannerImageService::class)->storeCompressed($this->imageFile, 'r2');
         }
 
         EcommerceBanner::updateOrCreate(

@@ -38,6 +38,116 @@ const PLACEMENT_FILTER_TABS = [
     { key: 'credit_sim', label: 'Simulasi Kredit' },
 ];
 
+const BANNER_MAX_WIDTH = 1920;
+const BANNER_MAX_HEIGHT = 1080;
+
+function formatFileBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+    if (bytes >= 1024 * 1024) {
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/**
+ * Kompres & perkecil dimensi gambar banner di browser (proporsional tanpa crop -> WebP).
+ */
+async function compressBannerImageClient(file) {
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    const isAnimatedOrVector =
+        ext === 'gif' || ext === 'svg' || file.type === 'image/gif' || file.type === 'image/svg+xml';
+
+    if (isAnimatedOrVector) {
+        return { file, originalBytes: file.size, compressedBytes: file.size, width: null, height: null, format: ext.toUpperCase() || 'IMG', skipped: true };
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    try {
+        const img = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('Gagal membaca gambar'));
+            el.src = objectUrl;
+        });
+
+        const origW = img.naturalWidth || img.width;
+        const origH = img.naturalHeight || img.height;
+        const scale = Math.min(1, BANNER_MAX_WIDTH / Math.max(1, origW), BANNER_MAX_HEIGHT / Math.max(1, origH));
+
+        // Jika sudah berukuran ringkas (<= 150 KB) dan dimensi sudah ideal, tidak perlu encode ulang
+        if (scale >= 1 && file.size <= 150 * 1024) {
+            return {
+                file,
+                originalBytes: file.size,
+                compressedBytes: file.size,
+                width: origW,
+                height: origH,
+                format: (ext || 'IMG').toUpperCase(),
+                skipped: true,
+            };
+        }
+
+        const targetW = Math.max(1, Math.round(origW * scale));
+        const targetH = Math.max(1, Math.round(origH * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+            return { file, originalBytes: file.size, compressedBytes: file.size, width: origW, height: origH, format: ext.toUpperCase(), skipped: true };
+        }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+
+        const tryToBlob = (mime, quality) =>
+            new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), mime, quality));
+
+        let blob = await tryToBlob('image/webp', 0.84);
+        let outExt = 'webp';
+        let outMime = 'image/webp';
+
+        if (!blob || blob.type !== 'image/webp') {
+            blob = await tryToBlob('image/jpeg', 0.84);
+            outExt = 'jpg';
+            outMime = 'image/jpeg';
+        }
+
+        if (!blob || (scale >= 1 && blob.size >= file.size)) {
+            return {
+                file,
+                originalBytes: file.size,
+                compressedBytes: file.size,
+                width: origW,
+                height: origH,
+                format: (ext || 'IMG').toUpperCase(),
+                skipped: true,
+            };
+        }
+
+        const baseName = file.name.replace(/\.[^.]+$/, '') || 'banner';
+        const compressedFile = new File([blob], `${baseName}.${outExt}`, {
+            type: outMime,
+            lastModified: Date.now(),
+        });
+
+        return {
+            file: compressedFile,
+            originalBytes: file.size,
+            compressedBytes: compressedFile.size,
+            width: targetW,
+            height: targetH,
+            format: outExt.toUpperCase(),
+            skipped: false,
+        };
+    } catch {
+        return { file, originalBytes: file.size, compressedBytes: file.size, width: null, height: null, format: ext.toUpperCase(), skipped: true };
+    } finally {
+        URL.revokeObjectURL(objectUrl);
+    }
+}
+
 export default function BannersIndex({
     banners = [],
     stats = {},
@@ -66,6 +176,8 @@ export default function BannersIndex({
         is_active: true,
     });
     const [imagePreview, setImagePreview] = useState(null);
+    const [compressionInfo, setCompressionInfo] = useState(null);
+    const [isCompressing, setIsCompressing] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [formErrors, setFormErrors] = useState({});
 
@@ -109,6 +221,8 @@ export default function BannersIndex({
             is_active: true,
         });
         setImagePreview(null);
+        setCompressionInfo(null);
+        setIsCompressing(false);
         setFormErrors({});
         setIsFormOpen(true);
     };
@@ -127,16 +241,38 @@ export default function BannersIndex({
             is_active: banner.is_active,
         });
         setImagePreview(banner.image_url);
+        setCompressionInfo(null);
+        setIsCompressing(false);
         setFormErrors({});
         setIsFormOpen(true);
     };
 
-    // Handle Image File Selection
-    const handleFileChange = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            setFormData({ ...formData, imageFile: file });
-            setImagePreview(URL.createObjectURL(file));
+    // Handle Image File Selection (with automatic client-side proportional compression)
+    const handleFileChange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        setIsCompressing(true);
+        setCompressionInfo(null);
+        try {
+            const result = await compressBannerImageClient(file);
+            setFormData((prev) => ({ ...prev, imageFile: result.file }));
+            setImagePreview((prevPreview) => {
+                if (prevPreview && prevPreview.startsWith('blob:')) {
+                    URL.revokeObjectURL(prevPreview);
+                }
+                return URL.createObjectURL(result.file);
+            });
+            setCompressionInfo({
+                originalBytes: result.originalBytes,
+                compressedBytes: result.compressedBytes,
+                width: result.width,
+                height: result.height,
+                format: result.format,
+                skipped: result.skipped,
+            });
+        } finally {
+            setIsCompressing(false);
         }
     };
 
@@ -376,11 +512,11 @@ export default function BannersIndex({
                                         </div>
 
                                         {/* Banner Thumbnail */}
-                                        <div className="w-32 h-18 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200/70 shadow-2xs relative group">
+                                        <div className="w-36 rounded-xl overflow-hidden bg-slate-900 shrink-0 border border-slate-200/70 shadow-2xs relative group flex items-center justify-center">
                                             <img
                                                 src={banner.image_url}
                                                 alt={banner.title}
-                                                className="w-full h-full object-cover"
+                                                className="w-full h-auto max-h-20 object-contain block"
                                             />
                                         </div>
 
@@ -481,12 +617,12 @@ export default function BannersIndex({
 
                                 {/* Banner Carousel in Mobile Screen */}
                                 <div className="p-3">
-                                    <div className="relative aspect-[16/9] w-full rounded-2xl overflow-hidden shadow-sm bg-slate-200">
+                                    <div className="relative min-h-[96px] w-full rounded-2xl overflow-hidden shadow-sm bg-slate-900 flex items-center justify-center">
                                         {activeBanners.length > 0 ? (
                                             <img
                                                 src={activeBanners[safePreviewIndex]?.image_url}
                                                 alt={activeBanners[safePreviewIndex]?.title}
-                                                className="w-full h-full object-cover transition-all duration-300"
+                                                className="w-full h-auto max-h-40 object-contain transition-all duration-300 block"
                                             />
                                         ) : (
                                             <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 p-2 text-center text-[10.5px]">
@@ -566,7 +702,7 @@ export default function BannersIndex({
                             {/* Image Dropzone Preview */}
                             <div>
                                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                                    Gambar Banner * (Disarankan 1600 x 543 px / Rasio ~3:1)
+                                    Gambar Banner * (Bebas rasio landscape, otomatis tidak terpotong &amp; dikompres ke WebP, maks 10MB)
                                 </label>
                                 <div className="border-2 border-dashed border-slate-200 hover:border-blue-400 rounded-2xl p-4 text-center cursor-pointer relative bg-slate-50/60 overflow-hidden transition-colors group">
                                     <input
@@ -577,11 +713,11 @@ export default function BannersIndex({
                                         required={!editingBanner}
                                     />
                                     {imagePreview ? (
-                                        <div className="relative aspect-[16/9] w-full rounded-xl overflow-hidden bg-white shadow-2xs">
+                                        <div className="relative w-full rounded-xl overflow-hidden bg-slate-900 shadow-2xs flex items-center justify-center">
                                             <img
                                                 src={imagePreview}
                                                 alt="Preview"
-                                                className="w-full h-full object-cover"
+                                                className="w-full h-auto max-h-48 object-contain block"
                                             />
                                             <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-xs font-bold transition-opacity">
                                                 Klik untuk ganti gambar
@@ -594,10 +730,42 @@ export default function BannersIndex({
                                                 <span className="text-xs font-bold text-blue-600">Klik untuk unggah</span>
                                                 <span className="text-xs text-slate-500"> atau seret file ke sini</span>
                                             </div>
-                                            <span className="text-[10.5px] text-slate-400">PNG, JPG, WEBP maks 4MB</span>
+                                            <span className="text-[10.5px] text-slate-400">PNG, JPG, WEBP maks 10MB (kompresi otomatis)</span>
                                         </div>
                                     )}
                                 </div>
+                                {isCompressing && (
+                                    <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-600">
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        <span>Mengompresi gambar banner...</span>
+                                    </div>
+                                )}
+                                {!isCompressing && compressionInfo && (
+                                    <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
+                                        <Check className="w-3.5 h-3.5 shrink-0" />
+                                        {compressionInfo.compressedBytes < compressionInfo.originalBytes ? (
+                                            <span>
+                                                Dikompres otomatis: {formatFileBytes(compressionInfo.originalBytes)} &rarr;{' '}
+                                                {formatFileBytes(compressionInfo.compressedBytes)} (Hemat{' '}
+                                                {Math.max(
+                                                    1,
+                                                    Math.round(
+                                                        ((compressionInfo.originalBytes - compressionInfo.compressedBytes) /
+                                                            Math.max(1, compressionInfo.originalBytes)) *
+                                                            100
+                                                    )
+                                                )}
+                                                %{compressionInfo.width ? ` · ${compressionInfo.width}×${compressionInfo.height}` : ''}{' '}
+                                                {compressionInfo.format})
+                                            </span>
+                                        ) : (
+                                            <span>
+                                                Siap diunggah ({formatFileBytes(compressionInfo.compressedBytes)}
+                                                {compressionInfo.width ? ` · ${compressionInfo.width}×${compressionInfo.height}` : ''})
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
                                 {formErrors.imageFile && (
                                     <p className="text-rose-500 text-[11px] mt-1">{formErrors.imageFile}</p>
                                 )}
@@ -718,11 +886,11 @@ export default function BannersIndex({
                                 </button>
                                 <button
                                     type="submit"
-                                    disabled={isSubmitting}
+                                    disabled={isSubmitting || isCompressing}
                                     className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 disabled:opacity-50 transition-all"
                                 >
-                                    {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                    Simpan Banner
+                                    {(isSubmitting || isCompressing) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                    {isCompressing ? 'Mengompresi...' : 'Simpan Banner'}
                                 </button>
                             </div>
                         </form>
