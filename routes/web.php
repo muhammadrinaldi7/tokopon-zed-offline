@@ -61,6 +61,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/zoffline/reporting/monitoring-kasir-report', \App\Livewire\Zoffline\Reporting\MonitoringKasirReport::class)->name('reporting.monitoring-kasir-report')->middleware('can:report-monitoring-kasir');
     Route::get('/zoffline/check-serial-number', CheckSerialNumber::class)->name('zoffline.check-serial-number')->middleware('can:view-warehouse-stocks');
     Route::get('/zoffline/check-serial-number/history', SerialNumberHistory::class)->name('zoffline.warehouse.sn-history')->middleware('can:view-warehouse-stocks');
+    Route::get('/zoffline/unit-pricing', \App\Livewire\Zoffline\Warehouse\SecondUnitPricing::class)->name('zoffline.unit-pricing');
     Route::get('/zoffline/qc/list-activation', ActivationList::class)->name('zoffline.qc.list-activation');
 
     Route::get('/zoffline/qc-returns', \App\Livewire\Zoffline\Qc\ReturnIndex::class)->name('zoffline.qc-returns');

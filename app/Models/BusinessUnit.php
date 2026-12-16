@@ -216,4 +216,26 @@ class BusinessUnit extends Model implements HasMedia
     {
         return $this->hasMedia('logo') ? $this->getFirstMediaUrl('logo') : null;
     }
+
+    /**
+     * Cek apakah Unit Bisnis ini termasuk unit bisnis Second yang mendukung harga jual per-IMEI.
+     */
+    public function isSecondUnitBu(): bool
+    {
+        return in_array(strtolower(trim((string) $this->code)), ['second', 'gsk'], true);
+    }
+
+    /**
+     * Cek apakah ID Unit Bisnis termasuk unit bisnis Second.
+     */
+    public static function isSecondUnitBuId(?int $businessUnitId): bool
+    {
+        if (!$businessUnitId) {
+            return false;
+        }
+
+        $code = self::where('id', $businessUnitId)->value('code');
+
+        return in_array(strtolower(trim((string) $code)), ['second', 'gsk'], true);
+    }
 }

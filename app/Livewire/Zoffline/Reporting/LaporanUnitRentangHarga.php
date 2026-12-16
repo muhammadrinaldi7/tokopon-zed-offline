@@ -271,6 +271,63 @@ class LaporanUnitRentangHarga extends Component
     }
 
     /**
+     * Filter rentang harga jual efektif (sell_price khusus BU Second, selain itu base_price SKU).
+     */
+    protected function applyEffectiveSellPriceRange($query, ?float $min, ?float $max): void
+    {
+        $secondBuIds = \App\Models\BusinessUnit::whereIn('code', ['second', 'gsk'])->pluck('id')->all();
+
+        $query->where(function ($q) use ($min, $max, $secondBuIds) {
+            if (!empty($secondBuIds)) {
+                $q->where(function ($customQ) use ($min, $max, $secondBuIds) {
+                    $customQ->whereIn('product_serial_numbers.business_unit_id', $secondBuIds)
+                        ->whereNotNull('product_serial_numbers.sell_price')
+                        ->where('product_serial_numbers.sell_price', '>', 0);
+                    if ($min !== null) {
+                        $customQ->where('product_serial_numbers.sell_price', '>=', $min);
+                    }
+                    if ($max !== null) {
+                        $customQ->where('product_serial_numbers.sell_price', '<=', $max);
+                    }
+                });
+            }
+
+            $method = !empty($secondBuIds) ? 'orWhere' : 'where';
+            $q->{$method}(function ($baseQ) use ($min, $max, $secondBuIds) {
+                $baseQ->where(function ($nullOrZero) use ($secondBuIds) {
+                    $nullOrZero->whereNull('product_serial_numbers.sell_price')
+                        ->orWhere('product_serial_numbers.sell_price', '<=', 0);
+                    if (!empty($secondBuIds)) {
+                        $nullOrZero->orWhereNotIn('product_serial_numbers.business_unit_id', $secondBuIds)
+                            ->orWhereNull('product_serial_numbers.business_unit_id');
+                    }
+                })->where(function ($skuPriceQ) use ($min, $max) {
+                    $skuPriceQ->whereHas('productAccurate', function ($paQuery) use ($min, $max) {
+                        if ($min !== null) {
+                            $paQuery->where('base_price', '>=', $min);
+                        }
+                        if ($max !== null) {
+                            $paQuery->where('base_price', '<=', $max);
+                        }
+                    })->orWhere(function ($fallback) use ($min, $max) {
+                        $fallback->whereNull('product_serial_numbers.product_accurate_id')
+                            ->whereIn('product_serial_numbers.item_no', function ($inner) use ($min, $max) {
+                                $inner->select('item_no')
+                                    ->from('product_accurates');
+                                if ($min !== null) {
+                                    $inner->where('base_price', '>=', $min);
+                                }
+                                if ($max !== null) {
+                                    $inner->where('base_price', '<=', $max);
+                                }
+                            });
+                    });
+                });
+            });
+        });
+    }
+
+    /**
      * Query for SKU / Product grouped view
      */
     protected function getSkuQuery()
@@ -416,30 +473,9 @@ class LaporanUnitRentangHarga extends Component
                 $query->where('product_serial_numbers.hpp', '<=', $max);
             }
         } else {
-            // Default: Harga Jual (product_accurates.base_price)
+            // Default: Harga Jual efektif (sell_price per-IMEI khusus BU Second, selain itu base_price SKU)
             if ($min !== null || $max !== null) {
-                $query->where(function ($q) use ($min, $max) {
-                    $q->whereHas('productAccurate', function ($paQuery) use ($min, $max) {
-                        if ($min !== null) {
-                            $paQuery->where('base_price', '>=', $min);
-                        }
-                        if ($max !== null) {
-                            $paQuery->where('base_price', '<=', $max);
-                        }
-                    })->orWhere(function ($fallback) use ($min, $max) {
-                        $fallback->whereNull('product_serial_numbers.product_accurate_id')
-                            ->whereIn('product_serial_numbers.item_no', function ($inner) use ($min, $max) {
-                                $inner->select('item_no')
-                                    ->from('product_accurates');
-                                if ($min !== null) {
-                                    $inner->where('base_price', '>=', $min);
-                                }
-                                if ($max !== null) {
-                                    $inner->where('base_price', '<=', $max);
-                                }
-                            });
-                    });
-                });
+                $this->applyEffectiveSellPriceRange($query, $min, $max);
             }
         }
 
@@ -523,8 +559,13 @@ class LaporanUnitRentangHarga extends Component
             $query->leftJoin('product_accurates', 'product_serial_numbers.product_accurate_id', '=', 'product_accurates.id')
                 ->orderBy('product_accurates.proyek', $this->sortDirection);
         } elseif (in_array($this->sortField, ['base_price', 'harga_jual'])) {
+            $dir = strtoupper($this->sortDirection) === 'DESC' ? 'DESC' : 'ASC';
+            $secondBuIdList = \App\Models\BusinessUnit::whereIn('code', ['second', 'gsk'])->pluck('id')->map(fn($id) => (int) $id)->all();
+            $secondBuSql = !empty($secondBuIdList)
+                ? 'product_serial_numbers.business_unit_id IN (' . implode(',', $secondBuIdList) . ') AND '
+                : '1 = 0 AND ';
             $query->leftJoin('product_accurates', 'product_serial_numbers.product_accurate_id', '=', 'product_accurates.id')
-                ->orderBy('product_accurates.base_price', $this->sortDirection);
+                ->orderByRaw("CASE WHEN {$secondBuSql}product_serial_numbers.sell_price IS NOT NULL AND product_serial_numbers.sell_price > 0 THEN product_serial_numbers.sell_price ELSE COALESCE(product_accurates.base_price, 0) END {$dir}");
         } else {
             $query->orderBy('product_serial_numbers.' . $this->sortField, $this->sortDirection);
         }
@@ -563,28 +604,7 @@ class LaporanUnitRentangHarga extends Component
             }
         } else {
             if ($min !== null || $max !== null) {
-                $baseQuery->where(function ($q) use ($min, $max) {
-                    $q->whereHas('productAccurate', function ($paQuery) use ($min, $max) {
-                        if ($min !== null) {
-                            $paQuery->where('base_price', '>=', $min);
-                        }
-                        if ($max !== null) {
-                            $paQuery->where('base_price', '<=', $max);
-                        }
-                    })->orWhere(function ($fallback) use ($min, $max) {
-                        $fallback->whereNull('product_serial_numbers.product_accurate_id')
-                            ->whereIn('product_serial_numbers.item_no', function ($inner) use ($min, $max) {
-                                $inner->select('item_no')
-                                    ->from('product_accurates');
-                                if ($min !== null) {
-                                    $inner->where('base_price', '>=', $min);
-                                }
-                                if ($max !== null) {
-                                    $inner->where('base_price', '<=', $max);
-                                }
-                            });
-                    });
-                });
+                $this->applyEffectiveSellPriceRange($baseQuery, $min, $max);
             }
         }
 
@@ -657,15 +677,20 @@ class LaporanUnitRentangHarga extends Component
             });
         }
 
+        $secondBuIdListStats = \App\Models\BusinessUnit::whereIn('code', ['second', 'gsk'])->pluck('id')->map(fn($id) => (int) $id)->all();
+        $secondBuSqlStats = !empty($secondBuIdListStats)
+            ? 'product_serial_numbers.business_unit_id IN (' . implode(',', $secondBuIdListStats) . ') AND '
+            : '1 = 0 AND ';
+
         $stats = (clone $baseQuery)
             ->leftJoin('product_accurates', 'product_serial_numbers.product_accurate_id', '=', 'product_accurates.id')
-            ->selectRaw('
+            ->selectRaw("
                 COUNT(DISTINCT product_serial_numbers.item_no) as total_skus,
                 COUNT(product_serial_numbers.id) as total_units,
-                SUM(COALESCE(product_accurates.base_price, 0)) as total_nilai_jual,
+                SUM(CASE WHEN {$secondBuSqlStats}product_serial_numbers.sell_price IS NOT NULL AND product_serial_numbers.sell_price > 0 THEN product_serial_numbers.sell_price ELSE COALESCE(product_accurates.base_price, 0) END) as total_nilai_jual,
                 SUM(COALESCE(product_serial_numbers.hpp, 0)) as total_nilai_hpp,
-                AVG(COALESCE(product_accurates.base_price, 0)) as avg_harga_jual
-            ')
+                AVG(CASE WHEN {$secondBuSqlStats}product_serial_numbers.sell_price IS NOT NULL AND product_serial_numbers.sell_price > 0 THEN product_serial_numbers.sell_price ELSE COALESCE(product_accurates.base_price, 0) END) as avg_harga_jual
+            ")
             ->first();
 
         return [
@@ -786,7 +811,7 @@ class LaporanUnitRentangHarga extends Component
                         $item->productAccurate->proyek ?? ($item->proyek ?? '-'),
                         $item->warehouse->name ?? 'Belum Dialokasikan',
                         round($item->hpp ?? 0),
-                        round($item->productAccurate->base_price ?? ($item->base_price ?? 0)),
+                        round($item->effective_sell_price),
                         $item->vendor->vendor_name ?? '-',
                         $item->status,
                         $item->receipt_date ? \Carbon\Carbon::parse($item->receipt_date)->format('Y-m-d') : '-',

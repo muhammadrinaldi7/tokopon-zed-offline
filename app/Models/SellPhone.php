@@ -19,6 +19,7 @@ class SellPhone extends Model implements HasMedia
         'minus_desc',
         'catatan_harga',
         'appraised_value',
+        'target_sell_price',
         'original_appraised_value',
         'is_price_adjusted',
         'price_adjusted_by',
@@ -50,6 +51,7 @@ class SellPhone extends Model implements HasMedia
 
     protected $casts = [
         'appraised_value' => 'integer',
+        'target_sell_price' => 'integer',
         'original_appraised_value' => 'integer',
         'is_price_adjusted' => 'boolean',
         'is_wa_sent' => 'boolean',

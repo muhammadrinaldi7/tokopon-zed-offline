@@ -8,6 +8,12 @@ class ProductSerialNumber extends Model
 {
     protected $guarded = ['id'];
 
+    protected $casts = [
+        'hpp' => 'decimal:2',
+        'sell_price' => 'decimal:2',
+        'sell_price_updated_at' => 'datetime',
+    ];
+
     public function warehouse()
     {
         return $this->belongsTo(Warehouse::class);
@@ -36,6 +42,76 @@ class ProductSerialNumber extends Model
     public function productAccurate()
     {
         return $this->belongsTo(ProductAccurate::class);
+    }
+
+    public function sellPriceUpdatedBy()
+    {
+        return $this->belongsTo(User::class, 'sell_price_updated_by');
+    }
+
+    public function inspections()
+    {
+        return $this->hasMany(DeviceInspection::class, 'imei', 'serial_number');
+    }
+
+    public function sellPhone()
+    {
+        return $this->hasOne(SellPhone::class, 'imei', 'serial_number')->latestOfMany();
+    }
+
+    public function approvalRequests()
+    {
+        return $this->morphMany(ApprovalRequest::class, 'approvable');
+    }
+
+    /**
+     * Cek apakah unit IMEI ini berasal dari Unit Bisnis Second yang memakai harga per-IMEI.
+     */
+    public function supportsPerImeiPricing(): bool
+    {
+        $buId = $this->business_unit_id ?: $this->productAccurate?->business_unit_id;
+        return $buId ? BusinessUnit::isSecondUnitBuId((int) $buId) : false;
+    }
+
+    /**
+     * Cek apakah unit IMEI ini sudah memiliki harga jual khusus yang valid (> 0).
+     * Untuk unit bisnis non-Second (misal Syihab), selalu menggunakan harga ProductAccurate.
+     */
+    public function hasCustomSellPrice(): bool
+    {
+        if (!$this->supportsPerImeiPricing()) {
+            return false;
+        }
+
+        return $this->sell_price !== null && (float) $this->sell_price > 0;
+    }
+
+    /**
+     * Harga jual efektif unit: utamakan sell_price per IMEI (khusus BU Second), fallback ke base_price SKU.
+     */
+    public function getEffectiveSellPriceAttribute(): float
+    {
+        if ($this->hasCustomSellPrice()) {
+            return (float) $this->sell_price;
+        }
+
+        return (float) $this->base_price;
+    }
+
+    /**
+     * Scope unit fisik BU Second yang sudah siap ditayangkan online (sell_price sudah diisi > 0).
+     */
+    public function scopePricedForOnline($query)
+    {
+        $secondBuIds = BusinessUnit::whereIn('code', ['second', 'gsk'])->pluck('id')->all();
+
+        return $query->when(
+            !empty($secondBuIds),
+            fn($q) => $q->whereIn('product_serial_numbers.business_unit_id', $secondBuIds),
+            fn($q) => $q->whereRaw('1 = 0')
+        )
+            ->whereNotNull('product_serial_numbers.sell_price')
+            ->where('product_serial_numbers.sell_price', '>', 0);
     }
 
     public function getProductNameAttribute()

@@ -1,0 +1,496 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Livewire\Zoffline\SellPhone\History;
+use App\Livewire\Zoffline\Warehouse\SecondUnitPricing;
+use App\Models\ApprovalRequest;
+use App\Models\ApprovalRule;
+use App\Models\BusinessUnit;
+use App\Models\ProductAccurate;
+use App\Models\ProductSerialNumber;
+use App\Models\SellPhone;
+use App\Models\User;
+use App\Models\UserProfile;
+use App\Models\Vendor;
+use App\Models\Warehouse;
+use App\Models\WarehouseStock;
+use App\Services\SerialNumberSyncService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
+use Tests\TestCase;
+
+class SecondUnitPerImeiPricingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected BusinessUnit $syihabBu;
+    protected BusinessUnit $secondBu;
+    protected Warehouse $warehouseA;
+    protected Warehouse $warehouseB;
+    protected Warehouse $syihabWarehouse;
+    protected ProductAccurate $product;
+    protected User $customer;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Http::fake();
+
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+        $managePricePermission = Permission::firstOrCreate([
+            'name' => 'manage-second-unit-price',
+            'guard_name' => 'web',
+        ]);
+
+        $flGskRole = Role::firstOrCreate(['name' => 'fl_gsk', 'guard_name' => 'web']);
+        $bmGskRole = Role::firstOrCreate(['name' => 'bm_gsk', 'guard_name' => 'web']);
+        $flGskRole->givePermissionTo($managePricePermission);
+        $bmGskRole->givePermissionTo($managePricePermission);
+
+        $this->syihabBu = BusinessUnit::updateOrCreate(
+            ['code' => 'syihab'],
+            [
+                'name' => 'Syihab',
+                'is_active' => true,
+            ]
+        );
+
+        $this->secondBu = BusinessUnit::updateOrCreate(
+            ['code' => 'second'],
+            [
+                'name' => 'GSK Second',
+                'is_active' => true,
+                'requires_inbound_qc' => true,
+            ]
+        );
+
+        $this->warehouseA = Warehouse::create([
+            'warehouse_id' => 9001,
+            'name' => 'GSK Cabang Banjarmasin',
+            'business_unit_id' => $this->secondBu->id,
+            'city' => 'Banjarmasin',
+        ]);
+
+        $this->warehouseB = Warehouse::create([
+            'warehouse_id' => 9002,
+            'name' => 'GSK Cabang Banjarbaru',
+            'business_unit_id' => $this->secondBu->id,
+            'city' => 'Banjarbaru',
+        ]);
+
+        $this->syihabWarehouse = Warehouse::create([
+            'warehouse_id' => 9003,
+            'name' => 'Syihab Pusat',
+            'business_unit_id' => $this->syihabBu->id,
+            'city' => 'Banjarmasin',
+        ]);
+
+        $this->product = ProductAccurate::create([
+            'accurate_id' => 'ACC-IPH15-2ND-01',
+            'database_source' => 'second',
+            'item_no' => 'IPH15-2ND-128',
+            'name' => 'HP 2ND IPHONE 15 128GB',
+            'brandName' => 'APPLE',
+            'categoryName' => 'HP SECOND',
+            'base_price' => 11500000,
+            'stock' => 3,
+            'has_sn' => true,
+            'business_unit_id' => $this->secondBu->id,
+        ]);
+
+        WarehouseStock::create([
+            'warehouse_id' => $this->warehouseA->id,
+            'variant_id' => $this->product->id,
+            'variant_type' => ProductAccurate::class,
+            'stock' => 3,
+        ]);
+
+        $this->customer = User::create([
+            'name' => 'Customer Second Test',
+            'email' => 'customer.second@tokopon.internal',
+            'password' => bcrypt('secret123'),
+        ]);
+
+        UserProfile::create([
+            'user_id' => $this->customer->id,
+            'full_name' => 'Customer Second Test',
+            'phone_number' => '081234567890',
+            'address' => 'Jl. Ahmad Yani KM 5 Banjarmasin',
+        ]);
+    }
+
+    public function test_product_serial_number_effective_sell_price_and_priced_scope(): void
+    {
+        $unpriced = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '351111111111111',
+            'status' => 'Available',
+            'hpp' => 10000000,
+            'sell_price' => null,
+        ]);
+
+        $priced = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '351111111111112',
+            'status' => 'Available',
+            'hpp' => 10200000,
+            'sell_price' => 12100000,
+        ]);
+
+        $this->assertFalse($unpriced->hasCustomSellPrice());
+        $this->assertEquals(11500000.0, $unpriced->effective_sell_price);
+
+        $this->assertTrue($priced->hasCustomSellPrice());
+        $this->assertEquals(12100000.0, $priced->effective_sell_price);
+
+        $onlineReadyIds = ProductSerialNumber::pricedForOnline()->pluck('id')->all();
+        $this->assertSame([$priced->id], $onlineReadyIds);
+    }
+
+    public function test_second_unit_pricing_livewire_enforces_isolation_blocks_below_hpp_and_applies_on_approval(): void
+    {
+        $bmRole = Role::where('name', 'bm_gsk')->firstOrFail();
+
+        ApprovalRule::create([
+            'business_unit_id' => $this->secondBu->id,
+            'module' => 'UNIT_BELOW_HPP_PRICE',
+            'level' => 1,
+            'role_id' => $bmRole->id,
+            'min_amount' => 0,
+        ]);
+
+        $flUser = User::create([
+            'name' => 'FL GSK Banjarmasin',
+            'email' => 'fl.bjm@tokopon.internal',
+            'password' => bcrypt('secret123'),
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+        ]);
+        $flUser->assignRole('fl_gsk');
+
+        $snWhA = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '355555555555551',
+            'status' => 'Available',
+            'hpp' => 10000000,
+            'sell_price' => null,
+        ]);
+
+        // SN di cabang lain (warehouseB) & BU lain (syihabBu) tidak boleh bisa diakses FL Banjarmasin
+        $snWhB = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseB->id,
+            'serial_number' => '355555555555552',
+            'status' => 'Available',
+            'hpp' => 10000000,
+            'sell_price' => null,
+        ]);
+
+        $syihabProduct = ProductAccurate::create([
+            'accurate_id' => 'ACC-SYB-01',
+            'database_source' => 'syihab',
+            'item_no' => 'SYB-IPH15-NEW',
+            'name' => 'iPhone 15 Baru',
+            'base_price' => 13000000,
+            'stock' => 1,
+            'has_sn' => true,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+
+        $snOtherBu = ProductSerialNumber::create([
+            'item_no' => $syihabProduct->item_no,
+            'product_accurate_id' => $syihabProduct->id,
+            'business_unit_id' => $this->syihabBu->id,
+            'warehouse_id' => $this->syihabWarehouse->id,
+            'serial_number' => '355555555555553',
+            'status' => 'Available',
+            'hpp' => 11500000,
+            'sell_price' => null,
+        ]);
+
+        $component = Livewire::actingAs($flUser)
+            ->test(SecondUnitPricing::class)
+            ->assertStatus(200)
+            ->assertSee($snWhA->serial_number)
+            ->assertDontSee($snWhB->serial_number)
+            ->assertDontSee($snOtherBu->serial_number);
+
+        // Upaya akses SN gudang lain atau BU lain ditolak
+        $component->call('openPriceModal', $snWhB->id)
+            ->assertSet('showPriceModal', false)
+            ->assertSet('editingSnId', null)
+            ->assertDispatched('toast');
+
+        $component->call('openPriceModal', $snOtherBu->id)
+            ->assertSet('showPriceModal', false)
+            ->assertSet('editingSnId', null);
+
+        // Simpan langsung harga valid (>= HPP) -> berhasil
+        $component->call('openPriceModal', $snWhA->id)
+            ->assertSet('showPriceModal', true)
+            ->set('editSellPrice', '10800000')
+            ->set('editPriceNotes', 'Fisik mulus 95%')
+            ->call('saveUnitPrice')
+            ->assertHasNoErrors();
+
+        $this->assertEquals(10800000.0, (float) $snWhA->fresh()->sell_price);
+
+        // Upaya simpan langsung di bawah HPP -> ditolak dan munculkan kotak approval
+        $component->call('openPriceModal', $snWhA->id)
+            ->set('editSellPrice', '9500000')
+            ->call('saveUnitPrice')
+            ->assertHasErrors(['editSellPrice'])
+            ->assertSet('showBelowHppApprovalBox', true);
+
+        $this->assertEquals(10800000.0, (float) $snWhA->fresh()->sell_price);
+
+        // Ajukan approval jual di bawah HPP
+        $component->set('approvalReason', 'Cuci gudang unit aging 45 hari')
+            ->call('submitBelowHppApproval')
+            ->assertHasNoErrors();
+
+        $approval = ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+            ->where('approvable_id', $snWhA->id)
+            ->where('request_type', 'UNIT_BELOW_HPP_PRICE')
+            ->latest('id')
+            ->first();
+
+        $this->assertNotNull($approval);
+        $this->assertSame('PENDING', $approval->status);
+        $this->assertEquals($this->secondBu->id, (int) $approval->business_unit_id);
+
+        // Simulasikan persetujuan final -> handler otomatis menerapkan proposed_sell_price ke sell_price
+        $approval->update(['status' => 'APPROVED']);
+        $approval->executeAction();
+
+        $this->assertEquals(9500000.0, (float) $snWhA->fresh()->sell_price);
+        $this->assertSame('COMPLETED', $approval->fresh()->status);
+    }
+
+    public function test_sell_phone_target_sell_price_auto_applies_on_serial_number_sync_only_when_not_below_hpp(): void
+    {
+        $handler = User::create([
+            'name' => 'FL Handler',
+            'email' => 'handler.sync@tokopon.internal',
+            'password' => bcrypt('secret123'),
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+        ]);
+
+        Vendor::create([
+            'vendor_no' => 'GSK_CUST_UMUM',
+            'vendor_name' => 'CUSTOMER UMUM',
+            'database_source' => 'second',
+        ]);
+
+        // Kasus A: target_sell_price >= appraised_value -> otomatis mengisi sell_price saat sync SN
+        $imeiValid = '356789012345671';
+        SellPhone::create([
+            'user_id' => $this->customer->id,
+            'handled_by' => $handler->id,
+            'business_unit_id' => $this->secondBu->id,
+            'phone_brand' => 'Apple',
+            'phone_model' => 'iPhone 15 128GB',
+            'imei' => $imeiValid,
+            'status' => 'COMPLETED',
+            'appraised_value' => 9000000,
+            'target_sell_price' => 10500000,
+        ]);
+
+        $snValid = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => $imeiValid,
+            'status' => 'Available',
+            'hpp' => 0,
+            'sell_price' => null,
+        ]);
+
+        // Kasus B: target_sell_price < appraised_value -> HPP tetap tersinkron, sell_price tetap null (ditahan)
+        $imeiBelowHpp = '356789012345672';
+        SellPhone::create([
+            'user_id' => $this->customer->id,
+            'handled_by' => $handler->id,
+            'business_unit_id' => $this->secondBu->id,
+            'phone_brand' => 'Apple',
+            'phone_model' => 'iPhone 15 128GB',
+            'imei' => $imeiBelowHpp,
+            'status' => 'COMPLETED',
+            'appraised_value' => 9800000,
+            'target_sell_price' => 9200000,
+        ]);
+
+        $snBelowHpp = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => $imeiBelowHpp,
+            'status' => 'Available',
+            'hpp' => 0,
+            'sell_price' => null,
+        ]);
+
+        $syncService = app(SerialNumberSyncService::class);
+        $syncService->syncSingleSerialNumber($snValid->id);
+        $syncService->syncSingleSerialNumber($snBelowHpp->id);
+
+        $this->assertEquals(9000000.0, (float) $snValid->fresh()->hpp);
+        $this->assertEquals(10500000.0, (float) $snValid->fresh()->sell_price);
+        $this->assertEquals($handler->id, (int) $snValid->fresh()->sell_price_updated_by);
+
+        $this->assertEquals(9800000.0, (float) $snBelowHpp->fresh()->hpp);
+        $this->assertNull($snBelowHpp->fresh()->sell_price);
+    }
+
+    public function test_sell_phone_history_can_set_target_and_active_imei_sell_price(): void
+    {
+        $flUser = User::create([
+            'name' => 'FL History Tester',
+            'email' => 'fl.history@tokopon.internal',
+            'password' => bcrypt('secret123'),
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+        ]);
+        $flUser->assignRole('fl_gsk');
+
+        $sellPhone = SellPhone::create([
+            'user_id' => $this->customer->id,
+            'handled_by' => $flUser->id,
+            'business_unit_id' => $this->secondBu->id,
+            'phone_brand' => 'Apple',
+            'phone_model' => 'iPhone 15 128GB',
+            'imei' => '357890123456789',
+            'status' => 'COMPLETED',
+            'appraised_value' => 9500000,
+        ]);
+
+        $sn = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => $sellPhone->imei,
+            'status' => 'Available',
+            'hpp' => 9500000,
+            'sell_price' => null,
+        ]);
+
+        Livewire::actingAs($flUser)
+            ->test(History::class)
+            ->call('openTargetPriceModal', $sellPhone->id)
+            ->assertSet('showTargetPriceModal', true)
+            ->set('editingTargetSellPrice', '11350000')
+            ->set('editingPriceNotes', 'Mulus BH 96%')
+            ->call('saveTargetSellPrice')
+            ->assertHasNoErrors();
+
+        $this->assertEquals(11350000.0, (float) $sellPhone->fresh()->target_sell_price);
+        $this->assertEquals(11350000.0, (float) $sn->fresh()->sell_price);
+        $this->assertSame('Mulus BH 96%', $sn->fresh()->price_notes);
+    }
+
+    public function test_non_second_business_unit_strictly_uses_product_accurate_price_and_blocks_per_imei_pricing(): void
+    {
+        $syihabProduct = ProductAccurate::create([
+            'accurate_id' => 'ACC-SYB-NEW-01',
+            'database_source' => 'syihab',
+            'item_no' => 'SYB-IPH16-NEW',
+            'name' => 'iPhone 16 Baru 128GB',
+            'base_price' => 14500000,
+            'stock' => 2,
+            'has_sn' => true,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+
+        // Meski kolom sell_price di DB terisi manual, unit non-Second tetap harus memakai base_price ProductAccurate
+        $syihabSn = ProductSerialNumber::create([
+            'item_no' => $syihabProduct->item_no,
+            'product_accurate_id' => $syihabProduct->id,
+            'business_unit_id' => $this->syihabBu->id,
+            'warehouse_id' => $this->syihabWarehouse->id,
+            'serial_number' => '358888888888881',
+            'status' => 'Available',
+            'hpp' => 13000000,
+            'sell_price' => 9999999,
+        ]);
+
+        $this->assertFalse($this->syihabBu->isSecondUnitBu());
+        $this->assertTrue($this->secondBu->isSecondUnitBu());
+        $this->assertFalse($syihabSn->supportsPerImeiPricing());
+        $this->assertFalse($syihabSn->hasCustomSellPrice());
+        $this->assertEquals(14500000.0, $syihabSn->effective_sell_price);
+        $this->assertEmpty(ProductSerialNumber::pricedForOnline()->where('id', $syihabSn->id)->get());
+
+        // User FL unit bisnis Syihab tidak boleh bisa mengakses Kontrol Harga Unit (403)
+        $flSyihabRole = Role::firstOrCreate(['name' => 'fl', 'guard_name' => 'web']);
+        $flSyihabRole->givePermissionTo('manage-second-unit-price');
+
+        $syihabFl = User::create([
+            'name' => 'FL Syihab Test',
+            'email' => 'fl.syihab@tokopon.internal',
+            'password' => bcrypt('secret123'),
+            'business_unit_id' => $this->syihabBu->id,
+            'warehouse_id' => $this->syihabWarehouse->id,
+        ]);
+        $syihabFl->assignRole($flSyihabRole);
+
+        Livewire::actingAs($syihabFl)
+            ->test(SecondUnitPricing::class)
+            ->assertStatus(403);
+
+        // History pembelian BU Syihab menolak penyimpanan harga jual per-IMEI
+        $syihabSellPhone = SellPhone::create([
+            'user_id' => $this->customer->id,
+            'handled_by' => $syihabFl->id,
+            'business_unit_id' => $this->syihabBu->id,
+            'phone_brand' => 'Apple',
+            'phone_model' => 'iPhone 16 Baru 128GB',
+            'imei' => '358888888888882',
+            'status' => 'COMPLETED',
+            'appraised_value' => 13000000,
+            'target_sell_price' => 15000000,
+        ]);
+
+        Livewire::actingAs($syihabFl)
+            ->test(History::class)
+            ->call('openTargetPriceModal', $syihabSellPhone->id)
+            ->assertSet('showTargetPriceModal', false)
+            ->assertDispatched('toast');
+
+        // SerialNumberSyncService tidak boleh mengisi sell_price untuk BU non-Second
+        $syihabSn2 = ProductSerialNumber::create([
+            'item_no' => $syihabProduct->item_no,
+            'product_accurate_id' => $syihabProduct->id,
+            'business_unit_id' => $this->syihabBu->id,
+            'warehouse_id' => $this->syihabWarehouse->id,
+            'serial_number' => $syihabSellPhone->imei,
+            'status' => 'Available',
+            'hpp' => 0,
+            'sell_price' => null,
+        ]);
+
+        app(SerialNumberSyncService::class)->syncSingleSerialNumber($syihabSn2->id);
+        $this->assertNull($syihabSn2->fresh()->sell_price);
+    }
+}

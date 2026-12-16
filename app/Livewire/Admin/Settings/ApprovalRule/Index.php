@@ -26,6 +26,7 @@ class Index extends Component
         'STOCK_ADJUSTMENT'     => 'Penyesuaian Stok Persediaan',
         'STOCK_OPNAME_REPORT'  => 'Laporan Stock Opname',
         'SWITCH_WARRANTY'      => 'Alihkan / Migrasi Garansi ke Order Baru',
+        'UNIT_BELOW_HPP_PRICE' => 'Penetapan Harga Jual Unit di Bawah HPP',
     ];
 
     public function getIsFinancialProperty(): bool
@@ -35,6 +36,7 @@ class Index extends Component
             'SELL_PHONE_APPROVAL',
             'CUSTOM_CASHBACK',
             'purchase_order',
+            'UNIT_BELOW_HPP_PRICE',
         ]);
     }
 

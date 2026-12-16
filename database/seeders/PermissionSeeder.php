@@ -35,6 +35,7 @@ class PermissionSeeder extends Seeder
             'manage-accurate-products',
             'manage-accurate-customers',
             'view-warehouse-stocks',
+            'manage-second-unit-price',
 
             // Inbound & QC
             'manage-inbound',
@@ -93,6 +94,7 @@ class PermissionSeeder extends Seeder
             'view-riwayat-kasir',
             'sell-phone',
             'trade-in',
+            'manage-second-unit-price',
             'warranty-activation',
             'view-stock',
             'manage-orders',
@@ -105,6 +107,7 @@ class PermissionSeeder extends Seeder
             'manage-accurate-products',
             'manage-accurate-customers',
             'view-warehouse-stocks',
+            'manage-second-unit-price',
             'manage-inbound',
             'manage-qc-inspections',
             'manage-qc-templates',
@@ -143,6 +146,7 @@ class PermissionSeeder extends Seeder
             'manage-orders',
             'sell-phone',
             'trade-in',
+            'manage-second-unit-price',
             'warranty-activation',
             'manage-sell-phone-issues',
             'correct-sell-phone-bank'

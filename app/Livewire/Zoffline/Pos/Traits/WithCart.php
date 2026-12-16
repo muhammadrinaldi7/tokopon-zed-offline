@@ -168,7 +168,7 @@ trait WithCart
                     return;
                 }
 
-                $this->addScannedAccurateToCart($productAccurate, $sn, 1);
+                $this->addScannedAccurateToCart($productAccurate, $sn, 1, $localSnRecordGlobal);
                 $this->closeAddonModal();
                 return;
             } else if ($isConfirmedSn) {
@@ -267,7 +267,7 @@ trait WithCart
                 // SN Valid, BU Cocok, dan Gudang Cocok. Ambil ProductAccurate
                 $productAccurate = $localSnRecordGlobal->productAccurate;
 
-                $this->addScannedAccurateToCart($productAccurate, $sn, 1);
+                $this->addScannedAccurateToCart($productAccurate, $sn, 1, $localSnRecordGlobal);
                 $this->scanned_sn = '';
                 return;
             } else if ($isConfirmedSn) {
@@ -323,10 +323,17 @@ trait WithCart
         $this->scanned_sn = '';
     }
 
-    private function addScannedAccurateToCart($productAccurate, $sn, $maxStock)
+    private function addScannedAccurateToCart($productAccurate, $sn, $maxStock, $snRecord = null)
     {
         $variantType = \App\Models\ProductAccurate::class;
         $variantId = $productAccurate->id;
+
+        if ($sn !== null && !$snRecord) {
+            $snRecord = \App\Models\ProductSerialNumber::where('serial_number', $sn)->first();
+        }
+        $unitPrice = ($snRecord && $snRecord->hasCustomSellPrice())
+            ? (int) round((float) $snRecord->sell_price)
+            : (int) $productAccurate->base_price;
 
         $brandId = null;
         if (!empty($productAccurate->brandName)) {
@@ -370,9 +377,12 @@ trait WithCart
             }
         }
 
-        // 2. Cari item non-SO yang sudah ada di keranjang untuk produk ini
+        // 2. Cari item non-SO yang sudah ada di keranjang untuk produk & harga yang sama
         $existingIndex = collect($this->cart)->search(
-            fn($item) => empty($item['is_so_item']) && $item['variant_id'] == $variantId && $item['variant_type'] == $variantType
+            fn($item) => empty($item['is_so_item'])
+                && $item['variant_id'] == $variantId
+                && $item['variant_type'] == $variantType
+                && (int) ($item['price'] ?? 0) === $unitPrice
         );
 
         if ($existingIndex !== false) {
@@ -396,7 +406,8 @@ trait WithCart
                 'ram' => '-',
                 'storage' => '-',
                 'color' => '-',
-                'price' => (int) $productAccurate->base_price,
+                'price' => $unitPrice,
+                'min_floor_price' => $unitPrice,
                 'discount_amount' => 0,
                 'qty' => 1,
                 'serial_numbers' => $sn ? [$sn] : [],
@@ -1088,8 +1099,9 @@ trait WithCart
 
             $oldPrice = $item['price'] ?? 0;
 
-            if ($newPrice < $basePrice) {
-                $this->dispatch('toast', title: 'Gagal', message: 'Harga tidak boleh kurang dari harga dasar (Rp ' . number_format($basePrice, 0, ',', '.') . ').', type: 'error');
+            $floorPrice = (int) ($item['min_floor_price'] ?? $basePrice);
+            if ($newPrice < $floorPrice) {
+                $this->dispatch('toast', title: 'Gagal', message: 'Harga tidak boleh kurang dari harga dasar (Rp ' . number_format($floorPrice, 0, ',', '.') . ').', type: 'error');
                 $this->closeEditPriceModal();
                 return;
             }

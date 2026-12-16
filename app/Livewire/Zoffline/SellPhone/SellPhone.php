@@ -71,6 +71,7 @@ class SellPhone extends Component
     public $final_price = 0;
     public $calculated_price = 0;
     public $is_price_adjusted = false;
+    public $target_sell_price = '';
 
     // Fallback notes
     public $old_phone_additional_note;
@@ -760,6 +761,7 @@ class SellPhone extends Component
         $this->device_rules = [];
         $this->selected_rules = [];
         $this->final_price = 0;
+        $this->target_sell_price = '';
         $this->selected_tier_name = null;
 
         $this->imei = '';
@@ -995,6 +997,18 @@ class SellPhone extends Component
 
             'old_phone_additional_note' => 'nullable|string|max:1000',
             'catatan_harga'             => 'nullable|string|max:1000',
+            'target_sell_price' => [
+                'nullable',
+                function ($attribute, $value, $fail) {
+                    if (!\App\Models\BusinessUnit::isSecondUnitBuId(Auth::user()?->getActiveBusinessUnitId())) {
+                        return;
+                    }
+                    $parsed = $this->parseTargetSellPrice($value);
+                    if ($parsed !== null && $parsed > 0 && (float) $this->final_price > 0 && $parsed < (float) $this->final_price) {
+                        $fail('Rencana harga jual (Rp ' . number_format($parsed, 0, ',', '.') . ') tidak boleh lebih rendah dari harga beli/taksiran (Rp ' . number_format((float) $this->final_price, 0, ',', '.') . ').');
+                    }
+                },
+            ],
             // 'old_phone_battery_health'  => 'required_if:buyback_device->brand->name,Apple,APPLE|nullable|numeric|min:1|max:100',
             // Jika kamu masih memakai BH atau RAM secara manual, tambahkan di sini. 
             // Tapi jika sudah include di selected_rules, ini sudah cukup.
@@ -1587,6 +1601,10 @@ class SellPhone extends Component
             }
 
             // Simpan ke Database
+            $activeBuIdForTarget = $currentUser->getActiveBusinessUnitId();
+            $parsedTargetSellPrice = \App\Models\BusinessUnit::isSecondUnitBuId($activeBuIdForTarget)
+                ? $this->parseTargetSellPrice($this->target_sell_price)
+                : null;
             $sellPhone = \App\Models\SellPhone::create([
                 'user_id'                  => $userIdToSave,
                 'sales_id'                 => $this->selected_sales_id,
@@ -1599,6 +1617,7 @@ class SellPhone extends Component
                 'minus_desc'               => $minusDesc,
                 'catatan_harga'            => trim((string) $this->catatan_harga) ?: null,
                 'appraised_value'          => $this->final_price,
+                'target_sell_price'        => ($parsedTargetSellPrice !== null && $parsedTargetSellPrice > 0) ? $parsedTargetSellPrice : null,
                 'original_appraised_value' => $this->calculated_price,
                 'is_price_adjusted'        => false, // Set false karena kasir tidak bisa mengubah harga lagi
                 'status'                   => $finalStatus,
@@ -1798,6 +1817,7 @@ class SellPhone extends Component
             'qc_verdict',
             'selected_rules',
             'final_price',
+            'target_sell_price',
             'base_price',
             'old_phone_additional_note',
             'catatan_harga',
@@ -1819,6 +1839,18 @@ class SellPhone extends Component
         ]);
 
         return $this->redirect(route('zoffline.sell-phone-history'), navigate: true);
+    }
+
+    protected function parseTargetSellPrice($value): ?float
+    {
+        if ($value === null) {
+            return null;
+        }
+        $cleaned = preg_replace('/[^0-9]/', '', (string) $value);
+        if ($cleaned === '') {
+            return null;
+        }
+        return (float) $cleaned;
     }
 
     public function render()
