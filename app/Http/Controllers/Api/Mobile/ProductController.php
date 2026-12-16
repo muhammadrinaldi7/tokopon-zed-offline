@@ -541,6 +541,9 @@ class ProductController extends Controller
         }
 
         $unitsWithQcCount = count(array_filter($secondUnits, fn($u) => !empty($u['has_qc_report'])));
+        $representativeQcUnit = collect($secondUnits)->first(fn($u) => !empty($u['qc_photos']));
+        $skuQcPhotos = $representativeQcUnit['qc_photos'] ?? [];
+        $skuQcPhotoItems = $representativeQcUnit['qc_photo_items'] ?? [];
 
         // Cek Flash Sale aktif untuk produk ini
         $flashMap = $this->getActiveFlashSaleMap([$product->id]);
@@ -656,6 +659,8 @@ class ProductController extends Controller
                 'units_with_qc_count' => $unitsWithQcCount,
                 'available_units_preview' => array_slice($secondUnits, 0, 6),
                 'images' => $images,
+                'qc_photos' => $skuQcPhotos,
+                'qc_photo_items' => $skuQcPhotoItems,
                 'description' => $product->product?->description ?? ($product->raw_data['detailNotes'] ?? null),
                 'business_unit' => $this->formatBusinessUnit($product->businessUnit),
                 'pickup_warehouses' => $pickupWarehouses,
@@ -1163,9 +1168,12 @@ class ProductController extends Controller
 
         $productImages = $this->collectAllImages($product);
         $qcPhotos = $card['qc']['qc_photos'] ?? [];
+        $qcPhotoItems = $card['qc']['qc_photo_items'] ?? [];
         $allImages = array_values(array_unique(array_merge($qcPhotos, $productImages)));
 
         $card['images'] = $allImages;
+        $card['qc_photos'] = $qcPhotos;
+        $card['qc_photo_items'] = $qcPhotoItems;
         $card['description'] = $product->product?->description ?? ($product->raw_data['detailNotes'] ?? null);
         $card['checkout_payload'] = [
             'product_accurate_id' => $product->id,

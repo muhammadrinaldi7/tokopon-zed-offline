@@ -10,6 +10,13 @@ use App\Models\SellPhone;
 
 class SecondUnitShowcaseService
 {
+    public const FOUR_SIDE_SLOTS = [
+        'depan' => 'Tampak Depan',
+        'belakang' => 'Tampak Belakang',
+        'kiri' => 'Samping Kiri',
+        'kanan' => 'Samping Kanan',
+    ];
+
     protected OnlineStockService $onlineStockService;
 
     public function __construct(OnlineStockService $onlineStockService)
@@ -163,6 +170,7 @@ class SecondUnitShowcaseService
                 'sell_phone_minus' => $sellPhone?->minus_desc,
                 'inspected_at' => $qcProfile['inspected_at'],
                 'qc_photos' => $qcProfile['qc_photos'],
+                'qc_photo_items' => $qcProfile['qc_photo_items'],
                 'honest_verdict_label' => $qcProfile['honest_verdict_label'],
                 'honest_verdict_tone' => $qcProfile['honest_verdict_tone'],
                 'honest_notes' => $qcProfile['honest_notes'],
@@ -299,8 +307,11 @@ class SecondUnitShowcaseService
     /**
      * Ekstrak profil QC ramah customer dari DeviceInspection + riwayat cek (tanpa data internal / PII).
      */
-    public function formatInspectionForCustomer(?DeviceInspection $inspection, ?iterable $allInspections = null): array
-    {
+    public function formatInspectionForCustomer(
+        ?DeviceInspection $inspection,
+        ?iterable $allInspections = null,
+        bool $limitFourSides = true
+    ): array {
         if (!$inspection) {
             return [
                 'has_qc_report' => false,
@@ -314,6 +325,7 @@ class SecondUnitShowcaseService
                 'inspector_notes' => 'Siap dicekkan kondisi fisik, foto, & Battery Health oleh CS via Live Chat.',
                 'inspected_at' => null,
                 'qc_photos' => [],
+                'qc_photo_items' => [],
                 'honest_verdict_label' => 'Siap Dicekkan CS',
                 'honest_verdict_tone' => 'pending',
                 'honest_notes' => 'Siap dicekkan kondisi fisik, foto, & Battery Health oleh CS via Live Chat.',
@@ -349,10 +361,22 @@ class SecondUnitShowcaseService
             }
         }
 
-        $photos = $inspection->getMedia('qc_photos')
-            ->map(fn($media) => $media->getFullUrl())
-            ->values()
-            ->all();
+        $historySource = $allInspections !== null ? collect($allInspections) : collect([$inspection]);
+
+        // Ambil foto QC dari inspeksi utama; jika kosong, cek sesi QC lain untuk IMEI yang sama
+        $photoInspection = $inspection;
+        if ($photoInspection->getMedia('qc_photos')->isEmpty()) {
+            $fallbackWithPhotos = $historySource->first(
+                fn($ins) => $ins instanceof DeviceInspection && $ins->getMedia('qc_photos')->isNotEmpty()
+            );
+            if ($fallbackWithPhotos instanceof DeviceInspection) {
+                $photoInspection = $fallbackWithPhotos;
+            }
+        }
+
+        $extractedPhotos = $this->extractQcPhotos($photoInspection, $limitFourSides);
+        $photos = $extractedPhotos['urls'];
+        $photoItems = $extractedPhotos['items'];
 
         $passedCount = (int) ($inspection->passed_count ?? 0);
         $failedCount = (int) ($inspection->failed_count ?? 0);
@@ -361,7 +385,6 @@ class SecondUnitShowcaseService
         $honestNotes = $this->sanitizeInspectorNotesForCustomer($inspection->inspector_notes);
         $checklistGroups = $this->buildChecklistGroups($checklist);
 
-        $historySource = $allInspections !== null ? collect($allInspections) : collect([$inspection]);
         $qcHistory = $this->formatInspectionHistoryForCustomer($historySource);
 
         return [
@@ -376,12 +399,100 @@ class SecondUnitShowcaseService
             'inspector_notes' => $inspection->inspector_notes,
             'inspected_at' => $inspection->inspected_at?->toIso8601String(),
             'qc_photos' => $photos,
+            'qc_photo_items' => $photoItems,
             'honest_verdict_label' => $verdictMeta['label'],
             'honest_verdict_tone' => $verdictMeta['tone'],
             'honest_notes' => $honestNotes,
             'qc_checklist_groups' => $checklistGroups,
             'qc_history' => $qcHistory,
             'qc_sessions_count' => count($qcHistory),
+        ];
+    }
+
+    /**
+     * Ambil foto QC (default dibatasi hanya 4 sisi: depan, belakang, samping kiri, samping kanan).
+     *
+     * @return array{urls: array<int, string>, items: array<int, array{position: string, label: string, url: string}>}
+     */
+    public function extractQcPhotos(DeviceInspection $inspection, bool $limitFourSides = true): array
+    {
+        $mediaItems = $inspection->getMedia('qc_photos')
+            ->sortBy(fn($m) => [(int) ($m->order_column ?? 0), (int) $m->id])
+            ->values();
+
+        if ($mediaItems->isEmpty()) {
+            return ['urls' => [], 'items' => []];
+        }
+
+        $aliasMap = [
+            'depan' => 'depan',
+            'photo_depan' => 'depan',
+            'photo_1' => 'depan',
+            'front' => 'depan',
+            'belakang' => 'belakang',
+            'photo_belakang' => 'belakang',
+            'photo_2' => 'belakang',
+            'back' => 'belakang',
+            'kiri' => 'kiri',
+            'photo_kiri' => 'kiri',
+            'photo_3' => 'kiri',
+            'left' => 'kiri',
+            'kanan' => 'kanan',
+            'photo_kanan' => 'kanan',
+            'photo_4' => 'kanan',
+            'right' => 'kanan',
+        ];
+
+        $hasExplicitPosition = $mediaItems->contains(function ($m) {
+            return trim((string) $m->getCustomProperty('position', '')) !== '';
+        });
+
+        $selectedItems = [];
+        if (!$limitFourSides) {
+            foreach ($mediaItems as $idx => $media) {
+                $rawPos = strtolower(trim((string) $media->getCustomProperty('position', '')));
+                $pos = $aliasMap[$rawPos] ?? ($rawPos !== '' ? $rawPos : 'foto_' . ($idx + 1));
+                $label = (string) ($media->getCustomProperty('label') ?: (self::FOUR_SIDE_SLOTS[$pos] ?? ('Foto ' . ($idx + 1))));
+                $selectedItems[] = [
+                    'position' => $pos,
+                    'label' => $label,
+                    'url' => $media->getFullUrl(),
+                ];
+            }
+        } elseif ($hasExplicitPosition) {
+            $byPos = [];
+            foreach ($mediaItems as $media) {
+                $rawPos = strtolower(trim((string) $media->getCustomProperty('position', '')));
+                $canonPos = $aliasMap[$rawPos] ?? null;
+                if ($canonPos !== null && isset(self::FOUR_SIDE_SLOTS[$canonPos]) && !isset($byPos[$canonPos])) {
+                    $byPos[$canonPos] = [
+                        'position' => $canonPos,
+                        'label' => self::FOUR_SIDE_SLOTS[$canonPos],
+                        'url' => $media->getFullUrl(),
+                    ];
+                }
+            }
+            foreach (self::FOUR_SIDE_SLOTS as $canonPos => $defaultLabel) {
+                if (isset($byPos[$canonPos])) {
+                    $selectedItems[] = $byPos[$canonPos];
+                }
+            }
+        } else {
+            // Data QC lama belum menyimpan custom property `position`, namun selalu disimpan berurutan 1..4 = depan, belakang, kiri, kanan
+            $canonKeys = array_keys(self::FOUR_SIDE_SLOTS);
+            foreach ($mediaItems->take(4)->values() as $idx => $media) {
+                $canonPos = $canonKeys[$idx] ?? ('foto_' . ($idx + 1));
+                $selectedItems[] = [
+                    'position' => $canonPos,
+                    'label' => self::FOUR_SIDE_SLOTS[$canonPos] ?? ('Foto ' . ($idx + 1)),
+                    'url' => $media->getFullUrl(),
+                ];
+            }
+        }
+
+        return [
+            'urls' => array_values(array_map(fn($item) => $item['url'], $selectedItems)),
+            'items' => array_values($selectedItems),
         ];
     }
 

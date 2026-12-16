@@ -250,13 +250,23 @@ class InspectionForm extends Component
             $model->update(['qc_status' => $newQcStatus]);
         }
 
-        // Save photos
-        $photoProps = ['photo_1', 'photo_2', 'photo_3', 'photo_4', 'photo_5', 'photo_6', 'photo_7', 'photo_8'];
-        foreach ($photoProps as $prop) {
+        // Save photos beserta metadata posisi sudut fisik
+        $photoSlots = [
+            'photo_1' => ['position' => 'depan', 'label' => 'Tampak Depan'],
+            'photo_2' => ['position' => 'belakang', 'label' => 'Tampak Belakang'],
+            'photo_3' => ['position' => 'kiri', 'label' => 'Sisi Kiri'],
+            'photo_4' => ['position' => 'kanan', 'label' => 'Sisi Kanan'],
+            'photo_5' => ['position' => 'atas', 'label' => 'Sisi Atas'],
+            'photo_6' => ['position' => 'bawah', 'label' => 'Sisi Bawah'],
+            'photo_7' => ['position' => 'sistem', 'label' => 'Menyala / Sistem'],
+            'photo_8' => ['position' => 'kelengkapan', 'label' => 'Kelengkapan'],
+        ];
+        foreach ($photoSlots as $prop => $slotMeta) {
             if ($this->$prop) {
                 $inspection->addMedia($this->$prop->getRealPath())
                     ->usingName($this->$prop->getClientOriginalName())
                     ->usingFileName($this->$prop->getClientOriginalName())
+                    ->withCustomProperties($slotMeta)
                     ->toMediaCollection('qc_photos');
             }
         }

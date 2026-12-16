@@ -282,10 +282,25 @@ class WarrantyActivation extends Component
             'photo_kelengkapan' => $this->photo_kelengkapan,
         ];
 
+        $photoLabels = [
+            'photo_depan' => 'Tampak Depan',
+            'photo_belakang' => 'Tampak Belakang',
+            'photo_kiri' => 'Sisi Kiri',
+            'photo_kanan' => 'Sisi Kanan',
+            'photo_atas' => 'Sisi Atas',
+            'photo_bawah' => 'Sisi Bawah',
+            'photo_box' => 'Box / Stiker IMEI',
+            'photo_kelengkapan' => 'Kelengkapan',
+        ];
+
         foreach ($photos as $key => $photo) {
             $inspection->addMedia($photo->getRealPath())
                 ->usingName($photo->getClientOriginalName())
                 ->usingFileName($photo->getClientOriginalName())
+                ->withCustomProperties([
+                    'position' => str_replace('photo_', '', $key),
+                    'label' => $photoLabels[$key] ?? $key,
+                ])
                 ->toMediaCollection('qc_photos');
         }
 

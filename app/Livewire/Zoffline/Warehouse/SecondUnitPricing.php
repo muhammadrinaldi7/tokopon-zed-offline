@@ -368,7 +368,7 @@ class SecondUnitPricing extends Component
             ->latest('id')
             ->first();
 
-        $qcProfile = app(SecondUnitShowcaseService::class)->formatInspectionForCustomer($inspection);
+        $qcProfile = app(SecondUnitShowcaseService::class)->formatInspectionForCustomer($inspection, null, false);
 
         $this->qcDetailPayload = [
             'product_name' => $sn->productAccurate?->name ?? $sn->product_name ?? $sn->item_no,
