@@ -1596,19 +1596,31 @@ class ProductController extends Controller
             return collect();
         }
 
-        $imeis = $serialNumbers->pluck('serial_number')->filter()->unique()->values()->all();
-        $inspectionsGroupedByImei = DeviceInspection::with('media')
+        $imeis = $serialNumbers->pluck('serial_number')
+            ->map(fn($s) => trim((string) $s))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+        $inspectionsGroupedByImei = DeviceInspection::with([
+            'media',
+            'inspectable' => fn($morphTo) => $morphTo->morphWith([
+                SellPhone::class => ['media'],
+                \App\Models\TradeIn::class => ['media'],
+            ]),
+        ])
             ->whereIn('imei', $imeis)
             ->orderByDesc('inspected_at')
             ->orderByDesc('id')
             ->get()
-            ->groupBy('imei');
+            ->groupBy(fn($row) => strtoupper(trim((string) $row->imei)));
 
-        $sellPhonesByImei = SellPhone::whereIn('imei', $imeis)
+        $sellPhonesByImei = SellPhone::with('media')
+            ->whereIn('imei', $imeis)
             ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
             ->latest('id')
             ->get()
-            ->groupBy('imei')
+            ->groupBy(fn($row) => strtoupper(trim((string) $row->imei)))
             ->map(fn($group) => $group->first());
 
         return $serialNumbers->map(function (ProductSerialNumber $sn) use ($productsById, $skuBuToProduct, $inspectionsGroupedByImei, $sellPhonesByImei) {
@@ -1624,13 +1636,14 @@ class ProductController extends Controller
                 return null;
             }
 
+            $normImei = strtoupper(trim((string) $sn->serial_number));
             /** @var \Illuminate\Support\Collection<int, DeviceInspection>|null $inspectionGroup */
-            $inspectionGroup = $inspectionsGroupedByImei->get($sn->serial_number);
+            $inspectionGroup = $inspectionsGroupedByImei->get($normImei);
             /** @var DeviceInspection|null $inspection */
             $inspection = $inspectionGroup?->first();
             /** @var SellPhone|null $sellPhone */
-            $sellPhone = $sellPhonesByImei->get($sn->serial_number);
-            $qcProfile = $this->secondUnitService->formatInspectionForCustomer($inspection, $inspectionGroup);
+            $sellPhone = $sellPhonesByImei->get($normImei);
+            $qcProfile = $this->secondUnitService->formatInspectionForCustomer($inspection, $inspectionGroup, true, $sellPhone);
             $unitPrice = (float) $sn->sell_price;
             $primaryImage = !empty($qcProfile['qc_photos']) ? $qcProfile['qc_photos'][0] : $this->resolvePrimaryImage($product);
 

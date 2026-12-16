@@ -6,6 +6,7 @@ use App\Models\BusinessUnit;
 use App\Models\DeviceInspection;
 use App\Models\ProductAccurate;
 use App\Models\ProductSerialNumber;
+use App\Models\SellPhone;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\SecondUnitShowcaseService;
@@ -189,5 +190,86 @@ class ProductDetailQcPhotosTest extends TestCase
         // 4. Pastikan admin internal (limitFourSides: false) tetap mendapat semua 6 foto
         $adminProfile = app(SecondUnitShowcaseService::class)->formatInspectionForCustomer($insTagged, null, false);
         $this->assertCount(6, $adminProfile['qc_photos']);
+    }
+
+    public function test_sellphone_photos_fallback_and_external_zedpos_media_url_rewrite(): void
+    {
+        config(['services.zedpos.media_url' => 'https://zedpos.syihabstore.id']);
+
+        $sku = ProductAccurate::create([
+            'accurate_id' => 'ACC-QC-SELLPHONE-1',
+            'database_source' => 'second',
+            'item_no' => 'SEC-IP13-SELL',
+            'name' => 'HP 2ND iPhone 13 128GB Blue',
+            'brandName' => 'APPLE',
+            'categoryName' => 'HP SECOND',
+            'business_unit_id' => $this->secondBu->id,
+            'base_price' => 7000000,
+            'has_sn' => true,
+        ]);
+
+        $unit = ProductSerialNumber::create([
+            'product_accurate_id' => $sku->id,
+            'item_no' => $sku->item_no,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouse->id,
+            'serial_number' => '358888777766661',
+            'status' => 'Available',
+            'sell_price' => 7250000,
+        ]);
+
+        $sellPhone = SellPhone::create([
+            'user_id' => $this->inspector->id,
+            'handled_by' => $this->inspector->id,
+            'business_unit_id' => $this->secondBu->id,
+            'phone_brand' => 'Apple',
+            'phone_model' => 'iPhone 13 128GB',
+            'imei' => $unit->serial_number,
+            'status' => 'COMPLETED',
+            'appraised_value' => 6000000,
+        ]);
+
+        // DeviceInspection dari SellPhone tidak punya qc_photos (foto disimpan ke SellPhone.photos)
+        DeviceInspection::create([
+            'inspectable_type' => SellPhone::class,
+            'inspectable_id' => $sellPhone->id,
+            'imei' => $unit->serial_number,
+            'inspected_by' => $this->inspector->id,
+            'verdict' => 'pass',
+            'checklist_results' => [],
+            'inspected_at' => now(),
+        ]);
+
+        foreach ([
+            ['file' => 'sp-depan.jpg', 'position' => 'depan', 'label' => 'Tampak Depan'],
+            ['file' => 'sp-belakang.jpg', 'position' => 'belakang', 'label' => 'Tampak Belakang'],
+            ['file' => 'sp-kiri.jpg', 'position' => 'kiri', 'label' => 'Samping Kiri'],
+            ['file' => 'sp-kanan.jpg', 'position' => 'kanan', 'label' => 'Samping Kanan'],
+            ['file' => 'sp-atas.jpg', 'position' => 'atas', 'label' => 'Tampak Atas'],
+            ['file' => 'sp-box.jpg', 'position' => 'box', 'label' => 'Box Belakang'],
+        ] as $entry) {
+            $sellPhone->addMediaFromString('sp-' . $entry['position'])
+                ->usingFileName($entry['file'])
+                ->withCustomProperties(['position' => $entry['position'], 'label' => $entry['label']])
+                ->toMediaCollection('photos');
+        }
+
+        $showResp = $this->getJson("/api/v1/catalog/products/{$sku->id}");
+        $showResp->assertStatus(200)
+            ->assertJsonCount(4, 'data.qc_photos')
+            ->assertJsonCount(4, 'data.qc_photo_items');
+
+        $this->assertSame(
+            ['depan', 'belakang', 'kiri', 'kanan'],
+            array_column($showResp->json('data.qc_photo_items'), 'position')
+        );
+        $this->assertStringStartsWith('https://zedpos.syihabstore.id/storage/', $showResp->json('data.qc_photos.0'));
+        $this->assertStringContainsString('sp-depan.jpg', $showResp->json('data.qc_photos.0'));
+
+        $unitResp = $this->getJson("/api/v1/catalog/second-units/{$unit->id}");
+        $unitResp->assertStatus(200)
+            ->assertJsonCount(4, 'data.qc_photos')
+            ->assertJsonCount(4, 'data.qc.qc_photos');
+        $this->assertStringStartsWith('https://zedpos.syihabstore.id/storage/', $unitResp->json('data.qc_photos.0'));
     }
 }

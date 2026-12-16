@@ -115,32 +115,45 @@ class SecondUnitShowcaseService
             return [];
         }
 
-        // Batch query seluruh riwayat DeviceInspection berdasarkan IMEI (1 query, tanpa N+1)
-        $imeis = $serialNumbers->pluck('serial_number')->filter()->unique()->values()->all();
-        $inspectionsGroupedByImei = DeviceInspection::with('media')
+        // Batch query seluruh riwayat DeviceInspection & SellPhone berdasarkan IMEI (1 query, tanpa N+1)
+        $imeis = $serialNumbers->pluck('serial_number')
+            ->map(fn($s) => trim((string) $s))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+        $inspectionsGroupedByImei = DeviceInspection::with([
+            'media',
+            'inspectable' => fn($morphTo) => $morphTo->morphWith([
+                SellPhone::class => ['media'],
+                TradeIn::class => ['media'],
+            ]),
+        ])
             ->whereIn('imei', $imeis)
             ->orderByDesc('inspected_at')
             ->orderByDesc('id')
             ->get()
-            ->groupBy('imei');
+            ->groupBy(fn($row) => strtoupper(trim((string) $row->imei)));
 
-        $sellPhonesByImei = SellPhone::whereIn('imei', $imeis)
+        $sellPhonesByImei = SellPhone::with('media')
+            ->whereIn('imei', $imeis)
             ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
             ->latest('id')
             ->get()
-            ->groupBy('imei')
+            ->groupBy(fn($row) => strtoupper(trim((string) $row->imei)))
             ->map(fn($group) => $group->first());
 
         $skuBasePrice = (float) ($product->base_price ?? 0);
 
         return $serialNumbers->map(function (ProductSerialNumber $sn) use ($inspectionsGroupedByImei, $sellPhonesByImei, $skuBasePrice) {
+            $normImei = strtoupper(trim((string) $sn->serial_number));
             /** @var \Illuminate\Support\Collection<int, DeviceInspection>|null $inspectionGroup */
-            $inspectionGroup = $inspectionsGroupedByImei->get($sn->serial_number);
+            $inspectionGroup = $inspectionsGroupedByImei->get($normImei);
             /** @var DeviceInspection|null $inspection */
             $inspection = $inspectionGroup?->first();
             /** @var SellPhone|null $sellPhone */
-            $sellPhone = $sellPhonesByImei->get($sn->serial_number);
-            $qcProfile = $this->formatInspectionForCustomer($inspection, $inspectionGroup);
+            $sellPhone = $sellPhonesByImei->get($normImei);
+            $qcProfile = $this->formatInspectionForCustomer($inspection, $inspectionGroup, true, $sellPhone);
             $unitPrice = (float) $sn->sell_price;
 
             return [
@@ -310,9 +323,18 @@ class SecondUnitShowcaseService
     public function formatInspectionForCustomer(
         ?DeviceInspection $inspection,
         ?iterable $allInspections = null,
-        bool $limitFourSides = true
+        bool $limitFourSides = true,
+        ?SellPhone $sellPhone = null
     ): array {
+        $historySource = $allInspections !== null
+            ? collect($allInspections)
+            : ($inspection ? collect([$inspection]) : collect());
+
         if (!$inspection) {
+            $fallbackPhotos = $sellPhone
+                ? $this->extractPhotosFromMediaCollection($sellPhone->getMedia('photos'), $limitFourSides)
+                : ['urls' => [], 'items' => []];
+
             return [
                 'has_qc_report' => false,
                 'battery_health' => null,
@@ -324,8 +346,8 @@ class SecondUnitShowcaseService
                 'noted_issues' => [],
                 'inspector_notes' => 'Siap dicekkan kondisi fisik, foto, & Battery Health oleh CS via Live Chat.',
                 'inspected_at' => null,
-                'qc_photos' => [],
-                'qc_photo_items' => [],
+                'qc_photos' => $fallbackPhotos['urls'],
+                'qc_photo_items' => $fallbackPhotos['items'],
                 'honest_verdict_label' => 'Siap Dicekkan CS',
                 'honest_verdict_tone' => 'pending',
                 'honest_notes' => 'Siap dicekkan kondisi fisik, foto, & Battery Health oleh CS via Live Chat.',
@@ -361,20 +383,8 @@ class SecondUnitShowcaseService
             }
         }
 
-        $historySource = $allInspections !== null ? collect($allInspections) : collect([$inspection]);
-
-        // Ambil foto QC dari inspeksi utama; jika kosong, cek sesi QC lain untuk IMEI yang sama
-        $photoInspection = $inspection;
-        if ($photoInspection->getMedia('qc_photos')->isEmpty()) {
-            $fallbackWithPhotos = $historySource->first(
-                fn($ins) => $ins instanceof DeviceInspection && $ins->getMedia('qc_photos')->isNotEmpty()
-            );
-            if ($fallbackWithPhotos instanceof DeviceInspection) {
-                $photoInspection = $fallbackWithPhotos;
-            }
-        }
-
-        $extractedPhotos = $this->extractQcPhotos($photoInspection, $limitFourSides);
+        // Ambil foto QC dari DeviceInspection (qc_photos); jika kosong cek sesi lain, lalu fallback ke SellPhone/TradeIn (photos)
+        $extractedPhotos = $this->extractQcPhotos($inspection, $limitFourSides, $historySource, $sellPhone);
         $photos = $extractedPhotos['urls'];
         $photoItems = $extractedPhotos['items'];
 
@@ -411,12 +421,60 @@ class SecondUnitShowcaseService
 
     /**
      * Ambil foto QC (default dibatasi hanya 4 sisi: depan, belakang, samping kiri, samping kanan).
+     * Memeriksa `DeviceInspection.qc_photos`, sesi QC lain IMEI terkait, relasi inspectable (`SellPhone`/`TradeIn.photos`),
+     * serta fallback ke `$sellPhone->photos` bila unit berasal dari Beli HP.
      *
      * @return array{urls: array<int, string>, items: array<int, array{position: string, label: string, url: string}>}
      */
-    public function extractQcPhotos(DeviceInspection $inspection, bool $limitFourSides = true): array
+    public function extractQcPhotos(
+        DeviceInspection $inspection,
+        bool $limitFourSides = true,
+        ?iterable $allInspections = null,
+        ?SellPhone $sellPhone = null
+    ): array {
+        $mediaItems = $inspection->getMedia('qc_photos');
+
+        if ($mediaItems->isEmpty() && $allInspections !== null) {
+            foreach ($allInspections as $ins) {
+                if ($ins instanceof DeviceInspection && $ins->getMedia('qc_photos')->isNotEmpty()) {
+                    $mediaItems = $ins->getMedia('qc_photos');
+                    break;
+                }
+            }
+        }
+
+        if ($mediaItems->isEmpty()) {
+            $sources = $allInspections !== null ? collect($allInspections) : collect([$inspection]);
+            foreach ($sources as $ins) {
+                if (!$ins instanceof DeviceInspection) {
+                    continue;
+                }
+                $parent = $ins->inspectable;
+                if ($parent && method_exists($parent, 'getMedia')) {
+                    $parentPhotos = $parent->getMedia('photos');
+                    if ($parentPhotos->isNotEmpty()) {
+                        $mediaItems = $parentPhotos;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if ($mediaItems->isEmpty() && $sellPhone) {
+            $mediaItems = $sellPhone->getMedia('photos');
+        }
+
+        return $this->extractPhotosFromMediaCollection($mediaItems, $limitFourSides);
+    }
+
+    /**
+     * Filter & normalkan koleksi Spatie Media menjadi maksimal 4 sisi (depan, belakang, kiri, kanan) atau seluruhnya.
+     *
+     * @return array{urls: array<int, string>, items: array<int, array{position: string, label: string, url: string}>}
+     */
+    public function extractPhotosFromMediaCollection($mediaCollection, bool $limitFourSides = true): array
     {
-        $mediaItems = $inspection->getMedia('qc_photos')
+        $mediaItems = collect($mediaCollection)
             ->sortBy(fn($m) => [(int) ($m->order_column ?? 0), (int) $m->id])
             ->values();
 
@@ -456,7 +514,7 @@ class SecondUnitShowcaseService
                 $selectedItems[] = [
                     'position' => $pos,
                     'label' => $label,
-                    'url' => $media->getFullUrl(),
+                    'url' => $this->resolveMediaUrl($media),
                 ];
             }
         } elseif ($hasExplicitPosition) {
@@ -468,7 +526,7 @@ class SecondUnitShowcaseService
                     $byPos[$canonPos] = [
                         'position' => $canonPos,
                         'label' => self::FOUR_SIDE_SLOTS[$canonPos],
-                        'url' => $media->getFullUrl(),
+                        'url' => $this->resolveMediaUrl($media),
                     ];
                 }
             }
@@ -485,7 +543,7 @@ class SecondUnitShowcaseService
                 $selectedItems[] = [
                     'position' => $canonPos,
                     'label' => self::FOUR_SIDE_SLOTS[$canonPos] ?? ('Foto ' . ($idx + 1)),
-                    'url' => $media->getFullUrl(),
+                    'url' => $this->resolveMediaUrl($media),
                 ];
             }
         }
@@ -494,6 +552,24 @@ class SecondUnitShowcaseService
             'urls' => array_values(array_map(fn($item) => $item['url'], $selectedItems)),
             'items' => array_values($selectedItems),
         ];
+    }
+
+    /**
+     * Resolve URL media agar mendukung disk R2 (shared CDN) maupun disk `public` lintas-server (ZedPOS asli).
+     */
+    public function resolveMediaUrl($media): string
+    {
+        $fullUrl = (string) $media->getFullUrl();
+        $externalPublicBase = trim((string) config('services.zedpos.media_url', ''));
+
+        if ($externalPublicBase !== '' && ($media->disk ?? '') === 'public') {
+            $path = (string) parse_url($fullUrl, PHP_URL_PATH);
+            if ($path !== '') {
+                return rtrim($externalPublicBase, '/') . $path;
+            }
+        }
+
+        return $fullUrl;
     }
 
     /**

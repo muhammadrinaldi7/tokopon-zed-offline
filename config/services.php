@@ -78,4 +78,9 @@ return [
         'base_url' => env('KREDIVO_BASE_URL', 'https://sandbox.kredivo.com/kredivo/v2/payments'),
     ],
 
+    'zedpos' => [
+        // Opsional: jika API berjalan di server berbeda sementara file foto QC/SellPhone masih di disk 'public' zedpos asli
+        'media_url' => env('ZEDPOS_PUBLIC_MEDIA_URL'),
+    ],
+
 ];

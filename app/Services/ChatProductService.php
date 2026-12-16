@@ -293,22 +293,34 @@ class ChatProductService
             ? $this->onlineStockService->getBatchAvailableStock($regularProductIds, $deliveryWhIds, $pickupWhIds)
             : [];
 
-        $imeis = $units->pluck('serial_number')->filter()->unique()->values()->all();
+        $imeis = $units->pluck('serial_number')
+            ->map(fn($s) => trim((string) $s))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
         $inspectionsByImei = !empty($imeis)
-            ? DeviceInspection::with('media')
+            ? DeviceInspection::with([
+                'media',
+                'inspectable' => fn($morphTo) => $morphTo->morphWith([
+                    SellPhone::class => ['media'],
+                    \App\Models\TradeIn::class => ['media'],
+                ]),
+            ])
                 ->whereIn('imei', $imeis)
                 ->orderByDesc('inspected_at')
                 ->orderByDesc('id')
                 ->get()
-                ->groupBy('imei')
+                ->groupBy(fn($row) => strtoupper(trim((string) $row->imei)))
             : collect();
 
         $sellPhonesByImei = !empty($imeis)
-            ? SellPhone::whereIn('imei', $imeis)
+            ? SellPhone::with('media')
+                ->whereIn('imei', $imeis)
                 ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
                 ->latest('id')
                 ->get()
-                ->groupBy('imei')
+                ->groupBy(fn($row) => strtoupper(trim((string) $row->imei)))
                 ->map(fn($group) => $group->first())
             : collect();
 
@@ -382,11 +394,12 @@ class ChatProductService
         $priceNotes = $unit?->price_notes ?? ($snapshot['price_notes'] ?? null);
 
         if ($unit && $rawImei !== '') {
-            $inspectionGroup = $precomputed['inspections_by_imei']->get($rawImei);
+            $normImei = strtoupper(trim($rawImei));
+            $inspectionGroup = $precomputed['inspections_by_imei']->get($normImei);
             $inspection = $inspectionGroup?->first();
-            $sellPhone = $precomputed['sell_phones_by_imei']->get($rawImei);
-            if ($inspection || $inspectionGroup?->isNotEmpty()) {
-                $qcProfile = $this->secondUnitService->formatInspectionForCustomer($inspection, $inspectionGroup);
+            $sellPhone = $precomputed['sell_phones_by_imei']->get($normImei);
+            if ($inspection || $inspectionGroup?->isNotEmpty() || $sellPhone) {
+                $qcProfile = $this->secondUnitService->formatInspectionForCustomer($inspection, $inspectionGroup, true, $sellPhone);
                 $qcPhoto = $qcProfile['qc_photos'][0] ?? null;
                 $batteryHealth = $qcProfile['battery_health'] ?? $batteryHealth;
                 $qcVerdict = $qcProfile['honest_verdict_label'] ?? ($qcProfile['qc_verdict'] ?? $qcVerdict);
