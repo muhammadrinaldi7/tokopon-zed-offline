@@ -40,7 +40,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/settings', \App\Livewire\Admin\AiAssistant\Settings::class)->name('settings');
     });
 
-    Route::get('/', \App\Livewire\Zoffline\Home::class)->name('zoffline');
+    Route::get('/', [\App\Http\Controllers\Crm\CrmHubController::class, 'index'])->name('zoffline');
+    Route::get('/zoffline/pos-home', \App\Livewire\Zoffline\Home::class)->name('zoffline.pos-home');
     Route::get('/zoffline/monitoring-kasir', MonitoringKasir::class)->name('zoffline.monitoring-kasir')->middleware('can:monitoring-kasir');
     Route::get('/zoffline/pos', \App\Livewire\Zoffline\Pos\Pos::class)->name('zoffline.pos')->middleware('can:view-pos');
     Route::get('/zoffline/pos/open-shift', \App\Livewire\Zoffline\Pos\OpenShift::class)->name('zoffline.pos.open-shift')->middleware('can:view-pos');

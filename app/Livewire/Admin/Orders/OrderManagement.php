@@ -42,6 +42,19 @@ class OrderManagement extends Component
     public $issueCategory = 'SALAH_METODE_BAYAR';
     public $issueComment = '';
 
+    public function mount(): void
+    {
+        $channel = request()->query('channel');
+        if (is_string($channel) && in_array(strtoupper(trim($channel)), ['POS', 'MOBILE_APP'], true)) {
+            $this->channelFilter = strtoupper(trim($channel));
+        }
+
+        $status = request()->query('status');
+        if (is_string($status) && trim($status) !== '') {
+            $this->statusFilter = strtoupper(trim($status));
+        }
+    }
+
     public function updatingSearch(): void
     {
         $this->resetPage();
