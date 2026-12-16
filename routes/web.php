@@ -178,6 +178,9 @@ Route::middleware(['auth'])->group(function () {
 
         // ─── Sub-Modul: Kurasi Produk Mobile ───
         Route::get('/products', [\App\Http\Controllers\Crm\ProductCurationController::class, 'index'])->name('products');
+        Route::get('/products/spec-sources', [\App\Http\Controllers\Crm\ProductCurationController::class, 'specSources'])->name('products.spec-sources');
+        Route::get('/products/{product}/spec-targets', [\App\Http\Controllers\Crm\ProductCurationController::class, 'specTargets'])->name('products.spec-targets');
+        Route::post('/products/{product}/specifications', [\App\Http\Controllers\Crm\ProductCurationController::class, 'saveSpecifications'])->name('products.specifications');
         Route::post('/products/{product}/photos', [\App\Http\Controllers\Crm\ProductCurationController::class, 'uploadPhotos'])->name('products.photos');
         Route::delete('/products/{product}/cover', [\App\Http\Controllers\Crm\ProductCurationController::class, 'removeCoverPhoto'])->name('products.cover.destroy');
 

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BusinessUnit;
 use App\Models\ProductAccurate;
 use App\Models\Warehouse;
+use App\Support\ProductSpecificationHelper;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,11 +27,22 @@ class ProductCurationController extends Controller
         $selectedBrand = $request->input('brand', '');
         $onlyInStock = $request->boolean('in_stock', true);
         $mediaFilter = $request->input('media', 'all'); // all, has_media, no_media
+        $specFilter = $request->input('spec', 'all'); // all, has_specs, no_specs
 
         $onlineWarehouseIds = Warehouse::where('is_online_store', true)->pluck('id')->toArray();
 
         $query = ProductAccurate::query()
-            ->where('base_price', '>', 0)
+            ->where(function ($pq) {
+                $pq->where('base_price', '>', 0)
+                    ->orWhereExists(function ($snSub) {
+                        $snSub->select(DB::raw(1))
+                            ->from('product_serial_numbers')
+                            ->whereColumn('product_serial_numbers.product_accurate_id', 'product_accurates.id')
+                            ->where('product_serial_numbers.status', 'Available')
+                            ->whereNotNull('product_serial_numbers.sell_price')
+                            ->where('product_serial_numbers.sell_price', '>', 0);
+                    });
+            })
             ->with([
                 'businessUnit:id,name,code',
                 'media',
@@ -40,25 +52,62 @@ class ProductCurationController extends Controller
                 'warehouseStocks' => function ($q) use ($onlineWarehouseIds) {
                     $q->whereIn('warehouse_id', $onlineWarehouseIds);
                 }
-            ]);
+            ])
+            ->withCount([
+                'serialNumbers as available_priced_sn_count' => function ($snQ) use ($onlineWarehouseIds, $onlyInStock) {
+                    $snQ->where('status', 'Available')
+                        ->whereNotNull('sell_price')
+                        ->where('sell_price', '>', 0);
+                    if ($onlyInStock && !empty($onlineWarehouseIds)) {
+                        $snQ->whereIn('warehouse_id', $onlineWarehouseIds);
+                    }
+                },
+            ])
+            ->withMin([
+                'serialNumbers as min_sn_price' => function ($snQ) {
+                    $snQ->where('status', 'Available')
+                        ->whereNotNull('sell_price')
+                        ->where('sell_price', '>', 0);
+                },
+            ], 'sell_price');
 
-        // Filter stok ready di gudang online (Stok > 0)
+        // Filter stok ready di gudang online (Stok > 0 atau SN Second Available bertarif)
         if ($onlyInStock) {
             if (!empty($onlineWarehouseIds)) {
-                $query->whereExists(function ($sub) use ($onlineWarehouseIds) {
-                    $sub->select(DB::raw(1))
-                        ->from('warehouse_stocks')
-                        ->whereColumn('warehouse_stocks.variant_id', 'product_accurates.id')
-                        ->whereIn('warehouse_stocks.variant_type', [
-                            ProductAccurate::class,
-                            'App\\Models\\ProductAccurate',
-                            'ProductAccurate'
-                        ])
-                        ->whereIn('warehouse_stocks.warehouse_id', $onlineWarehouseIds)
-                        ->where('warehouse_stocks.stock', '>', 0);
+                $query->where(function ($stockQ) use ($onlineWarehouseIds) {
+                    $stockQ->whereExists(function ($sub) use ($onlineWarehouseIds) {
+                        $sub->select(DB::raw(1))
+                            ->from('warehouse_stocks')
+                            ->whereColumn('warehouse_stocks.variant_id', 'product_accurates.id')
+                            ->whereIn('warehouse_stocks.variant_type', [
+                                ProductAccurate::class,
+                                'App\\Models\\ProductAccurate',
+                                'ProductAccurate'
+                            ])
+                            ->whereIn('warehouse_stocks.warehouse_id', $onlineWarehouseIds)
+                            ->where('warehouse_stocks.stock', '>', 0);
+                    })->orWhereExists(function ($snSub) use ($onlineWarehouseIds) {
+                        $snSub->select(DB::raw(1))
+                            ->from('product_serial_numbers')
+                            ->whereColumn('product_serial_numbers.product_accurate_id', 'product_accurates.id')
+                            ->whereIn('product_serial_numbers.warehouse_id', $onlineWarehouseIds)
+                            ->where('product_serial_numbers.status', 'Available')
+                            ->whereNotNull('product_serial_numbers.sell_price')
+                            ->where('product_serial_numbers.sell_price', '>', 0);
+                    });
                 });
             } else {
-                $query->where('stock', '>', 0);
+                $query->where(function ($stockQ) {
+                    $stockQ->where('stock', '>', 0)
+                        ->orWhereExists(function ($snSub) {
+                            $snSub->select(DB::raw(1))
+                                ->from('product_serial_numbers')
+                                ->whereColumn('product_serial_numbers.product_accurate_id', 'product_accurates.id')
+                                ->where('product_serial_numbers.status', 'Available')
+                                ->whereNotNull('product_serial_numbers.sell_price')
+                                ->where('product_serial_numbers.sell_price', '>', 0);
+                        });
+                });
             }
         }
 
@@ -100,6 +149,18 @@ class ProductCurationController extends Controller
                 ->whereDoesntHave('secondProductVariants.media');
         }
 
+        if ($specFilter === 'has_specs') {
+            $query->whereNotNull('specifications')
+                ->where('specifications', '!=', '[]')
+                ->where('specifications', '!=', '{}');
+        } elseif ($specFilter === 'no_specs') {
+            $query->where(function ($q) {
+                $q->whereNull('specifications')
+                    ->orWhere('specifications', '[]')
+                    ->orWhere('specifications', '{}');
+            });
+        }
+
         $products = $query->paginate(24)->withQueryString()->through(function ($prod) {
             $imageUrl = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
             $hasCover = false;
@@ -132,7 +193,11 @@ class ProductCurationController extends Controller
                 ];
             }
 
-            $totalStock = $prod->warehouseStocks->sum('stock');
+            $totalStock = max((int) $prod->warehouseStocks->sum('stock'), (int) ($prod->available_priced_sn_count ?? 0));
+            $effectivePrice = (float) $prod->base_price > 0
+                ? (float) $prod->base_price
+                : (float) ($prod->min_sn_price ?? 0);
+            $effectiveSpecs = $prod->getEffectiveSpecifications();
 
             return [
                 'id' => $prod->id,
@@ -140,14 +205,18 @@ class ProductCurationController extends Controller
                 'item_no' => $prod->item_no,
                 'category' => $prod->categoryName,
                 'brand' => $prod->brandName,
-                'base_price' => (float) $prod->base_price,
-                'formatted_price' => 'Rp ' . number_format($prod->base_price, 0, ',', '.'),
+                'base_price' => $effectivePrice,
+                'formatted_price' => 'Rp ' . number_format($effectivePrice, 0, ',', '.'),
                 'stock' => (int) $totalStock,
                 'thumbnail' => $imageUrl,
                 'has_custom_cover' => $hasCover,
                 'gallery' => $gallery,
                 'business_unit_name' => $prod->businessUnit?->name,
                 'business_unit_id' => $prod->business_unit_id,
+                'description' => $prod->getEffectiveDescription() ?? '',
+                'specifications' => $effectiveSpecs,
+                'spec_count' => count($effectiveSpecs),
+                'default_variant_search' => ProductSpecificationHelper::extractBaseModelSearch((string) $prod->name),
             ];
         });
 
@@ -177,8 +246,10 @@ class ProductCurationController extends Controller
                 'brand' => $selectedBrand,
                 'in_stock' => $onlyInStock,
                 'media' => $mediaFilter,
+                'spec' => $specFilter,
             ],
             'onlineWarehouseCount' => count($onlineWarehouseIds),
+            'specPresets' => ProductSpecificationHelper::PRESETS,
         ]);
     }
 
@@ -216,5 +287,103 @@ class ProductCurationController extends Controller
     {
         $product->clearMediaCollection('cover');
         return redirect()->back()->with('success', "Foto sampul produk '{$product->name}' berhasil dihapus.");
+    }
+
+    /**
+     * Cari SKU sumber yang sudah memiliki spesifikasi untuk disalin ke produk lain.
+     */
+    public function specSources(Request $request): JsonResponse
+    {
+        $excludeId = $request->integer('exclude_id') ?: null;
+        $search = (string) $request->input('search', '');
+        $brand = $request->input('brand');
+
+        return response()->json([
+            'sources' => ProductSpecificationHelper::searchCopySources(
+                $excludeId,
+                $search,
+                is_string($brand) ? $brand : null,
+                12
+            ),
+        ]);
+    }
+
+    /**
+     * Cari daftar SKU varian sejenis (warna/kapasitas berbeda) sebagai target penyalinan massal.
+     */
+    public function specTargets(Request $request, ProductAccurate $product): JsonResponse
+    {
+        $search = trim((string) $request->input('search', ''));
+        if ($search === '' && $request->boolean('auto')) {
+            $search = ProductSpecificationHelper::extractBaseModelSearch((string) $product->name);
+        }
+
+        return response()->json([
+            'effective_search' => $search,
+            'targets' => ProductSpecificationHelper::searchVariantTargets(
+                $product->id,
+                $search,
+                $product->business_unit_id,
+                40
+            ),
+        ]);
+    }
+
+    /**
+     * Simpan deskripsi & spesifikasi teknis produk, serta opsional salin sekaligus ke SKU varian lain.
+     */
+    public function saveSpecifications(Request $request, ProductAccurate $product): RedirectResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'description' => 'nullable|string|max:5000',
+            'rows' => 'nullable|array|max:50',
+            'rows.*.key' => 'nullable|string|max:120',
+            'rows.*.value' => 'nullable|string|max:500',
+            'target_ids' => 'nullable|array|max:100',
+            'target_ids.*' => 'integer|exists:product_accurates,id',
+            'also_copy_description' => 'nullable|boolean',
+        ]);
+
+        $specsDict = [];
+        foreach (($validated['rows'] ?? []) as $idx => $row) {
+            $k = trim((string) ($row['key'] ?? ''));
+            $v = trim((string) ($row['value'] ?? ''));
+            if ($k === '' && $v === '') {
+                continue;
+            }
+            if ($k === '' || $v === '') {
+                $message = "Baris spesifikasi #" . ($idx + 1) . ': Nama spesifikasi dan nilainya sama-sama harus diisi.';
+                if ($request->wantsJson() && !$request->header('X-Inertia')) {
+                    return response()->json(['message' => $message, 'errors' => ["rows.{$idx}.key" => [$message]]], 422);
+                }
+                return redirect()->back()->withErrors(["rows.{$idx}.key" => $message])->withInput();
+            }
+            $specsDict[$k] = $v;
+        }
+
+        $copiedCount = ProductSpecificationHelper::saveForProductAndTargets(
+            $product->id,
+            $validated['description'] ?? null,
+            $specsDict,
+            $validated['target_ids'] ?? [],
+            $request->boolean('also_copy_description', true)
+        );
+
+        $msg = $copiedCount > 0
+            ? "Spesifikasi '{$product->name}' tersimpan & disalin ke {$copiedCount} SKU varian lain."
+            : "Spesifikasi '{$product->name}' berhasil disimpan.";
+
+        if ($request->wantsJson() && !$request->header('X-Inertia')) {
+            $fresh = $product->fresh(['product']);
+            return response()->json([
+                'success' => true,
+                'message' => $msg,
+                'copied_count' => $copiedCount,
+                'specifications' => $fresh?->getEffectiveSpecifications() ?? [],
+                'description' => $fresh?->getEffectiveDescription() ?? '',
+            ]);
+        }
+
+        return redirect()->back()->with('success', $msg);
     }
 }

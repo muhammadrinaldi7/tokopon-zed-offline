@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Head, router, usePage } from '@inertiajs/react';
 import EcommerceLayout from '@/Layouts/EcommerceLayout';
+import SpecEditorModal from './Components/SpecEditorModal';
 import {
     PackageCheck,
     Search,
@@ -15,7 +16,8 @@ import {
     Store,
     Layers,
     Tag,
-    Eye
+    Eye,
+    SlidersHorizontal
 } from 'lucide-react';
 
 export default function ProductCurationIndex({
@@ -23,7 +25,8 @@ export default function ProductCurationIndex({
     categories = [],
     brands = [],
     filters = {},
-    onlineWarehouseCount = 0
+    onlineWarehouseCount = 0,
+    specPresets = {}
 }) {
     const { businessUnits } = usePage().props;
 
@@ -33,6 +36,7 @@ export default function ProductCurationIndex({
     const [selectedBrand, setSelectedBrand] = useState(filters?.brand || '');
     const [onlyInStock, setOnlyInStock] = useState(filters?.in_stock ?? true);
     const [mediaFilter, setMediaFilter] = useState(filters?.media || 'all');
+    const [specFilter, setSpecFilter] = useState(filters?.spec || 'all');
 
     // Modal Upload Foto State
     const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -41,6 +45,10 @@ export default function ProductCurationIndex({
     const [coverPreview, setCoverPreview] = useState(null);
     const [galleryFiles, setGalleryFiles] = useState([]);
     const [isSubmitting, setIsSubmitting] = useState(false);
+
+    // Modal Spesifikasi Produk State
+    const [isSpecModalOpen, setIsSpecModalOpen] = useState(false);
+    const [specProduct, setSpecProduct] = useState(null);
 
     // Debounced search
     useEffect(() => {
@@ -62,6 +70,7 @@ export default function ProductCurationIndex({
                 brand: selectedBrand,
                 in_stock: onlyInStock,
                 media: mediaFilter,
+                spec: specFilter,
                 ...newFilters,
             },
             {
@@ -77,6 +86,11 @@ export default function ProductCurationIndex({
         setCoverPreview(prod.has_custom_cover ? prod.thumbnail : null);
         setGalleryFiles([]);
         setIsUploadModalOpen(true);
+    };
+
+    const handleOpenSpecModal = (prod) => {
+        setSpecProduct(prod);
+        setIsSpecModalOpen(true);
     };
 
     const handleCoverChange = (e) => {
@@ -232,28 +246,54 @@ export default function ProductCurationIndex({
                             </label>
                         </div>
 
-                        {/* Media Filter Tabs */}
-                        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl font-bold text-slate-600">
-                            {[
-                                { key: 'all', label: 'Semua Produk' },
-                                { key: 'has_media', label: 'Sudah Ada Foto' },
-                                { key: 'no_media', label: 'Belum Ada Foto' },
-                            ].map((tab) => (
-                                <button
-                                    key={tab.key}
-                                    onClick={() => {
-                                        setMediaFilter(tab.key);
-                                        applyFilters({ media: tab.key });
-                                    }}
-                                    className={`px-3 py-1 rounded-lg transition-all ${
-                                        mediaFilter === tab.key
-                                            ? 'bg-white text-purple-600 shadow-2xs'
-                                            : 'hover:text-slate-900'
-                                    }`}
-                                >
-                                    {tab.label}
-                                </button>
-                            ))}
+                        <div className="flex flex-wrap items-center gap-2">
+                            {/* Media Filter Tabs */}
+                            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl font-bold text-slate-600">
+                                {[
+                                    { key: 'all', label: 'Semua Foto' },
+                                    { key: 'has_media', label: 'Sudah Ada Foto' },
+                                    { key: 'no_media', label: 'Belum Ada Foto' },
+                                ].map((tab) => (
+                                    <button
+                                        key={tab.key}
+                                        onClick={() => {
+                                            setMediaFilter(tab.key);
+                                            applyFilters({ media: tab.key });
+                                        }}
+                                        className={`px-3 py-1 rounded-lg transition-all ${
+                                            mediaFilter === tab.key
+                                                ? 'bg-white text-purple-600 shadow-2xs'
+                                                : 'hover:text-slate-900'
+                                        }`}
+                                    >
+                                        {tab.label}
+                                    </button>
+                                ))}
+                            </div>
+
+                            {/* Spec Filter Tabs */}
+                            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl font-bold text-slate-600">
+                                {[
+                                    { key: 'all', label: 'Semua Spec' },
+                                    { key: 'has_specs', label: 'Ada Spec' },
+                                    { key: 'no_specs', label: 'Belum Spec' },
+                                ].map((tab) => (
+                                    <button
+                                        key={tab.key}
+                                        onClick={() => {
+                                            setSpecFilter(tab.key);
+                                            applyFilters({ spec: tab.key });
+                                        }}
+                                        className={`px-3 py-1 rounded-lg transition-all ${
+                                            specFilter === tab.key
+                                                ? 'bg-white text-indigo-600 shadow-2xs'
+                                                : 'hover:text-slate-900'
+                                        }`}
+                                    >
+                                        {tab.label}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -283,7 +323,7 @@ export default function ProductCurationIndex({
                                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                                         />
                                         {/* Status Tag */}
-                                        <div className="absolute top-2 left-2">
+                                        <div className="absolute top-2 left-2 flex flex-wrap gap-1">
                                             {prod.has_custom_cover ? (
                                                 <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white font-extrabold text-[9px] shadow-2xs">
                                                     Foto HD
@@ -291,6 +331,11 @@ export default function ProductCurationIndex({
                                             ) : (
                                                 <span className="px-1.5 py-0.5 rounded-md bg-slate-700/80 text-white font-medium text-[9px]">
                                                     Default
+                                                </span>
+                                            )}
+                                            {prod.spec_count > 0 && (
+                                                <span className="px-1.5 py-0.5 rounded-md bg-indigo-600 text-white font-extrabold text-[9px] shadow-2xs">
+                                                    {prod.spec_count} Spec
                                                 </span>
                                             )}
                                         </div>
@@ -315,13 +360,20 @@ export default function ProductCurationIndex({
                                     </div>
                                 </div>
 
-                                <div className="p-2.5 pt-0">
+                                <div className="p-2.5 pt-0 grid grid-cols-2 gap-1.5">
                                     <button
                                         onClick={() => handleOpenUpload(prod)}
-                                        className="w-full py-1.5 px-2 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                                        className="py-1.5 px-2 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
                                     >
-                                        <Upload className="w-3.5 h-3.5" />
-                                        <span>Kelola Foto</span>
+                                        <Upload className="w-3 h-3" />
+                                        <span>Foto</span>
+                                    </button>
+                                    <button
+                                        onClick={() => handleOpenSpecModal(prod)}
+                                        className="py-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
+                                    >
+                                        <SlidersHorizontal className="w-3 h-3" />
+                                        <span>Spec</span>
                                     </button>
                                 </div>
                             </div>
@@ -452,6 +504,16 @@ export default function ProductCurationIndex({
                     </div>
                 </div>
             )}
+
+            <SpecEditorModal
+                isOpen={isSpecModalOpen}
+                product={specProduct}
+                specPresets={specPresets}
+                onClose={() => {
+                    setIsSpecModalOpen(false);
+                    setSpecProduct(null);
+                }}
+            />
         </EcommerceLayout>
     );
 }

@@ -5,6 +5,7 @@ namespace App\Livewire\Zoffline\Ecommerce;
 use App\Models\BusinessUnit;
 use App\Models\ProductAccurate;
 use App\Models\Warehouse;
+use App\Support\ProductSpecificationHelper;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -16,45 +17,7 @@ class ProductCuration extends Component
 {
     use WithPagination, WithFileUploads;
 
-    public const SPEC_PRESETS = [
-        'smartphone' => [
-            'Layar',
-            'Chipset / Prosesor',
-            'RAM & Memori',
-            'Kamera Belakang',
-            'Kamera Depan',
-            'Baterai & Pengisian',
-            'Jaringan & SIM',
-            'Sistem Operasi',
-            'Fitur Unggulan',
-        ],
-        'smartwatch' => [
-            'Ukuran & Layar',
-            'Material Bodi',
-            'Sensor Kesehatan',
-            'Ketahanan Air',
-            'Daya Tahan Baterai',
-            'Konektivitas',
-            'Kompatibilitas',
-        ],
-        'tablet' => [
-            'Layar',
-            'Chipset / Prosesor',
-            'RAM & Memori',
-            'Kamera',
-            'Audio / Speaker',
-            'Baterai & Pengisian',
-            'Dukungan Aksesoris',
-        ],
-        'aksesoris' => [
-            'Tipe Produk',
-            'Material',
-            'Kompatibilitas',
-            'Konektivitas / Port',
-            'Fitur Utama',
-            'Isi Dalam Box',
-        ],
-    ];
+    public const SPEC_PRESETS = ProductSpecificationHelper::PRESETS;
 
     public string $search = '';
     public ?int $selectedBusinessUnitId = null;
@@ -389,35 +352,14 @@ class ProductCuration extends Component
             $specsDict[$k] = $v;
         }
 
-        $cleanDesc = trim($this->editDescription);
-        $descToSave = $cleanDesc !== '' ? $cleanDesc : null;
-        $specsToSave = empty($specsDict) ? null : $specsDict;
+        $copiedCount = ProductSpecificationHelper::saveForProductAndTargets(
+            (int) $this->specProductId,
+            $this->editDescription,
+            $specsDict,
+            $this->selectedTargetIds,
+            $this->alsoCopyDescription
+        );
 
-        $targetIds = array_values(array_unique(array_filter(
-            array_map('intval', $this->selectedTargetIds),
-            fn($id) => $id > 0 && $id !== $this->specProductId
-        )));
-
-        DB::transaction(function () use ($descToSave, $specsToSave, $targetIds) {
-            ProductAccurate::where('id', $this->specProductId)->update([
-                'description' => $descToSave,
-                'specifications' => $specsToSave !== null ? json_encode($specsToSave, JSON_UNESCAPED_UNICODE) : null,
-                'updated_at' => now(),
-            ]);
-
-            if (!empty($targetIds)) {
-                $targetUpdate = [
-                    'specifications' => $specsToSave !== null ? json_encode($specsToSave, JSON_UNESCAPED_UNICODE) : null,
-                    'updated_at' => now(),
-                ];
-                if ($this->alsoCopyDescription && $descToSave !== null) {
-                    $targetUpdate['description'] = $descToSave;
-                }
-                ProductAccurate::whereIn('id', $targetIds)->update($targetUpdate);
-            }
-        });
-
-        $copiedCount = count($targetIds);
         $msg = $copiedCount > 0
             ? "Spesifikasi tersimpan & disalin ke {$copiedCount} SKU varian lain!"
             : 'Spesifikasi produk berhasil disimpan!';
@@ -428,103 +370,32 @@ class ProductCuration extends Component
 
     protected function loadCopySourceOptions(): void
     {
-        $query = ProductAccurate::with('businessUnit:id,name,code')
-            ->where('id', '!=', (int) $this->specProductId)
-            ->whereNotNull('specifications');
-
-        $s = trim($this->copySourceSearch);
-        if ($s !== '') {
-            $tokens = array_slice(array_values(array_filter(preg_split('/\s+/', $s) ?: [])), 0, 5);
-            foreach ($tokens as $tok) {
-                $like = '%' . mb_strtolower($tok) . '%';
-                $query->where(function ($q) use ($like) {
-                    $q->whereRaw('LOWER(name) LIKE ?', [$like])
-                        ->orWhereRaw('LOWER(item_no) LIKE ?', [$like]);
-                });
-            }
-        } elseif ($this->specProduct && trim((string) $this->specProduct->brandName) !== '') {
-            $query->orderByRaw('CASE WHEN brandName = ? THEN 0 ELSE 1 END ASC', [$this->specProduct->brandName]);
-        }
-
-        $this->copySourceOptions = $query->orderByDesc('updated_at')
-            ->take(10)
-            ->get()
-            ->filter(fn(ProductAccurate $p) => !empty($p->getEffectiveSpecifications()))
-            ->map(fn(ProductAccurate $p) => [
-                'id' => $p->id,
-                'name' => $p->name,
-                'item_no' => $p->item_no,
-                'bu_code' => $p->businessUnit?->code,
-                'spec_count' => count($p->getEffectiveSpecifications()),
-            ])
-            ->values()
-            ->all();
+        $this->copySourceOptions = ProductSpecificationHelper::searchCopySources(
+            $this->specProductId ? (int) $this->specProductId : null,
+            $this->copySourceSearch,
+            $this->specProduct?->brandName,
+            10
+        );
     }
 
     protected function loadVariantTargetOptions(): void
     {
-        $s = trim($this->variantTargetSearch);
-        if ($s === '' || !$this->specProductId) {
+        if (!$this->specProductId) {
             $this->variantTargetOptions = [];
             return;
         }
 
-        $query = ProductAccurate::with('businessUnit:id,name,code')
-            ->where('id', '!=', (int) $this->specProductId);
-
-        $tokens = array_slice(array_values(array_filter(preg_split('/\s+/', $s) ?: [])), 0, 6);
-        foreach ($tokens as $tok) {
-            $like = '%' . mb_strtolower($tok) . '%';
-            $query->where(function ($q) use ($like) {
-                $q->whereRaw('LOWER(name) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(item_no) LIKE ?', [$like]);
-            });
-        }
-
-        $currentBuId = $this->specProduct?->business_unit_id;
-        if ($currentBuId) {
-            $query->orderByRaw('CASE WHEN business_unit_id = ? THEN 0 ELSE 1 END ASC', [$currentBuId]);
-        }
-
-        $this->variantTargetOptions = $query->orderBy('name')
-            ->take(40)
-            ->get()
-            ->map(function (ProductAccurate $p) {
-                $specCount = count($p->getEffectiveSpecifications());
-                return [
-                    'id' => $p->id,
-                    'name' => $p->name,
-                    'item_no' => $p->item_no,
-                    'bu_code' => $p->businessUnit?->code,
-                    'bu_name' => $p->businessUnit?->name,
-                    'has_specs' => $specCount > 0,
-                    'spec_count' => $specCount,
-                ];
-            })
-            ->values()
-            ->all();
+        $this->variantTargetOptions = ProductSpecificationHelper::searchVariantTargets(
+            (int) $this->specProductId,
+            $this->variantTargetSearch,
+            $this->specProduct?->business_unit_id,
+            40
+        );
     }
 
-    /**
-     * Ekstrak kata kunci dasar model HP/produk dari nama SKU (menghapus kapasitas memori, warna umum, tag second/garansi)
-     * agar otomatis menemukan seluruh varian warna & memori produk yang sama.
-     */
     protected function extractBaseModelSearch(string $rawName): string
     {
-        $upper = strtoupper(trim($rawName));
-        if ($upper === '') {
-            return '';
-        }
-
-        $cleaned = preg_replace('/\b(HP\s*2ND|SECOND|2ND|RESMI|INTER|IBOX|TAM|GARANSI|NEW|BARU)\b/i', ' ', $upper) ?? $upper;
-        $cleaned = preg_replace('/\b\d+\s*\/\s*\d+\s*(GB|TB)\b/i', ' ', $cleaned) ?? $cleaned;
-        $cleaned = preg_replace('/\b\d+\s*(GB|TB|MB)\b/i', ' ', $cleaned) ?? $cleaned;
-        $cleaned = preg_replace('/\b(BLACK|WHITE|SILVER|GOLD|BLUE|RED|GREEN|PINK|PURPLE|YELLOW|ORANGE|GRAY|GREY|MIDNIGHT|STARLIGHT|SAGE|GRAPHITE|TITANIUM|NATURAL|DESERT|ULTRAMARINE|TEAL|CORAL|LAVENDER|CREAM|MINT|HITAM|PUTIH|BIRU|MERAH|HIJAU|UNGU)\b/i', ' ', $cleaned) ?? $cleaned;
-        $cleaned = preg_replace('/[-_|\/]+/', ' ', $cleaned) ?? $cleaned;
-        $cleaned = preg_replace('/\s+/', ' ', trim($cleaned)) ?? '';
-
-        $words = array_values(array_filter(explode(' ', $cleaned)));
-        return implode(' ', array_slice($words, 0, 4));
+        return ProductSpecificationHelper::extractBaseModelSearch($rawName);
     }
 
     public function render()

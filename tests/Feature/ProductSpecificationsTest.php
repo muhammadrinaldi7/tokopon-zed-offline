@@ -11,6 +11,8 @@ use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 class ProductSpecificationsTest extends TestCase
@@ -198,5 +200,96 @@ class ProductSpecificationsTest extends TestCase
             ->assertJsonPath('data.description', 'iPhone 15 dengan Dynamic Island dan port USB-C.')
             ->assertJsonPath('data.specifications.Kamera Belakang', '48MP + 12MP Ultra Wide')
             ->assertJsonCount(3, 'data.specification_items');
+    }
+
+    public function test_crm_inertia_products_can_save_and_copy_specifications_and_filter(): void
+    {
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+        $perm = Permission::firstOrCreate(['name' => 'access-cs-chat', 'guard_name' => 'web']);
+        $this->adminUser->givePermissionTo($perm);
+
+        $skuBlack = ProductAccurate::create([
+            'accurate_id' => 'ACC-CRM-1',
+            'database_source' => 'syihab',
+            'item_no' => 'CRM-S24-BLK',
+            'name' => 'SAMSUNG S24 ULTRA 256GB TITANIUM BLACK RESMI',
+            'brandName' => 'SAMSUNG',
+            'categoryName' => 'SMARTPHONE',
+            'business_unit_id' => $this->retailBu->id,
+            'base_price' => 18999000,
+            'has_sn' => false,
+        ]);
+
+        $skuGray = ProductAccurate::create([
+            'accurate_id' => 'ACC-CRM-2',
+            'database_source' => 'syihab',
+            'item_no' => 'CRM-S24-GRY',
+            'name' => 'SAMSUNG S24 ULTRA 512GB TITANIUM GRAY RESMI',
+            'brandName' => 'SAMSUNG',
+            'categoryName' => 'SMARTPHONE',
+            'business_unit_id' => $this->retailBu->id,
+            'base_price' => 20999000,
+            'has_sn' => false,
+        ]);
+
+        WarehouseStock::create([
+            'variant_id' => $skuBlack->id,
+            'variant_type' => ProductAccurate::class,
+            'warehouse_id' => $this->retailWh->id,
+            'stock' => 2,
+        ]);
+
+        WarehouseStock::create([
+            'variant_id' => $skuGray->id,
+            'variant_type' => ProductAccurate::class,
+            'warehouse_id' => $this->retailWh->id,
+            'stock' => 1,
+        ]);
+
+        // 1. Buka halaman CRM /crm/products dan pastikan Inertia page & specPresets dikirim
+        $indexResp = $this->actingAs($this->adminUser)->get('/crm/products');
+        $indexResp->assertStatus(200);
+
+        // 2. Endpoint JSON target varian sejenis otomatis mendeteksi S24 Ultra 512GB Gray
+        $targetsResp = $this->actingAs($this->adminUser)
+            ->getJson("/crm/products/{$skuBlack->id}/spec-targets?auto=1");
+        $targetsResp->assertStatus(200)
+            ->assertJsonFragment(['id' => $skuGray->id, 'has_specs' => false]);
+
+        // 3. Simpan spesifikasi pada skuBlack dan salin sekaligus ke skuGray
+        $saveResp = $this->actingAs($this->adminUser)
+            ->postJson("/crm/products/{$skuBlack->id}/specifications", [
+                'description' => 'Flagship Galaxy AI dengan S-Pen terintegrasi.',
+                'rows' => [
+                    ['key' => 'Layar', 'value' => '6.8" Dynamic AMOLED 2X 120Hz'],
+                    ['key' => 'Chipset / Prosesor', 'value' => 'Snapdragon 8 Gen 3'],
+                ],
+                'target_ids' => [$skuGray->id],
+                'also_copy_description' => true,
+            ]);
+
+        $saveResp->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('copied_count', 1)
+            ->assertJsonPath('specifications.Layar', '6.8" Dynamic AMOLED 2X 120Hz');
+
+        $this->assertSame('Snapdragon 8 Gen 3', $skuBlack->fresh()->specifications['Chipset / Prosesor']);
+        $this->assertSame('Snapdragon 8 Gen 3', $skuGray->fresh()->specifications['Chipset / Prosesor']);
+        $this->assertSame('Flagship Galaxy AI dengan S-Pen terintegrasi.', $skuGray->fresh()->description);
+
+        // 4. Endpoint JSON spec-sources memunculkan skuBlack sebagai sumber salinan
+        $sourcesResp = $this->actingAs($this->adminUser)
+            ->getJson("/crm/products/spec-sources?search=S24&exclude_id={$skuGray->id}");
+        $sourcesResp->assertStatus(200)
+            ->assertJsonFragment(['id' => $skuBlack->id, 'spec_count' => 2]);
+
+        // 5. Validasi error 422 jika salah satu key/value kosong
+        $invalidResp = $this->actingAs($this->adminUser)
+            ->postJson("/crm/products/{$skuBlack->id}/specifications", [
+                'rows' => [
+                    ['key' => 'Baterai', 'value' => ''],
+                ],
+            ]);
+        $invalidResp->assertStatus(422);
     }
 }
