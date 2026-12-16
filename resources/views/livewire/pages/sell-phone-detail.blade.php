@@ -84,6 +84,18 @@
 
         {{-- Harga --}}
         <div class="p-6 md:p-8">
+            {{-- Catatan Nego Harga --}}
+            <div class="mb-6">
+                <p class="text-xs font-black text-neutral-400 uppercase tracking-widest mb-2">Catatan Nego Harga</p>
+                @if (filled(trim((string) $sellPhone->catatan_harga)))
+                    <div class="p-3.5 bg-amber-50 border border-amber-200 rounded-xl">
+                        <p class="text-sm font-semibold text-amber-950 whitespace-pre-line">{{ $sellPhone->catatan_harga }}</p>
+                    </div>
+                @else
+                    <p class="text-sm font-medium text-neutral-400">-</p>
+                @endif
+            </div>
+
             <p class="text-xs font-black text-neutral-400 uppercase tracking-widest mb-2">Penawaran Harga Toko</p>
             @if ($sellPhone->appraised_value)
                 <h2 class="text-4xl font-black text-emerald-600">Rp
