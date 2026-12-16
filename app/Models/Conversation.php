@@ -15,6 +15,7 @@ class Conversation extends Model
         'guest_phone',
         'push_token',
         'product_accurate_id',
+        'product_serial_number_id',
         'closing_status',
         'closing_amount',
         'closing_notes',
@@ -60,6 +61,11 @@ class Conversation extends Model
     public function productAccurate()
     {
         return $this->belongsTo(ProductAccurate::class);
+    }
+
+    public function productSerialNumber()
+    {
+        return $this->belongsTo(ProductSerialNumber::class, 'product_serial_number_id');
     }
 
     public function messages()

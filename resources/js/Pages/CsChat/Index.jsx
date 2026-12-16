@@ -128,6 +128,25 @@ export default function CsChatIndex({
         };
     }, [activeConv?.id]);
 
+    // Hidrasi IMEI penuh khusus CS CRM jika event WebSocket hanya membawa masked_imei + unit_id
+    const hydrateFullUnitInfoForMessage = async (msgId, unitId) => {
+        if (!msgId || !unitId) return;
+        try {
+            const res = await axios.get(`/crm/chat/unit-info/${unitId}`);
+            if (res.data?.success && res.data.product) {
+                setActiveMessages((prev) =>
+                    prev.map((m) =>
+                        parseInt(m.id) === parseInt(msgId)
+                            ? { ...m, product: res.data.product }
+                            : m
+                    )
+                );
+            }
+        } catch (err) {
+            // abaikan gagal hidrasi opsional
+        }
+    };
+
     // WebSocket real-time subscription untuk percakapan aktif
     useEffect(() => {
         if (!activeConv?.id || !window.Echo) return;
@@ -168,6 +187,10 @@ export default function CsChatIndex({
                         },
                     ];
                 });
+
+                if (e.id && e.product?.unit_id && !e.product?.imei) {
+                    hydrateFullUnitInfoForMessage(e.id, e.product.unit_id);
+                }
             }
         };
 
@@ -229,6 +252,10 @@ export default function CsChatIndex({
                         },
                     ];
                 });
+
+                if (e.id && e.product?.unit_id && !e.product?.imei) {
+                    hydrateFullUnitInfoForMessage(e.id, e.product.unit_id);
+                }
             }
 
             // Update status & posisi percakapan di daftar sidebar
@@ -566,6 +593,30 @@ export default function CsChatIndex({
 
         // Clear product attachment
         setSelectedProduct(null);
+
+        if (sentMsg.product && activeConv?.id) {
+            setActiveConv((prev) =>
+                prev
+                    ? {
+                          ...prev,
+                          product: {
+                              id: sentMsg.product.id,
+                              unit_id: sentMsg.product.unit_id || null,
+                              unit_code: sentMsg.product.unit_code || null,
+                              imei: sentMsg.product.imei || null,
+                              masked_imei: sentMsg.product.masked_imei || null,
+                              name: sentMsg.product.name,
+                              itemNo: sentMsg.product.item_no || prev.product?.itemNo || null,
+                              brand: sentMsg.product.brand || '',
+                              price: sentMsg.product.formatted_price || sentMsg.product.price_label || '',
+                              numericPrice: sentMsg.product.price,
+                              warehouseName: sentMsg.product.warehouse_name || null,
+                              batteryHealth: sentMsg.product.battery_health || null,
+                          },
+                      }
+                    : prev
+            );
+        }
     };
 
     // Kirim form permintaan No. WA & Data Order ke chat pelanggan
@@ -782,6 +833,8 @@ export default function CsChatIndex({
                 <ProductPickerModal
                     isOpen={isProductPickerOpen}
                     onClose={() => setIsProductPickerOpen(false)}
+                    activeBusinessUnitId={activeConv?.businessUnitId || null}
+                    activeBusinessUnitName={activeConv?.businessUnitName || null}
                     onSelectProduct={(product) => {
                         setSelectedProduct(product);
                         setIsProductPickerOpen(false);

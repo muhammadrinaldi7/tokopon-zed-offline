@@ -16,6 +16,7 @@ class Message extends Model implements HasMedia
         'sender_type',
         'message',
         'product_accurate_id',
+        'product_serial_number_id',
         'metadata',
         'read_at',
     ];
@@ -43,6 +44,11 @@ class Message extends Model implements HasMedia
     public function productAccurate()
     {
         return $this->belongsTo(ProductAccurate::class, 'product_accurate_id');
+    }
+
+    public function productSerialNumber()
+    {
+        return $this->belongsTo(ProductSerialNumber::class, 'product_serial_number_id');
     }
 
     public function isFromGuest(): bool

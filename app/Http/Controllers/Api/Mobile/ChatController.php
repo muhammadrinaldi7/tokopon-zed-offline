@@ -6,14 +6,24 @@ use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\ProductAccurate;
+use App\Models\ProductSerialNumber;
+use App\Services\ChatProductService;
 use App\Support\InputSanitizer;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class ChatController extends Controller
 {
+    protected ChatProductService $chatProductService;
+
+    public function __construct(ChatProductService $chatProductService)
+    {
+        $this->chatProductService = $chatProductService;
+    }
+
     /**
      * Resolves authenticated user reliably for mobile API (Sanctum Bearer token) and web session.
      */
@@ -23,82 +33,25 @@ class ChatController extends Controller
     }
 
     /**
-     * Auto-deteksi Unit Usaha (BU) secara cerdas hanya jika ada konteks produk yang ditag.
+     * Auto-deteksi Unit Usaha (BU) secara cerdas hanya jika ada konteks produk/unit yang ditag.
      * Chat umum tanpa konteks produk dibiarkan NULL ('Umum') agar tidak salah kamar.
      */
-    protected function resolveBusinessUnitIdFromProduct(?int $productAccurateId): ?int
+    protected function resolveBusinessUnitIdFromProduct(?int $productAccurateId, ?ProductSerialNumber $unit = null): ?int
     {
-        if (!$productAccurateId) {
-            return null;
-        }
-
-        $product = ProductAccurate::select('id', 'name', 'categoryName', 'is_second')->find($productAccurateId);
-        if (!$product) {
-            return null;
-        }
-
-        $isSecond = (bool) ($product->is_second ?? false)
-            || str_contains(strtoupper((string) ($product->categoryName ?? '')), 'SECOND')
-            || str_contains(strtoupper((string) ($product->name ?? '')), 'SECOND')
-            || str_contains(strtoupper((string) ($product->name ?? '')), '2ND');
-
-        if ($isSecond) {
-            return \App\Models\BusinessUnit::where('is_active', true)
-                ->where(function ($q) {
-                    $q->where('mobile_category', 'SECOND')
-                        ->orWhereRaw("LOWER(COALESCE(code, '')) IN ('second', 'gsk')")
-                        ->orWhere('name', 'like', '%Second%')
-                        ->orWhere('name', 'like', '%GSK%');
-                })
-                ->value('id');
-        }
-
-        return \App\Models\BusinessUnit::where('is_active', true)
-            ->where(function ($q) {
-                $q->whereNull('mobile_category')
-                    ->orWhere('mobile_category', '!=', 'SECOND');
-            })
-            ->orderBy('id')
-            ->value('id');
+        $product = $productAccurateId ? ProductAccurate::with('businessUnit')->find($productAccurateId) : null;
+        return $this->chatProductService->resolveBusinessUnitId($product, $unit);
     }
 
     /**
-     * Helper untuk memformat objek produk konsisten untuk mobile app dan kartu chat Shopee-style.
+     * Helper untuk memformat objek produk/unit untuk mobile app & web customer (IMEI selalu disensor).
      */
-    protected function formatProduct(?ProductAccurate $product): ?array
-    {
-        if (!$product) {
-            return null;
-        }
-
-        $imageUrl = null;
-        if ($product->product && $product->product->hasMedia('cover')) {
-            $imageUrl = $product->product->getFirstMediaUrl('cover');
-        } elseif ($product->productVariants && $product->productVariants->isNotEmpty()) {
-            $firstVariant = $product->productVariants->first();
-            if ($firstVariant && $firstVariant->hasMedia('variant_image')) {
-                $imageUrl = $firstVariant->getFirstMediaUrl('variant_image');
-            }
-        }
-
-        if (!$imageUrl) {
-            $imageUrl = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
-        }
-
-        return [
-            'id' => $product->id,
-            'accurate_id' => $product->id,
-            'item_no' => $product->item_no,
-            'name' => $product->name,
-            'brand' => $product->brandName ?? 'Gadget',
-            'category' => $product->categoryName ?? 'Gadget',
-            'price' => (float) $product->base_price,
-            'formatted_price' => 'Rp ' . number_format($product->base_price, 0, ',', '.'),
-            'thumbnail' => $imageUrl,
-            'image_url' => $imageUrl,
-            'total_stock' => (int) ($product->warehouseStocks?->sum('stock') ?? 0),
-            'is_second' => (bool) ($product->is_second ?? false),
-        ];
+    protected function formatProduct(
+        ?ProductAccurate $product,
+        ?ProductSerialNumber $unit = null,
+        ?array $metadata = null,
+        ?array $precomputed = null
+    ): ?array {
+        return $this->chatProductService->formatProductPayload($product, $unit, $metadata, 'customer', $precomputed);
     }
 
     /**
@@ -123,9 +76,14 @@ class ChatController extends Controller
             ? preg_replace('/[^0-9+]/', '', (string) $request->input('guest_phone'))
             : null;
         $pushToken = $request->input('push_token');
-        $productAccurateId = $request->input('product_accurate_id') ?: $request->input('product_id');
+        $selection = $this->chatProductService->resolveSelectionFromInput(
+            $request->only(['unit_id', 'product_serial_number_id', 'product_accurate_id', 'product_id'])
+        );
+        $productAccurateId = $selection['product_accurate_id'];
+        $productSerialNumberId = $selection['unit_id'];
+        $hasConvSnCol = $this->chatProductService->hasConversationSerialColumn();
         $businessUnitId = $request->input('business_unit_id')
-            ?: $this->resolveBusinessUnitIdFromProduct($productAccurateId ? (int) $productAccurateId : null);
+            ?: $this->chatProductService->resolveBusinessUnitId($selection['product'], $selection['unit']);
 
         // Tangkap metadata atribusi UTM / Jangkauan iklan (First-Touch, nullable)
         $cleanAttr = static function ($val, int $maxLen, bool $lower = false): ?string {
@@ -183,15 +141,22 @@ class ChatController extends Controller
                     'guest_token' => $guestToken,
                     'business_unit_id' => $businessUnitId,
                     'product_accurate_id' => $productAccurateId,
+                    ...($hasConvSnCol ? ['product_serial_number_id' => $productSerialNumberId] : []),
                     'push_token' => $pushToken,
                     'status' => 'open',
                 ], $attributionData));
                 $this->sendAutoGreeting($conversation);
             } else {
                 $updateData = [];
-                // Update konteks produk jika ada pertanyaan tentang produk baru
+                // Update konteks produk/unit jika ada pertanyaan tentang produk atau IMEI baru
                 if ($productAccurateId && $conversation->product_accurate_id != $productAccurateId) {
                     $updateData['product_accurate_id'] = $productAccurateId;
+                    if ($hasConvSnCol && $productSerialNumberId === null) {
+                        $updateData['product_serial_number_id'] = null;
+                    }
+                }
+                if ($hasConvSnCol && $productSerialNumberId && $conversation->product_serial_number_id != $productSerialNumberId) {
+                    $updateData['product_serial_number_id'] = $productSerialNumberId;
                 }
                 if ($businessUnitId && $conversation->business_unit_id != $businessUnitId) {
                     $updateData['business_unit_id'] = $businessUnitId;
@@ -239,6 +204,7 @@ class ChatController extends Controller
                     'push_token' => $pushToken,
                     'business_unit_id' => $businessUnitId,
                     'product_accurate_id' => $productAccurateId,
+                    ...($hasConvSnCol ? ['product_serial_number_id' => $productSerialNumberId] : []),
                     'status' => 'open',
                 ], $attributionData));
                 $this->sendAutoGreeting($conversation);
@@ -247,7 +213,14 @@ class ChatController extends Controller
                 if ($guestName && $conversation->guest_name !== $guestName) $updateData['guest_name'] = $guestName;
                 if ($guestPhone && $conversation->guest_phone !== $guestPhone) $updateData['guest_phone'] = $guestPhone;
                 if (!empty($pushToken) && $conversation->push_token !== $pushToken) $updateData['push_token'] = $pushToken;
-                if ($productAccurateId) $updateData['product_accurate_id'] = $productAccurateId;
+                if ($productAccurateId) {
+                    $updateData['product_accurate_id'] = $productAccurateId;
+                    if ($hasConvSnCol) {
+                        $updateData['product_serial_number_id'] = $productSerialNumberId;
+                    }
+                } elseif ($hasConvSnCol && $productSerialNumberId) {
+                    $updateData['product_serial_number_id'] = $productSerialNumberId;
+                }
                 if ($businessUnitId && $conversation->business_unit_id != $businessUnitId) $updateData['business_unit_id'] = $businessUnitId;
                 foreach ($attributionData as $k => $v) {
                     if (empty($conversation->{$k})) {
@@ -270,11 +243,18 @@ class ChatController extends Controller
             // Jangan gagalkan init chat jika tabel pipeline belum dimigrasi
         }
 
-        // Informasi konteks produk jika ada
+        // Informasi konteks produk/unit jika ada
         $productInfo = null;
-        if ($conversation->product_accurate_id) {
-            $product = ProductAccurate::with(['product', 'productVariants'])->find($conversation->product_accurate_id);
-            $productInfo = $this->formatProduct($product);
+        if ($selection['matched']) {
+            $productInfo = $this->formatProduct($selection['product'], $selection['unit']);
+        } elseif ($conversation->product_accurate_id || ($hasConvSnCol && $conversation->product_serial_number_id)) {
+            $convProduct = $conversation->product_accurate_id
+                ? ProductAccurate::with(ChatProductService::productEagerRelations())->find($conversation->product_accurate_id)
+                : null;
+            $convUnit = ($hasConvSnCol && $conversation->product_serial_number_id)
+                ? ProductSerialNumber::with(ChatProductService::unitEagerRelations())->find($conversation->product_serial_number_id)
+                : null;
+            $productInfo = $this->formatProduct($convProduct, $convUnit);
         }
 
         return response()->json([
@@ -310,12 +290,33 @@ class ChatController extends Controller
 
         $perPage = min((int) ($request->query('per_page', 30)), 100);
 
+        $withRelations = [
+            'media',
+            'productAccurate.businessUnit',
+            'productAccurate.media',
+            'productAccurate.product.media',
+            'productAccurate.productVariants.media',
+            'productAccurate.secondProductVariants.media',
+            'productAccurate.warehouseStocks',
+        ];
+        $hasMsgSnCol = $this->chatProductService->hasMessageSerialColumn();
+        if ($hasMsgSnCol) {
+            $withRelations[] = 'productSerialNumber.warehouse';
+            $withRelations[] = 'productSerialNumber.businessUnit';
+        }
+
         $messages = Message::where('conversation_id', $conversationId)
-            ->with(['media', 'productAccurate.product', 'productAccurate.productVariants'])
+            ->with($withRelations)
             ->latest()
             ->paginate($perPage);
 
-        $data = $messages->getCollection()->map(function ($msg) {
+        $msgProducts = $messages->getCollection()->pluck('productAccurate')->filter();
+        $msgUnits = $hasMsgSnCol
+            ? $messages->getCollection()->pluck('productSerialNumber')->filter()
+            : collect();
+        $precomputed = $this->chatProductService->buildPrecomputedContext($msgProducts, $msgUnits);
+
+        $data = $messages->getCollection()->map(function ($msg) use ($hasMsgSnCol, $precomputed) {
             $attachmentUrls = [];
             foreach ($msg->getMedia('attachments') as $media) {
                 $attachmentUrls[] = [
@@ -328,7 +329,8 @@ class ChatController extends Controller
                 ];
             }
 
-            $productData = $this->formatProduct($msg->productAccurate);
+            $msgUnit = $hasMsgSnCol ? $msg->productSerialNumber : null;
+            $productData = $this->formatProduct($msg->productAccurate, $msgUnit, $msg->metadata ?? null, $precomputed);
             $attachmentUrl = !empty($attachmentUrls) ? $attachmentUrls[0]['url'] : null;
 
             return [
@@ -340,9 +342,10 @@ class ChatController extends Controller
                 'product_reference' => $productData,
                 'product_id' => $msg->product_accurate_id,
                 'product_accurate_id' => $msg->product_accurate_id,
+                'unit_id' => $productData['unit_id'] ?? ($hasMsgSnCol ? $msg->product_serial_number_id : null),
                 'attachment_url' => $attachmentUrl,
                 'attachments' => $attachmentUrls,
-                'metadata' => $msg->metadata ?? null,
+                'metadata' => $this->chatProductService->sanitizeMetadataForAudience($msg->metadata ?? null, 'customer'),
                 'read_at' => $msg->read_at?->toIso8601String(),
                 'is_read' => !is_null($msg->read_at),
                 'created_at' => $msg->created_at?->toIso8601String(),
@@ -378,20 +381,28 @@ class ChatController extends Controller
 
         $request->validate([
             'message' => 'nullable|string|max:2000',
-            'product_accurate_id' => 'nullable',
-            'product_id' => 'nullable',
+            'product_accurate_id' => 'nullable|integer',
+            'product_id' => 'nullable|integer',
+            'unit_id' => 'nullable|integer',
+            'product_serial_number_id' => 'nullable|integer',
             'attachment' => 'nullable|file|mimes:jpeg,png,jpg,webp,pdf|max:5120',
         ]);
 
-        $productAccurateId = $request->input('product_accurate_id') ?: $request->input('product_id');
+        $selection = $this->chatProductService->resolveSelectionFromInput(
+            $request->only(['unit_id', 'product_serial_number_id', 'product_accurate_id', 'product_id'])
+        );
+        $productAccurateId = $selection['product_accurate_id'];
+        $productSerialNumberId = $selection['unit_id'];
 
         $rawMessage = $request->input('message');
         $cleanMessage = InputSanitizer::cleanMessage($rawMessage, 2000);
 
-        if ($cleanMessage === '' && !$request->hasFile('attachment') && !$productAccurateId) {
+        if ($cleanMessage === '' && !$request->hasFile('attachment') && !$selection['matched']) {
             return response()->json([
                 'success' => false,
-                'message' => 'Pesan teks, tag produk, atau lampiran wajib disertakan.',
+                'message' => $selection['requested']
+                    ? 'Produk atau unit yang dipilih tidak ditemukan.'
+                    : 'Pesan teks, tag produk/unit, atau lampiran wajib disertakan.',
             ], 422);
         }
 
@@ -407,22 +418,46 @@ class ChatController extends Controller
             }
         }
 
+        $hasMsgSnCol = $this->chatProductService->hasMessageSerialColumn();
+        $hasConvSnCol = $this->chatProductService->hasConversationSerialColumn();
+        $hasMetaCol = Schema::hasColumn('messages', 'metadata');
+
+        $messageMetadata = null;
+        if ($hasMetaCol && $selection['matched']) {
+            $messageMetadata = $this->chatProductService->buildMessageProductMetadata(
+                $selection['product'],
+                $selection['unit']
+            );
+        }
+
         $message = Message::create([
             'conversation_id' => $conversation->id,
             'user_id' => $user?->id,
             'sender_type' => $senderType,
             'product_accurate_id' => $productAccurateId,
+            ...($hasMsgSnCol ? ['product_serial_number_id' => $productSerialNumberId] : []),
+            ...($messageMetadata !== null ? ['metadata' => $messageMetadata] : []),
             'message' => $cleanMessage,
         ]);
 
-        // Auto-Label Unit Usaha (BU) dari konteks produk yang ditag pada pesan (tanpa memaksa jika chat umum)
+        // Sinkronkan konteks produk, unit IMEI, dan Unit Usaha pada percakapan setiap ada pesan bertag produk/unit
         $resolvedMsgBuId = $request->input('business_unit_id')
-            ?: $this->resolveBusinessUnitIdFromProduct($productAccurateId ? (int) $productAccurateId : null);
+            ?: $this->chatProductService->resolveBusinessUnitId($selection['product'], $selection['unit']);
+        $convUpdates = [];
         if ($resolvedMsgBuId && $conversation->business_unit_id != $resolvedMsgBuId) {
-            $conversation->update([
-                'business_unit_id' => $resolvedMsgBuId,
-                ...($productAccurateId ? ['product_accurate_id' => $productAccurateId] : []),
-            ]);
+            $convUpdates['business_unit_id'] = $resolvedMsgBuId;
+        }
+        if ($productAccurateId && $conversation->product_accurate_id != $productAccurateId) {
+            $convUpdates['product_accurate_id'] = $productAccurateId;
+            if ($hasConvSnCol && $productSerialNumberId === null) {
+                $convUpdates['product_serial_number_id'] = null;
+            }
+        }
+        if ($hasConvSnCol && $productSerialNumberId && $conversation->product_serial_number_id != $productSerialNumberId) {
+            $convUpdates['product_serial_number_id'] = $productSerialNumberId;
+        }
+        if (!empty($convUpdates)) {
+            $conversation->update($convUpdates);
             try {
                 app(\App\Services\CrmPipelineService::class)->syncLeadFromConversation($conversation);
             } catch (\Throwable $e) {
@@ -460,9 +495,12 @@ class ChatController extends Controller
         }
 
         $productData = null;
-        if ($message->product_accurate_id) {
-            $product = ProductAccurate::with(['product', 'productVariants'])->find($message->product_accurate_id);
-            $productData = $this->formatProduct($product);
+        if ($selection['matched'] || $message->product_accurate_id || ($hasMsgSnCol && $message->product_serial_number_id)) {
+            $productData = $this->formatProduct(
+                $selection['product'],
+                $selection['unit'],
+                $message->metadata ?? null
+            );
         }
 
         // Jika pengirim adalah CS/Admin, kirimkan push notification ke HP pelanggan
@@ -488,18 +526,11 @@ class ChatController extends Controller
             }
         }
 
-        // Broadcast event realtime untuk CRM CS dashboard / websocket listener (beserta kartu produk & lampiran)
+        // Broadcast event realtime untuk CRM CS dashboard / websocket listener (IMEI tetap disensor pada payload WS)
+        $sanitizedMetadata = $this->chatProductService->sanitizeMetadataForAudience($message->metadata ?? null, 'customer');
         try {
             $senderDisplayName = $user?->name ?: ($conversation->guest_name ?: 'Tamu');
-            $broadcastProduct = $productData ? [
-                'id' => $productData['id'] ?? $message->product_accurate_id,
-                'name' => $productData['name'] ?? '',
-                'brand' => $productData['brand'] ?? '',
-                'price' => $productData['formatted_price'] ?? ('Rp ' . number_format((float) ($productData['price'] ?? 0), 0, ',', '.')),
-                'formatted_price' => $productData['formatted_price'] ?? ('Rp ' . number_format((float) ($productData['price'] ?? 0), 0, ',', '.')),
-                'thumbnail' => $productData['thumbnail'] ?? $productData['image_url'] ?? '',
-                'image_url' => $productData['image_url'] ?? $productData['thumbnail'] ?? '',
-            ] : null;
+            $broadcastProduct = $productData;
 
             $broadcastAttachments = array_map(function ($att) {
                 $mime = (string) ($att['mime_type'] ?? '');
@@ -522,7 +553,8 @@ class ChatController extends Controller
                 senderType: $senderType,
                 id: (int) $message->id,
                 product: $broadcastProduct,
-                attachments: $broadcastAttachments
+                attachments: $broadcastAttachments,
+                metadata: $sanitizedMetadata
             ))->toOthers();
         } catch (\Throwable $e) {
             // broadcast fallback silently
@@ -541,9 +573,10 @@ class ChatController extends Controller
                 'product_reference' => $productData,
                 'product_id' => $message->product_accurate_id,
                 'product_accurate_id' => $message->product_accurate_id,
+                'unit_id' => $productData['unit_id'] ?? ($hasMsgSnCol ? $message->product_serial_number_id : null),
                 'attachment_url' => !empty($attachmentUrls) ? $attachmentUrls[0]['url'] : null,
                 'attachments' => $attachmentUrls,
-                'metadata' => $message->metadata ?? null,
+                'metadata' => $sanitizedMetadata,
                 'created_at' => $message->created_at?->toIso8601String(),
             ]
         ], 201);

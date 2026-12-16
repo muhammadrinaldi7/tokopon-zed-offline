@@ -66,19 +66,29 @@ export default function ChatStream({
 
     const messagesEndRef = useRef(null);
     const inputRef = useRef(null);
+    const fileInputRef = useRef(null);
     const menuRef = useRef(null);
     const qrPopoverRef = useRef(null);
+
+    const clearFileInput = () => {
+        if (fileInputRef.current) {
+            fileInputRef.current.value = '';
+        }
+    };
 
     // Auto scroll ke pesan terbawah
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages]);
 
-    // Tutup popover saat berpindah percakapan
+    // Tutup popover dan bersihkan draf input/lampiran saat berpindah percakapan agar tidak nyasar ke room lain
     useEffect(() => {
         setIsMenuOpen(false);
         setIsQuickReplyOpen(false);
         setQuickReplySearch('');
+        setInputText('');
+        setAttachment(null);
+        clearFileInput();
     }, [activeConv?.id]);
 
     // Click outside handler untuk Overflow Menu & Quick Reply Popover
@@ -207,8 +217,14 @@ export default function ChatStream({
         return () => URL.revokeObjectURL(url);
     }, [attachment]);
 
-    // Paste gambar langsung dari clipboard (Ctrl+V screenshot) ke kolom chat
+    // Paste gambar langsung dari clipboard (Ctrl+V screenshot) ke kolom chat.
+    // Abaikan bundle image/png jika clipboard membawa text/plain (misal copy sel Excel/Word/tabel web).
     const handlePaste = (e) => {
+        const plainText = e.clipboardData?.getData('text/plain') || '';
+        if (plainText.trim() !== '') {
+            return;
+        }
+
         const items = e.clipboardData?.items;
         if (!items) return;
         for (let i = 0; i < items.length; i++) {
@@ -257,6 +273,7 @@ export default function ChatStream({
 
         setInputText('');
         setAttachment(null);
+        clearFileInput();
         setIsQuickReplyOpen(false);
         if (onRemoveProduct) onRemoveProduct();
         setIsSending(true);
@@ -265,6 +282,9 @@ export default function ChatStream({
         formData.append('message', currentText);
         if (currentProd) {
             formData.append('product_accurate_id', currentProd.id);
+            if (currentProd.unit_id) {
+                formData.append('unit_id', currentProd.unit_id);
+            }
         }
         if (currentAtt) {
             formData.append('attachment', currentAtt);
@@ -586,7 +606,7 @@ export default function ChatStream({
 
                             {/* Product Attachment Card */}
                             {msg.product && (
-                                <div className="mb-1.5 p-2.5 bg-white border border-slate-200 rounded-xl shadow-2xs flex items-center gap-3 max-w-sm">
+                                <div className="mb-1.5 p-2.5 bg-white border border-slate-200 rounded-xl shadow-2xs flex items-start gap-3 max-w-sm">
                                     <img
                                         src={
                                             msg.product.thumbnail ||
@@ -597,23 +617,56 @@ export default function ChatStream({
                                         className="w-12 h-12 rounded-lg object-cover shrink-0 bg-slate-100 border border-slate-100"
                                     />
                                     <div className="min-w-0 flex-1">
-                                        {msg.product.brand && (
-                                            <span className="text-[10px] font-bold uppercase text-indigo-600 block">
-                                                {msg.product.brand}
-                                            </span>
-                                        )}
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            {msg.product.brand && (
+                                                <span className="text-[10px] font-bold uppercase text-indigo-600">
+                                                    {msg.product.brand}
+                                                </span>
+                                            )}
+                                            {msg.product.unit_code && (
+                                                <span className="px-1.5 py-0.2 rounded bg-indigo-50 border border-indigo-200 font-mono text-[9.5px] font-bold text-indigo-700">
+                                                    {msg.product.unit_code}
+                                                </span>
+                                            )}
+                                        </div>
                                         <p className="text-xs font-bold text-slate-900 truncate">
                                             {msg.product.name}
                                         </p>
-                                        <p className="text-xs font-extrabold text-emerald-600 mt-0.5">
-                                            {msg.product.formatted_price ||
-                                                (typeof msg.product.price === 'string' &&
-                                                msg.product.price.trim().toLowerCase().startsWith('rp')
-                                                    ? msg.product.price
-                                                    : `Rp ${Number(
-                                                          msg.product.price || 0
-                                                      ).toLocaleString('id-ID')}`)}
-                                        </p>
+                                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                            <p className="text-xs font-extrabold text-emerald-600">
+                                                {msg.product.formatted_price ||
+                                                    (typeof msg.product.price === 'string' &&
+                                                    msg.product.price.trim().toLowerCase().startsWith('rp')
+                                                        ? msg.product.price
+                                                        : `Rp ${Number(
+                                                              msg.product.price || 0
+                                                          ).toLocaleString('id-ID')}`)}
+                                            </p>
+                                            {msg.product.is_flash_sale && msg.product.formatted_original_price && (
+                                                <span className="text-[10px] text-slate-400 line-through">
+                                                    {msg.product.formatted_original_price}
+                                                </span>
+                                            )}
+                                        </div>
+                                        {(msg.product.imei || msg.product.masked_imei || msg.product.warehouse_name || msg.product.battery_health) && (
+                                            <div className="flex items-center gap-1.5 mt-1 flex-wrap text-[10px]">
+                                                {(msg.product.imei || msg.product.masked_imei) && (
+                                                    <span className="px-1.5 py-0.2 rounded bg-amber-50 border border-amber-200/80 font-mono font-bold text-amber-800">
+                                                        IMEI: {msg.product.imei || msg.product.masked_imei}
+                                                    </span>
+                                                )}
+                                                {msg.product.warehouse_name && (
+                                                    <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-medium">
+                                                        {msg.product.warehouse_name}
+                                                    </span>
+                                                )}
+                                                {msg.product.battery_health && (
+                                                    <span className="px-1.5 py-0.2 rounded bg-sky-50 border border-sky-200 text-sky-700 font-semibold">
+                                                        BH {msg.product.battery_health}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
                             )}
@@ -734,12 +787,24 @@ export default function ChatStream({
                                 className="w-7 h-7 rounded-lg object-cover"
                             />
                             <div className="text-[11px] min-w-0">
-                                <span className="font-bold text-slate-800 truncate block max-w-[220px]">
+                                <span className="font-bold text-slate-800 truncate block max-w-[240px]">
                                     {selectedProduct.name}
                                 </span>
-                                <span className="font-extrabold text-indigo-600">
-                                    {selectedProduct.formatted_price}
-                                </span>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-extrabold text-indigo-600">
+                                        {selectedProduct.formatted_price}
+                                    </span>
+                                    {(selectedProduct.imei || selectedProduct.unit_code) && (
+                                        <span className="font-mono text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1 rounded">
+                                            {selectedProduct.imei || selectedProduct.unit_code}
+                                        </span>
+                                    )}
+                                    {selectedProduct.warehouse_name && (
+                                        <span className="text-[10px] text-slate-500">
+                                            • {selectedProduct.warehouse_name}
+                                        </span>
+                                    )}
+                                </div>
                             </div>
                             <button
                                 type="button"
@@ -767,7 +832,10 @@ export default function ChatStream({
                             </span>
                             <button
                                 type="button"
-                                onClick={() => setAttachment(null)}
+                                onClick={() => {
+                                    setAttachment(null);
+                                    clearFileInput();
+                                }}
                                 className="text-slate-400 hover:text-rose-500 ml-1 cursor-pointer"
                             >
                                 <X className="w-3.5 h-3.5" />
@@ -969,12 +1037,17 @@ export default function ChatStream({
                             <Paperclip className="w-4 h-4" />
                         </label>
                         <input
+                            ref={fileInputRef}
                             type="file"
                             id="chat-file-input"
                             className="hidden"
                             accept="image/*,application/pdf"
                             onChange={(e) => {
-                                if (e.target.files?.[0]) setAttachment(e.target.files[0]);
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                    setAttachment(file);
+                                }
+                                e.target.value = '';
                             }}
                         />
                     </div>

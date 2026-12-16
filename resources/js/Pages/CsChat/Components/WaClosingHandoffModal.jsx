@@ -52,6 +52,8 @@ export default function WaClosingHandoffModal({
         let initialDigits = '';
         if (selectedProduct?.price !== undefined && selectedProduct?.price !== null) {
             initialDigits = String(Math.round(Number(selectedProduct.price) || 0) || '');
+        } else if (activeConv?.product?.numericPrice !== undefined && activeConv?.product?.numericPrice !== null) {
+            initialDigits = String(Math.round(Number(activeConv.product.numericPrice) || 0) || '');
         } else if (activeConv?.product?.price) {
             initialDigits = String(activeConv.product.price).replace(/[^0-9]/g, '');
         }
@@ -59,9 +61,12 @@ export default function WaClosingHandoffModal({
         setPaymentMethod(PAYMENT_OPTIONS[0]);
         setFulfillment(FULFILLMENT_OPTIONS[0]);
         setVoucherCode('');
-        setNotes('');
+        const imeiText = sourceProduct?.imei ? `IMEI: ${sourceProduct.imei}` : (sourceProduct?.unit_code ? `Unit: ${sourceProduct.unit_code}` : '');
+        const whName = sourceProduct?.warehouse_name || sourceProduct?.warehouseName || '';
+        const prefillNote = [imeiText, whName ? `Lokasi: ${whName}` : ''].filter(Boolean).join(' • ');
+        setNotes(prefillNote);
         setErrorMsg('');
-    }, [isOpen, activeConv?.id, selectedProduct?.id]);
+    }, [isOpen, activeConv?.id, selectedProduct?.id, selectedProduct?.unit_id]);
 
     if (!isOpen || !activeConv) return null;
 

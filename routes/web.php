@@ -141,6 +141,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/pipeline/stages/reorder', [\App\Http\Controllers\Crm\PipelineController::class, 'reorderStages'])->name('pipeline.stages.reorder');
         Route::delete('/pipeline/stages/{stage}', [\App\Http\Controllers\Crm\PipelineController::class, 'destroyStage'])->name('pipeline.stages.destroy');
         Route::get('/chat/search-products', [\App\Http\Controllers\Crm\CsChatController::class, 'searchProducts'])->name('chat.search-products');
+        Route::get('/chat/unit-info/{unitId}', [\App\Http\Controllers\Crm\CsChatController::class, 'unitInfo'])->name('chat.unit-info');
         Route::get('/chat/buyback/filter-options', [\App\Http\Controllers\Crm\BuybackSimulatorController::class, 'getFilterOptions'])->name('chat.buyback.filters');
         Route::get('/chat/buyback/search-devices', [\App\Http\Controllers\Crm\BuybackSimulatorController::class, 'searchDevices'])->name('chat.buyback.search');
         Route::get('/chat/buyback/device-rules/{id}', [\App\Http\Controllers\Crm\BuybackSimulatorController::class, 'getDeviceRules'])->name('chat.buyback.rules');
