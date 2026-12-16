@@ -2080,6 +2080,13 @@ class ProductController extends Controller
     {
         $settingService = app(SettingService::class);
         $saved = $settingService->get("ecommerce_active_categories_{$buId}");
+        if ($saved === null) {
+            $saved = $settingService->get("ecommerce_categories_{$buId}");
+        }
+        if (is_string($saved)) {
+            $decoded = json_decode($saved, true);
+            return is_array($decoded) ? $decoded : null;
+        }
         return is_array($saved) ? $saved : null;
     }
 
@@ -2087,6 +2094,13 @@ class ProductController extends Controller
     {
         $settingService = app(SettingService::class);
         $saved = $settingService->get("ecommerce_active_brands_{$buId}");
+        if ($saved === null) {
+            $saved = $settingService->get("ecommerce_brands_{$buId}");
+        }
+        if (is_string($saved)) {
+            $decoded = json_decode($saved, true);
+            return is_array($decoded) ? $decoded : null;
+        }
         return is_array($saved) ? $saved : null;
     }
 

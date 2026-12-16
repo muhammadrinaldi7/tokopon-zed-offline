@@ -1,4 +1,20 @@
 <div class="space-y-6">
+    {{-- Banner Penggabungan Pengaturan API di CRM --}}
+    @if(auth()->user()?->can('access-cs-chat'))
+        <div class="max-w-4xl bg-indigo-50 border border-indigo-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+                <p class="text-sm font-black text-indigo-950">Seluruh Pengaturan API &amp; Katalog Kini Terpusat di CRM</p>
+                <p class="text-xs text-indigo-800/85 mt-0.5">
+                    Kurasi Brand/Kategori, Gudang Online, Batas Stok Katalog, dan Trade-In API sekarang dapat diatur sekaligus di menu <strong>Pengaturan CRM (/crm/settings)</strong>.
+                </p>
+            </div>
+            <a href="{{ route('crm.settings', ['tab' => 'tradein']) }}"
+                class="shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition">
+                <span>Buka Pengaturan CRM &rarr;</span>
+            </a>
+        </div>
+    @endif
+
     {{-- Header --}}
     <div>
         <h1 class="text-2xl font-bold text-gray-800">Pengaturan Katalog & API Trade-In</h1>

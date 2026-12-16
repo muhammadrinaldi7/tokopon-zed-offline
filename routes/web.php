@@ -103,7 +103,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/loyalty', \App\Livewire\Zoffline\Ecommerce\LoyaltyManager::class)->name('loyalty');
         Route::get('/referral', \App\Livewire\Zoffline\Ecommerce\ReferralManager::class)->name('referral');
         Route::get('/vouchers', \App\Livewire\Zoffline\Ecommerce\VoucherManager::class)->name('vouchers');
-        Route::get('/settings', \App\Livewire\Zoffline\Ecommerce\EcommerceSettings::class)->name('settings');
+        Route::get('/settings', function (\Illuminate\Http\Request $request) {
+            return redirect()->route('crm.settings', $request->only(['bu', 'tab']));
+        })->name('settings');
     });
 
     // ─── Modern React Inertia CRM Suite ───

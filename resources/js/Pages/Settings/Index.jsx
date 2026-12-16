@@ -64,8 +64,16 @@ export default function EcommerceSettingsIndex({
         ? buSettings.all_brands
         : Object.values(buSettings?.all_brands || {});
 
-    // Active Settings Tab ('store' | 'curation' | 'global' | 'referral')
-    const [settingsTab, setSettingsTab] = useState('store');
+    // Active Settings Tab ('store' | 'curation' | 'global' | 'referral' | 'tradein')
+    const [settingsTab, setSettingsTab] = useState(() => {
+        if (typeof window !== 'undefined') {
+            const tab = new URLSearchParams(window.location.search).get('tab');
+            if (['store', 'curation', 'global', 'referral', 'tradein'].includes(tab)) {
+                return tab;
+            }
+        }
+        return 'store';
+    });
 
     // 1. Form Global Settings
     const [globalForm, setGlobalForm] = useState({
@@ -73,6 +81,7 @@ export default function EcommerceSettingsIndex({
         dynamic_shipping: Boolean(globalSettings?.dynamic_shipping),
         instant_payment: Boolean(globalSettings?.instant_payment),
         ecommerce_second_display_mode: globalSettings?.ecommerce_second_display_mode || 'per_imei',
+        minimum_stock_threshold: Number(globalSettings?.minimum_stock_threshold ?? 5),
         crm_auto_reopen_after_won: globalSettings?.crm_auto_reopen_after_won ?? true,
         crm_repeat_lead_cooldown_minutes: Number(globalSettings?.crm_repeat_lead_cooldown_minutes ?? 120),
         crm_auto_unassign_on_reopen: globalSettings?.crm_auto_unassign_on_reopen ?? true,
@@ -217,6 +226,7 @@ export default function EcommerceSettingsIndex({
                 dynamic_shipping: Boolean(globalSettings?.dynamic_shipping),
                 instant_payment: Boolean(globalSettings?.instant_payment),
                 ecommerce_second_display_mode: globalSettings?.ecommerce_second_display_mode || 'per_imei',
+                minimum_stock_threshold: Number(globalSettings?.minimum_stock_threshold ?? 5),
                 crm_auto_reopen_after_won: globalSettings?.crm_auto_reopen_after_won ?? true,
                 crm_repeat_lead_cooldown_minutes: Number(globalSettings?.crm_repeat_lead_cooldown_minutes ?? 120),
                 crm_auto_unassign_on_reopen: globalSettings?.crm_auto_unassign_on_reopen ?? true,
@@ -793,7 +803,7 @@ export default function EcommerceSettingsIndex({
                                     Kurasi Kategori & Merek Produk ({currentBu?.name || 'Toko'})
                                 </h2>
                                 <p className="text-xs text-slate-500">
-                                    Pilih kategori dan brand produk yang ingin dimunculkan pada aplikasi mobile pembeli.
+                                    Pilih kategori dan brand produk yang ingin dimunculkan pada aplikasi mobile &amp; API katalog pembeli (<code>ecommerce_active_brands</code>). Khusus Unit Second, unit juga wajib sudah diisi <code>sell_price</code> di Kontrol Harga Unit (IMEI) pada gudang online.
                                 </p>
                             </div>
 
@@ -1080,6 +1090,32 @@ export default function EcommerceSettingsIndex({
                                     </select>
                                     <p className="text-[11px] text-emerald-900/80 leading-relaxed">
                                         Mengatur bagaimana tab <strong>Beli HP Second</strong> di website & aplikasi mobile menampilkan unit yang berbeda harga per IMEI.
+                                    </p>
+                                </div>
+
+                                {/* Batas Minimum Stok Tampil Katalog */}
+                                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
+                                    <label
+                                        htmlFor="minimum_stock_threshold"
+                                        className="text-xs font-bold text-slate-900 block"
+                                    >
+                                        Batas Minimum Stok Tampil Katalog
+                                    </label>
+                                    <input
+                                        type="number"
+                                        id="minimum_stock_threshold"
+                                        min={0}
+                                        value={globalForm.minimum_stock_threshold}
+                                        onChange={(e) =>
+                                            setGlobalForm({
+                                                ...globalForm,
+                                                minimum_stock_threshold: Math.max(0, parseInt(e.target.value || '0', 10) || 0),
+                                            })
+                                        }
+                                        className="w-full px-3.5 py-2.5 font-mono font-bold bg-white border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                                    />
+                                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                                        Produk katalog lokal dengan stok di bawah nilai ini tidak ditampilkan ke publik (setting <code>minimum_stock_threshold</code>).
                                     </p>
                                 </div>
                             </div>

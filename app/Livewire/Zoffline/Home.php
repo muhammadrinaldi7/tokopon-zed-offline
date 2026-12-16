@@ -178,7 +178,7 @@ class Home extends Component
 
     public function navigateToEcommerceSettings()
     {
-        return $this->redirectRoute('zoffline.ecommerce.settings', navigate: true);
+        return redirect()->route('crm.settings');
     }
 
     public function navigateToPaymentMethods()

@@ -77,10 +77,10 @@
                 <span>Voucher Kupon</span>
             </a>
 
-            <a href="{{ route('zoffline.ecommerce.settings') }}" wire:navigate
-                class="px-3.5 py-2 rounded-lg transition-all duration-150 flex items-center gap-1.5 {{ request()->routeIs('zoffline.ecommerce.settings') ? 'bg-white text-indigo-600 shadow-sm border border-gray-200/40' : 'text-gray-600 hover:text-gray-900 hover:bg-white/50' }}">
+            <a href="{{ route('crm.settings') }}"
+                class="px-3.5 py-2 rounded-lg transition-all duration-150 flex items-center gap-1.5 {{ request()->routeIs('crm.settings') || request()->routeIs('zoffline.ecommerce.settings') ? 'bg-white text-indigo-600 shadow-sm border border-gray-200/40' : 'text-gray-600 hover:text-gray-900 hover:bg-white/50' }}">
                 <span>⚙️</span>
-                <span>Pengaturan App</span>
+                <span>Pengaturan CRM &amp; API</span>
             </a>
         </div>
     </div>

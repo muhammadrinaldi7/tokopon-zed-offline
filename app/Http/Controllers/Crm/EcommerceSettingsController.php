@@ -62,6 +62,7 @@ class EcommerceSettingsController extends Controller
                     'dynamic_shipping' => filter_var($settingService->get('ecommerce_dynamic_shipping', false), FILTER_VALIDATE_BOOLEAN),
                     'instant_payment' => filter_var($settingService->get('ecommerce_instant_payment', false), FILTER_VALIDATE_BOOLEAN),
                     'ecommerce_second_display_mode' => $secondDisplayMode,
+                    'minimum_stock_threshold' => (int) $settingService->get('minimum_stock_threshold', 5),
                     'cs_phone' => (string) $settingService->get('ecommerce_cs_phone', '081298765432'),
                     'crm_auto_reopen_after_won' => filter_var($settingService->get('crm_auto_reopen_after_won', true), FILTER_VALIDATE_BOOLEAN),
                     'crm_repeat_lead_cooldown_minutes' => (int) $settingService->get('crm_repeat_lead_cooldown_minutes', 120),
@@ -280,14 +281,20 @@ class EcommerceSettingsController extends Controller
                             });
                     }
 
-                    $activeCatsRaw = $settingService->get("ecommerce_categories_{$selectedBuId}", $allCategories->pluck('name')->toArray());
+                    $activeCatsRaw = $settingService->get("ecommerce_active_categories_{$selectedBuId}");
+                    if ($activeCatsRaw === null) {
+                        $activeCatsRaw = $settingService->get("ecommerce_categories_{$selectedBuId}");
+                    }
                     if (is_string($activeCatsRaw)) {
                         $decoded = json_decode($activeCatsRaw, true);
                         $activeCategories = is_array($decoded) ? $decoded : [];
                     } elseif (is_array($activeCatsRaw)) {
                         $activeCategories = $activeCatsRaw;
                     } else {
-                        $activeCategories = $allCategories->pluck('name')->toArray();
+                        $activeCategories = $allCategories->pluck('name')->filter(function ($cat) {
+                            $upper = strtoupper((string) $cat);
+                            return !str_contains($upper, 'LDU') && !str_contains($upper, 'DEMO');
+                        })->values()->all();
                     }
                 } catch (\Throwable $e) {
                     \Illuminate\Support\Facades\Log::warning('Settings: Failed to load categories: ' . $e->getMessage());
@@ -312,7 +319,10 @@ class EcommerceSettingsController extends Controller
                             });
                     }
 
-                    $activeBrandsRaw = $settingService->get("ecommerce_brands_{$selectedBuId}", $allBrands->pluck('name')->toArray());
+                    $activeBrandsRaw = $settingService->get("ecommerce_active_brands_{$selectedBuId}");
+                    if ($activeBrandsRaw === null) {
+                        $activeBrandsRaw = $settingService->get("ecommerce_brands_{$selectedBuId}");
+                    }
                     if (is_string($activeBrandsRaw)) {
                         $decoded = json_decode($activeBrandsRaw, true);
                         $activeBrands = is_array($decoded) ? $decoded : [];
@@ -487,6 +497,8 @@ class EcommerceSettingsController extends Controller
                 'globalSettings' => [
                     'dynamic_shipping' => false,
                     'instant_payment' => false,
+                    'ecommerce_second_display_mode' => 'per_imei',
+                    'minimum_stock_threshold' => 5,
                     'cs_phone' => '081298765432',
                 ],
                 'referralSettings' => [
@@ -546,6 +558,7 @@ class EcommerceSettingsController extends Controller
             'dynamic_shipping' => 'boolean',
             'instant_payment' => 'boolean',
             'ecommerce_second_display_mode' => 'nullable|in:per_imei,grouped_sku',
+            'minimum_stock_threshold' => 'nullable|integer|min:0',
             'crm_auto_reopen_after_won' => 'nullable|boolean',
             'crm_repeat_lead_cooldown_minutes' => 'nullable|integer|min:0|max:10080',
             'crm_auto_unassign_on_reopen' => 'nullable|boolean',
@@ -569,6 +582,9 @@ class EcommerceSettingsController extends Controller
         $settingService->set('ecommerce_instant_payment', !empty($validated['instant_payment']) ? '1' : '0');
         if (!empty($validated['ecommerce_second_display_mode'])) {
             $settingService->set('ecommerce_second_display_mode', $validated['ecommerce_second_display_mode'], 'string');
+        }
+        if (array_key_exists('minimum_stock_threshold', $validated) && $validated['minimum_stock_threshold'] !== null) {
+            $settingService->set('minimum_stock_threshold', (int) $validated['minimum_stock_threshold'], 'integer');
         }
         if (array_key_exists('crm_auto_reopen_after_won', $validated)) {
             $settingService->set('crm_auto_reopen_after_won', $validated['crm_auto_reopen_after_won'] ? '1' : '0', 'boolean', 'crm');
@@ -719,11 +735,18 @@ class EcommerceSettingsController extends Controller
             ]);
         }
 
+        $activeCategories = array_values(array_unique(array_filter(array_map('strval', $validated['active_categories'] ?? []))));
+        $activeBrands = array_values(array_unique(array_filter(array_map('strval', $validated['active_brands'] ?? []))));
+
         $settingService->set("ecommerce_branch_{$buId}", $validated['default_branch_name'] ?? 'Banjarbaru');
         $settingService->set("ecommerce_sales_{$buId}", $validated['default_sales_id'] ?? null);
         $settingService->set("ecommerce_handled_by_{$buId}", $validated['default_handled_by_id'] ?? null);
-        $settingService->set("ecommerce_categories_{$buId}", json_encode($validated['active_categories'] ?? []));
-        $settingService->set("ecommerce_brands_{$buId}", json_encode($validated['active_brands'] ?? []));
+        // Key utama yang dibaca ProductController API
+        $settingService->set("ecommerce_active_categories_{$buId}", $activeCategories, 'json');
+        $settingService->set("ecommerce_active_brands_{$buId}", $activeBrands, 'json');
+        // Key legacy tetap disinkronkan agar kompatibel ke belakang
+        $settingService->set("ecommerce_categories_{$buId}", $activeCategories, 'json');
+        $settingService->set("ecommerce_brands_{$buId}", $activeBrands, 'json');
 
         return redirect()->back()->with('success', 'Pengaturan unit bisnis toko berhasil disimpan.');
     }
