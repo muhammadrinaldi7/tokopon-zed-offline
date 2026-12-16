@@ -274,6 +274,8 @@ class ProductController extends Controller
             ];
         });
 
+        $specsPayload = $this->formatProductSpecsPayload($product);
+
         return response()->json([
             'success' => true,
             'message' => 'Detail produk berhasil dimuat.',
@@ -289,7 +291,9 @@ class ProductController extends Controller
                 'has_sn' => (bool) $product->has_sn,
                 'is_in_stock' => $totalOnlineStock > 0,
                 'images' => $images,
-                'description' => $product->product?->description ?? ($product->raw_data['detailNotes'] ?? null),
+                'description' => $specsPayload['description'],
+                'specifications' => $specsPayload['specifications'],
+                'specification_items' => $specsPayload['specification_items'],
                 'business_unit' => $product->businessUnit ? [
                     'id' => $product->businessUnit->id,
                     'name' => $product->businessUnit->mobile_display_name ?: $product->businessUnit->name,
@@ -302,6 +306,29 @@ class ProductController extends Controller
                 'stock_per_warehouse' => $stockBreakdown,
             ]
         ]);
+    }
+
+    /**
+     * Format deskripsi & spesifikasi produk untuk response detail produk.
+     *
+     * @return array{description: ?string, specifications: ?array<string, string>, specification_items: array<int, array{key: string, value: string}>}
+     */
+    protected function formatProductSpecsPayload(ProductAccurate $product): array
+    {
+        $specs = $product->getEffectiveSpecifications();
+        $specItems = [];
+        foreach ($specs as $k => $v) {
+            $specItems[] = [
+                'key' => $k,
+                'value' => $v,
+            ];
+        }
+
+        return [
+            'description' => $product->getEffectiveDescription(),
+            'specifications' => !empty($specs) ? $specs : null,
+            'specification_items' => $specItems,
+        ];
     }
 
     /**

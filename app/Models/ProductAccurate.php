@@ -16,6 +16,7 @@ class ProductAccurate extends Model implements HasMedia
 
     protected $casts = [
         'raw_data' => 'array',
+        'specifications' => 'array',
         'base_price' => 'decimal:2',
         'base_cost' => 'decimal:2',
         'buy_price' => 'integer',
@@ -92,5 +93,47 @@ class ProductAccurate extends Model implements HasMedia
     public function getAccurateDataAttribute()
     {
         return $this;
+    }
+
+    /**
+     * Ambil deskripsi efektif (prioritas deskripsi lokal di ProductAccurate, lalu Product lama, lalu Accurate detailNotes).
+     */
+    public function getEffectiveDescription(): ?string
+    {
+        $ownDesc = trim((string) ($this->description ?? ''));
+        if ($ownDesc !== '') {
+            return $ownDesc;
+        }
+
+        $legacyDesc = trim((string) ($this->product?->description ?? ''));
+        if ($legacyDesc !== '') {
+            return $legacyDesc;
+        }
+
+        $rawNotes = trim((string) ($this->raw_data['detailNotes'] ?? ''));
+        return $rawNotes !== '' ? $rawNotes : null;
+    }
+
+    /**
+     * Ambil peta spesifikasi efektif (`key => value`) dengan fallback ke Product lama bila ada.
+     *
+     * @return array<string, string>
+     */
+    public function getEffectiveSpecifications(): array
+    {
+        $source = is_array($this->specifications) && !empty($this->specifications)
+            ? $this->specifications
+            : (is_array($this->product?->specifications) ? $this->product->specifications : []);
+
+        $normalized = [];
+        foreach ($source as $key => $val) {
+            $k = trim((string) $key);
+            $v = trim((string) $val);
+            if ($k !== '' && $v !== '') {
+                $normalized[$k] = $v;
+            }
+        }
+
+        return $normalized;
     }
 }
