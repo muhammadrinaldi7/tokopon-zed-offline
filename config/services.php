@@ -78,6 +78,12 @@ return [
         'base_url' => env('KREDIVO_BASE_URL', 'https://sandbox.kredivo.com/kredivo/v2/payments'),
     ],
 
+    'xendit' => [
+        'secret_key' => env('XENDIT_SECRET_KEY'),
+        'base_url' => env('XENDIT_BASE_URL', 'https://api.xendit.co'),
+        'paylater_customer_id' => env('XENDIT_PAYLATER_CUSTOMER_ID'),
+    ],
+
     'zedpos' => [
         // Opsional: jika API berjalan di server berbeda sementara file foto QC/SellPhone masih di disk 'public' zedpos asli
         'media_url' => env('ZEDPOS_PUBLIC_MEDIA_URL'),

@@ -86,6 +86,16 @@ Route::prefix('v1/public/kredivo')->middleware('throttle:60,1')->group(function 
 });
 
 // ============================================
+// PUBLIC PAYLATER INSTALLMENT SIMULATION API (KREDIVO, AKULAKU, INDODANA)
+// ============================================
+Route::prefix('v1/public/paylater')->middleware('throttle:60,1')->group(function () {
+    Route::get('/channels', [\App\Http\Controllers\Api\PublicPaylaterController::class, 'channels'])
+        ->name('api.public.paylater.channels');
+    Route::get('/simulate', [\App\Http\Controllers\Api\PublicPaylaterController::class, 'simulate'])
+        ->name('api.public.paylater.simulate');
+});
+
+// ============================================
 // EXECUTIVE & DIRECTORS API (STAGE 1)
 // ============================================
 Route::prefix('v1/executive')->group(function () {
