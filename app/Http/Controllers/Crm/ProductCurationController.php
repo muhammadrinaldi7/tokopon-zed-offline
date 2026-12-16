@@ -54,7 +54,7 @@ class ProductCurationController extends Controller
                 }
             ])
             ->withCount([
-                'serialNumbers as available_priced_sn_count' => function ($snQ) use ($onlineWarehouseIds, $onlyInStock) {
+                'productSerialNumbers as available_priced_sn_count' => function ($snQ) use ($onlineWarehouseIds, $onlyInStock) {
                     $snQ->where('status', 'Available')
                         ->whereNotNull('sell_price')
                         ->where('sell_price', '>', 0);
@@ -64,7 +64,7 @@ class ProductCurationController extends Controller
                 },
             ])
             ->withMin([
-                'serialNumbers as min_sn_price' => function ($snQ) {
+                'productSerialNumbers as min_sn_price' => function ($snQ) {
                     $snQ->where('status', 'Available')
                         ->whereNotNull('sell_price')
                         ->where('sell_price', '>', 0);

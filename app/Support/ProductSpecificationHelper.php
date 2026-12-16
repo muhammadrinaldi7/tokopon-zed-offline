@@ -82,7 +82,7 @@ class ProductSpecificationHelper
         ?string $preferredBrand = null,
         int $limit = 12
     ): array {
-        $query = ProductAccurate::with(['businessUnit:id,name,code', 'product:id,name,description'])
+        $query = ProductAccurate::with(['businessUnit:id,name,code', 'product'])
             ->whereNotNull('specifications');
 
         if ($excludeProductId) {
