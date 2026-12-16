@@ -35,8 +35,8 @@
                 </div>
             </div>
 
-            {{-- Filter Rows Utama: Search, Brand, Kategori, Toko, Status Foto --}}
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1">
+            {{-- Filter Rows Utama: Search, Brand, Kategori, Toko, Status Foto & Spesifikasi --}}
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 pt-1">
                 {{-- Search Input --}}
                 <div class="relative">
                     <input type="text" wire:model.live.debounce.300ms="search" placeholder="Cari nama produk / SKU..."
@@ -81,6 +81,13 @@
                     <option value="has_media">✅ Sudah Ada Foto (R2)</option>
                     <option value="no_media">⚠️ Belum Ada Foto</option>
                 </select>
+
+                {{-- Filter Status Spesifikasi --}}
+                <select wire:model.live="specFilter" class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 focus:bg-white focus:border-indigo-500 outline-none transition">
+                    <option value="all">Semua Status Spec</option>
+                    <option value="has_specs">📋 Sudah Ada Spec</option>
+                    <option value="no_specs">📝 Belum Ada Spec</option>
+                </select>
             </div>
 
             {{-- Sub-Toolbar: Toggle Stok 0 & Summary Info --}}
@@ -96,7 +103,7 @@
                         </span>
                     </button>
 
-                    @if(!empty($search) || $selectedBusinessUnitId || !empty($selectedCategory) || !empty($selectedBrand) || $mediaFilter !== 'all' || !$onlyInStock)
+                    @if(!empty($search) || $selectedBusinessUnitId || !empty($selectedCategory) || !empty($selectedBrand) || $mediaFilter !== 'all' || $specFilter !== 'all' || !$onlyInStock)
                         <button type="button" wire:click="resetFilters"
                             class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-200 transition">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
@@ -138,6 +145,7 @@
                             }
                         }
                         $onlineStock = $prod->warehouseStocks->sum('stock');
+                        $specCount = is_array($prod->specifications) ? count($prod->specifications) : 0;
                     @endphp
                     <div class="bg-gray-50/70 border border-gray-200 rounded-2xl p-3 flex flex-col justify-between hover:bg-white hover:shadow-md transition-all group">
                         <div>
@@ -175,21 +183,30 @@
                             </div>
                             <div class="flex items-center justify-between text-[10px] mt-1 text-gray-500">
                                 <span>Stok: <strong class="{{ $onlineStock > 0 ? 'text-emerald-700' : 'text-rose-600' }} font-bold">{{ $onlineStock }}</strong></span>
-                                <span class="truncate max-w-[65px] font-mono font-medium">{{ $prod->businessUnit?->code }}</span>
+                                <span class="px-1.5 py-0.2 rounded font-bold {{ $specCount > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500' }}">
+                                    {{ $specCount > 0 ? "{$specCount} Spec" : 'No Spec' }}
+                                </span>
                             </div>
 
-                            {{-- Tombol Aksi Upload / Edit Foto Cepat --}}
-                            <button type="button" wire:click="openUploadModal({{ $prod->id }})" wire:loading.attr="disabled"
-                                class="mt-2.5 w-full py-1.5 px-2 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all duration-200 shadow-xs disabled:opacity-50">
-                                <span wire:loading.remove wire:target="openUploadModal({{ $prod->id }})" class="flex items-center gap-1">
-                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-                                    <span>{{ $hasMedia ? 'Ganti Foto' : 'Upload Foto' }}</span>
-                                </span>
-                                <span wire:loading wire:target="openUploadModal({{ $prod->id }})" class="flex items-center gap-1.5 text-indigo-600">
-                                    <svg class="animate-spin w-3.5 h-3.5 text-indigo-600" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
-                                    <span>Membuka...</span>
-                                </span>
-                            </button>
+                            {{-- Tombol Aksi Foto & Spesifikasi --}}
+                            <div class="mt-2.5 grid grid-cols-2 gap-1.5">
+                                <button type="button" wire:click="openUploadModal({{ $prod->id }})" wire:loading.attr="disabled"
+                                    class="py-1.5 px-2 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all duration-200 shadow-xs disabled:opacity-50">
+                                    <span wire:loading.remove wire:target="openUploadModal({{ $prod->id }})" class="flex items-center gap-1">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                                        <span>Foto</span>
+                                    </span>
+                                    <span wire:loading wire:target="openUploadModal({{ $prod->id }})" class="text-[10px]">...</span>
+                                </button>
+                                <button type="button" wire:click="openSpecModal({{ $prod->id }})" wire:loading.attr="disabled"
+                                    class="py-1.5 px-2 {{ $specCount > 0 ? 'bg-emerald-50 hover:bg-emerald-600 text-emerald-700' : 'bg-amber-50 hover:bg-amber-600 text-amber-800' }} hover:text-white rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all duration-200 shadow-xs disabled:opacity-50">
+                                    <span wire:loading.remove wire:target="openSpecModal({{ $prod->id }})" class="flex items-center gap-1">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                                        <span>Spec</span>
+                                    </span>
+                                    <span wire:loading wire:target="openSpecModal({{ $prod->id }})" class="text-[10px]">...</span>
+                                </button>
+                            </div>
                         </div>
                     </div>
                 @empty
@@ -469,6 +486,180 @@
                                 <span>Simpan ke Cloudflare R2</span>
                             </span>
                         </template>
+                    </button>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- MODAL KELOLA SPESIFIKASI PRODUK & SALIN KE SKU VARIAN --}}
+    @if($showSpecModal && $specProduct)
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+            <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-gray-100 overflow-hidden" @click.outside="$wire.closeSpecModal()">
+                {{-- Header Modal --}}
+                <div class="px-6 py-4 bg-gradient-to-r from-gray-900 to-emerald-950 text-white flex items-center justify-between">
+                    <div class="min-w-0">
+                        <h4 class="text-sm font-extrabold flex items-center gap-2">
+                            <span>Spesifikasi Produk &amp; Salin ke Varian SKU</span>
+                            <span class="px-2 py-0.5 bg-emerald-500/25 text-emerald-200 border border-emerald-400/30 text-[10px] rounded-lg">
+                                {{ $specProduct->item_no ?? 'SKU' }}
+                            </span>
+                        </h4>
+                        <p class="text-[11px] text-gray-300 truncate max-w-2xl mt-0.5">{{ $specProduct->name }}</p>
+                    </div>
+                    <button type="button" wire:click="closeSpecModal" class="p-1.5 text-gray-400 hover:text-white rounded-xl hover:bg-white/10 transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+
+                {{-- Body Modal --}}
+                <div class="p-6 max-h-[82vh] overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    {{-- Kolom Kiri: Form Spesifikasi & Deskripsi --}}
+                    <div class="lg:col-span-7 space-y-4">
+                        {{-- Preset & Tarik dari SKU Lain --}}
+                        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <span class="text-[11px] font-extrabold text-slate-700 uppercase">Muat Template Kategori:</span>
+                                <div class="flex flex-wrap gap-1.5">
+                                    <button type="button" wire:click="applySpecPreset('smartphone')" class="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold transition">📱 Smartphone</button>
+                                    <button type="button" wire:click="applySpecPreset('tablet')" class="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold transition">📲 Tablet</button>
+                                    <button type="button" wire:click="applySpecPreset('smartwatch')" class="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold transition">⌚ Smartwatch</button>
+                                    <button type="button" wire:click="applySpecPreset('aksesoris')" class="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold transition">🎧 Aksesoris</button>
+                                </div>
+                            </div>
+
+                            <div class="pt-2 border-t border-slate-200/70">
+                                <label class="block text-[10.5px] font-bold text-slate-600 mb-1">Atau Salin Contoh Spesifikasi dari SKU Lain yang Sudah Terisi:</label>
+                                <input type="text" wire:model.live.debounce.250ms="copySourceSearch" placeholder="Cari SKU sumber yang sudah ada spesifikasinya..."
+                                    class="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:border-indigo-500">
+                                @if(!empty($copySourceOptions))
+                                    <div class="mt-1.5 max-h-28 overflow-y-auto space-y-1">
+                                        @foreach($copySourceOptions as $src)
+                                            <button type="button" wire:click="copySpecsFromSource({{ $src['id'] }})"
+                                                class="w-full px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-50 border border-slate-200 flex items-center justify-between gap-2 text-left transition">
+                                                <span class="text-[11px] font-bold text-slate-800 truncate">{{ $src['name'] }}</span>
+                                                <span class="text-[10px] font-extrabold text-indigo-600 shrink-0">Salin ({{ $src['spec_count'] }})</span>
+                                            </button>
+                                        @endforeach
+                                    </div>
+                                @endif
+                            </div>
+                        </div>
+
+                        {{-- Deskripsi Produk --}}
+                        <div>
+                            <label class="block text-xs font-bold text-gray-800 mb-1">Deskripsi Produk <span class="text-gray-400 font-normal">(Opsional)</span></label>
+                            <textarea wire:model="editDescription" rows="2" placeholder="Ringkasan deskripsi produk yang tampil di detail produk..."
+                                class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:border-indigo-500 outline-none"></textarea>
+                            @error('editDescription') <p class="text-[11px] text-rose-600 font-semibold mt-1">{{ $message }}</p> @enderror
+                        </div>
+
+                        {{-- Daftar Key-Value Spesifikasi --}}
+                        <div>
+                            <div class="flex items-center justify-between mb-2">
+                                <label class="text-xs font-bold text-gray-800">Daftar Spesifikasi Teknis</label>
+                                <button type="button" wire:click="addSpecRow"
+                                    class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[11px] font-extrabold transition">
+                                    + Tambah Baris
+                                </button>
+                            </div>
+
+                            <div class="space-y-2">
+                                @foreach($specRows as $idx => $row)
+                                    <div class="flex items-center gap-2" wire:key="spec-row-{{ $idx }}">
+                                        <input type="text" wire:model="specRows.{{ $idx }}.key" placeholder="Nama (mis. Layar)"
+                                            class="w-5/12 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 focus:bg-white focus:border-indigo-500 outline-none">
+                                        <input type="text" wire:model="specRows.{{ $idx }}.value" placeholder="Nilai (mis. 6.1&quot; OLED Super Retina)"
+                                            class="w-7/12 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:bg-white focus:border-indigo-500 outline-none">
+                                        <button type="button" wire:click="removeSpecRow({{ $idx }})"
+                                            class="p-2 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition shrink-0" title="Hapus baris">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                                        </button>
+                                    </div>
+                                    @error("specRows.{$idx}.key") <p class="text-[11px] text-rose-600 font-semibold">{{ $message }}</p> @enderror
+                                @endforeach
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- Kolom Kanan: Bagikan / Salin Spesifikasi ke SKU Sejenis (Warna / Memori / Garansi) --}}
+                    <div class="lg:col-span-5 flex flex-col bg-amber-50/45 border border-amber-200/80 rounded-2xl p-4 space-y-3">
+                        <div>
+                            <h5 class="text-xs font-extrabold text-amber-950 flex items-center justify-between gap-2">
+                                <span>Salin ke SKU Varian Sejenis</span>
+                                <span class="px-2 py-0.5 bg-amber-100 text-amber-900 rounded-lg text-[10px] font-black">
+                                    {{ count($selectedTargetIds) }} dipilih
+                                </span>
+                            </h5>
+                            <p class="text-[11px] text-amber-800/80 mt-0.5">
+                                Centang SKU warna/memori lain dari produk yang sama agar tidak perlu mengisi ulang satu per satu.
+                            </p>
+                        </div>
+
+                        <input type="text" wire:model.live.debounce.250ms="variantTargetSearch" placeholder="Cari varian produk (mis. IPHONE 15)..."
+                            class="w-full px-3 py-2 bg-white border border-amber-200 rounded-xl text-xs font-medium outline-none focus:border-indigo-500">
+
+                        <div class="flex flex-wrap gap-1.5">
+                            <button type="button" wire:click="selectAllVariantTargets(true)"
+                                class="px-2 py-1 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-[10.5px] font-bold transition">
+                                Pilih yg Belum Ada Spec
+                            </button>
+                            <button type="button" wire:click="selectAllVariantTargets(false)"
+                                class="px-2 py-1 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-[10.5px] font-bold transition">
+                                Pilih Semua
+                            </button>
+                            @if(!empty($selectedTargetIds))
+                                <button type="button" wire:click="clearVariantTargets"
+                                    class="px-2 py-1 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-lg text-[10.5px] font-bold transition">
+                                    Kosongkan
+                                </button>
+                            @endif
+                        </div>
+
+                        <div class="flex-1 max-h-64 overflow-y-auto space-y-1.5 pr-1">
+                            @forelse($variantTargetOptions as $opt)
+                                <label class="flex items-start gap-2 p-2 rounded-xl bg-white border border-amber-100 hover:border-indigo-300 cursor-pointer transition">
+                                    <input type="checkbox" wire:model.live="selectedTargetIds" value="{{ $opt['id'] }}"
+                                        class="mt-0.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                                    <div class="min-w-0 flex-1">
+                                        <div class="text-[11px] font-bold text-gray-900 leading-snug">{{ $opt['name'] }}</div>
+                                        <div class="flex items-center gap-1.5 mt-0.5 flex-wrap text-[10px]">
+                                            <span class="font-mono text-gray-500">{{ $opt['item_no'] }}</span>
+                                            @if($opt['bu_name'])
+                                                <span class="text-gray-400">• {{ $opt['bu_name'] }}</span>
+                                            @endif
+                                            <span class="px-1.5 py-0.2 rounded font-bold {{ $opt['has_specs'] ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500' }}">
+                                                {{ $opt['has_specs'] ? "Ada {$opt['spec_count']} Spec" : 'Belum ada Spec' }}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </label>
+                            @empty
+                                <p class="text-[11px] text-amber-700/70 italic text-center py-6">
+                                    Ketik kata kunci model produk untuk mencari SKU varian lainnya.
+                                </p>
+                            @endforelse
+                        </div>
+
+                        <label class="flex items-center gap-2 text-[11px] font-semibold text-amber-900 pt-2 border-t border-amber-200/70 cursor-pointer">
+                            <input type="checkbox" wire:model="alsoCopyDescription" class="rounded border-amber-300 text-indigo-600 focus:ring-indigo-500">
+                            <span>Ikut salin deskripsi produk ke SKU terpilih</span>
+                        </label>
+                    </div>
+                </div>
+
+                {{-- Footer Modal --}}
+                <div class="px-6 py-4 bg-gray-50 border-t border-gray-100 flex items-center justify-end gap-2.5">
+                    <button type="button" wire:click="closeSpecModal"
+                        class="px-4 py-2 text-xs font-bold text-gray-600 hover:text-gray-900 rounded-xl hover:bg-gray-100 transition">
+                        Batal
+                    </button>
+                    <button type="button" wire:click="saveSpecifications" wire:loading.attr="disabled"
+                        class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-md hover:shadow-lg transition-all flex items-center gap-2 disabled:opacity-50">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                        <span>
+                            {{ count($selectedTargetIds) > 0 ? 'Simpan & Salin ke ' . count($selectedTargetIds) . ' SKU' : 'Simpan Spesifikasi' }}
+                        </span>
                     </button>
                 </div>
             </div>

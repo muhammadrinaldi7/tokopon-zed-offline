@@ -620,6 +620,8 @@ class ProductController extends Controller
             ])
             ->values();
 
+        $specsPayload = $this->formatProductSpecsPayload($product);
+
         return response()->json([
             'success' => true,
             'message' => 'Detail produk berhasil dimuat.',
@@ -661,7 +663,9 @@ class ProductController extends Controller
                 'images' => $images,
                 'qc_photos' => $skuQcPhotos,
                 'qc_photo_items' => $skuQcPhotoItems,
-                'description' => $product->product?->description ?? ($product->raw_data['detailNotes'] ?? null),
+                'description' => $specsPayload['description'],
+                'specifications' => $specsPayload['specifications'],
+                'specification_items' => $specsPayload['specification_items'],
                 'business_unit' => $this->formatBusinessUnit($product->businessUnit),
                 'pickup_warehouses' => $pickupWarehouses,
                 'delivery_warehouses' => $deliveryWarehouses,
@@ -1171,10 +1175,14 @@ class ProductController extends Controller
         $qcPhotoItems = $card['qc']['qc_photo_items'] ?? [];
         $allImages = array_values(array_unique(array_merge($qcPhotos, $productImages)));
 
+        $specsPayload = $this->formatProductSpecsPayload($product);
+
         $card['images'] = $allImages;
         $card['qc_photos'] = $qcPhotos;
         $card['qc_photo_items'] = $qcPhotoItems;
-        $card['description'] = $product->product?->description ?? ($product->raw_data['detailNotes'] ?? null);
+        $card['description'] = $specsPayload['description'];
+        $card['specifications'] = $specsPayload['specifications'];
+        $card['specification_items'] = $specsPayload['specification_items'];
         $card['checkout_payload'] = [
             'product_accurate_id' => $product->id,
             'unit_id' => $sn->id,
@@ -1186,6 +1194,29 @@ class ProductController extends Controller
             'message' => 'Detail unit second berhasil dimuat.',
             'data' => $card,
         ]);
+    }
+
+    /**
+     * Format deskripsi & spesifikasi produk untuk response detail produk / detail unit.
+     *
+     * @return array{description: ?string, specifications: ?array<string, string>, specification_items: array<int, array{key: string, value: string}>}
+     */
+    protected function formatProductSpecsPayload(ProductAccurate $product): array
+    {
+        $specs = $product->getEffectiveSpecifications();
+        $specItems = [];
+        foreach ($specs as $k => $v) {
+            $specItems[] = [
+                'key' => $k,
+                'value' => $v,
+            ];
+        }
+
+        return [
+            'description' => $product->getEffectiveDescription(),
+            'specifications' => !empty($specs) ? $specs : null,
+            'specification_items' => $specItems,
+        ];
     }
 
     // =========================================================================
