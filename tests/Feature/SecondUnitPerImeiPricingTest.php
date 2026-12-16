@@ -6,6 +6,7 @@ use App\Livewire\Zoffline\SellPhone\History;
 use App\Livewire\Zoffline\Warehouse\SecondUnitPricing;
 use App\Models\ApprovalRequest;
 use App\Models\ApprovalRule;
+use App\Models\Branch;
 use App\Models\BusinessUnit;
 use App\Models\ProductAccurate;
 use App\Models\ProductSerialNumber;
@@ -492,5 +493,75 @@ class SecondUnitPerImeiPricingTest extends TestCase
 
         app(SerialNumberSyncService::class)->syncSingleSerialNumber($syihabSn2->id);
         $this->assertNull($syihabSn2->fresh()->sell_price);
+    }
+
+    public function test_second_unit_pricing_defaults_to_logged_in_store_and_resolves_branch_for_fl(): void
+    {
+        $snWhA = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '359999999999991',
+            'status' => 'Available',
+            'hpp' => 10000000,
+        ]);
+
+        $snWhB = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseB->id,
+            'serial_number' => '359999999999992',
+            'status' => 'Available',
+            'hpp' => 10000000,
+        ]);
+
+        // 1. BM yang login di Cabang Banjarmasin (warehouseA) default melihat stok tokonya dahulu, tapi tetap bisa pindah ke Semua Gudang
+        $bmUser = User::create([
+            'name' => 'BM GSK BJM',
+            'email' => 'bm.bjm@tokopon.internal',
+            'password' => bcrypt('secret123'),
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+        ]);
+        $bmUser->assignRole('bm_gsk');
+
+        Livewire::actingAs($bmUser)
+            ->test(SecondUnitPricing::class)
+            ->assertSet('filterWarehouseId', (string) $this->warehouseA->id)
+            ->assertSee($snWhA->serial_number)
+            ->assertDontSee($snWhB->serial_number)
+            ->call('showAllWarehouses')
+            ->assertSet('filterWarehouseId', '')
+            ->assertSee($snWhA->serial_number)
+            ->assertSee($snWhB->serial_number)
+            ->call('useMyWarehouse')
+            ->assertSet('filterWarehouseId', (string) $this->warehouseA->id)
+            ->assertDontSee($snWhB->serial_number);
+
+        // 2. FL tanpa warehouse_id tetapi memiliki branch_id ("Banjarbaru") otomatis terkunci ke warehouseB ("GSK Cabang Banjarbaru")
+        $branchBjb = Branch::create([
+            'name' => 'Banjarbaru',
+            'business_unit_id' => $this->secondBu->id,
+        ]);
+
+        $flBranchOnly = User::create([
+            'name' => 'FL Branch Only',
+            'email' => 'fl.bjb@tokopon.internal',
+            'password' => bcrypt('secret123'),
+            'business_unit_id' => $this->secondBu->id,
+            'branch_id' => $branchBjb->id,
+            'warehouse_id' => null,
+        ]);
+        $flBranchOnly->assignRole('fl_gsk');
+
+        Livewire::actingAs($flBranchOnly)
+            ->test(SecondUnitPricing::class)
+            ->assertSet('filterWarehouseId', (string) $this->warehouseB->id)
+            ->assertSee($snWhB->serial_number)
+            ->assertDontSee($snWhA->serial_number)
+            ->set('filterWarehouseId', '')
+            ->assertSet('filterWarehouseId', (string) $this->warehouseB->id);
     }
 }

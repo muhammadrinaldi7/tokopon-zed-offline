@@ -2,15 +2,37 @@
     {{-- Header --}}
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white rounded-3xl p-5 md:p-6 shadow-xs border border-gray-100">
         <div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 <h1 class="text-2xl font-black text-gray-900 tracking-tight">Kontrol Harga Unit (IMEI)</h1>
                 <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-700">Per-IMEI</span>
+                @if ($activeWarehouseName)
+                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        {{ $lockedWarehouseId ? 'Toko Login:' : 'Gudang:' }} {{ $activeWarehouseName }}
+                    </span>
+                @else
+                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-gray-100 text-gray-700 border border-gray-200">
+                        Semua Gudang
+                    </span>
+                @endif
             </div>
             <p class="text-xs md:text-sm text-gray-500 mt-1">
                 Atur harga jual tiap unit fisik IMEI. Unit yang belum diset harganya akan ditahan otomatis dari katalog Web &amp; Mobile App.
             </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+            @if ($isCrossWh && $userWarehouseId)
+                @if ((string) $filterWarehouseId !== (string) $userWarehouseId)
+                    <button type="button" wire:click="useMyWarehouse"
+                        class="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold transition cursor-pointer">
+                        Toko Saya ({{ $userWarehouseName }})
+                    </button>
+                @else
+                    <button type="button" wire:click="showAllWarehouses"
+                        class="px-3.5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition cursor-pointer">
+                        Lihat Semua Gudang
+                    </button>
+                @endif
+            @endif
             @if ($isGlobal && $businessUnits->isNotEmpty())
                 <select wire:model.live="selectedBuId"
                     class="px-3.5 py-2 bg-indigo-50 border border-indigo-200 rounded-xl text-xs font-bold text-indigo-900 focus:ring-2 focus:ring-indigo-500 outline-none">
@@ -91,9 +113,9 @@
 
             {{-- Filter Gudang --}}
             <div class="md:col-span-2">
-                <select wire:model.live="filterWarehouseId" {{ !$isCrossWh ? 'disabled' : '' }}
+                <select wire:model.live="filterWarehouseId" {{ $lockedWarehouseId !== null ? 'disabled' : '' }}
                     class="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 outline-none disabled:opacity-70">
-                    @if ($isCrossWh)
+                    @if ($lockedWarehouseId === null)
                         <option value="">Semua Gudang</option>
                     @endif
                     @foreach ($warehouses as $wh)

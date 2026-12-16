@@ -4,6 +4,7 @@ namespace App\Livewire\Zoffline\Warehouse;
 
 use App\Http\Controllers\ApprovalController;
 use App\Models\ApprovalRequest;
+use App\Models\Branch;
 use App\Models\BusinessUnit;
 use App\Models\DeviceInspection;
 use App\Models\ProductAccurate;
@@ -71,8 +72,10 @@ class SecondUnitPricing extends Component
             $this->selectedBuId = $user->getActiveBusinessUnitId() ? (int) $user->getActiveBusinessUnitId() : null;
         }
 
-        if (!$this->isCrossWarehouseRole($user) && $user->warehouse_id) {
-            $this->filterWarehouseId = (string) $user->warehouse_id;
+        $effectiveBuId = $this->getEffectiveBusinessUnitId();
+        $userWhId = $this->resolveUserWarehouseId($user, $effectiveBuId);
+        if ($userWhId !== null) {
+            $this->filterWarehouseId = (string) $userWhId;
         }
     }
 
@@ -88,11 +91,39 @@ class SecondUnitPricing extends Component
 
     public function updatingFilterWarehouseId(): void
     {
-        $user = Auth::user();
-        if ($user && !$this->isCrossWarehouseRole($user) && $user->warehouse_id) {
-            $this->filterWarehouseId = (string) $user->warehouse_id;
+        $lockedWhId = $this->getLockedWarehouseId();
+        if ($lockedWhId !== null) {
+            $this->filterWarehouseId = (string) $lockedWhId;
         }
         $this->resetPage();
+    }
+
+    public function updatedFilterWarehouseId(): void
+    {
+        $lockedWhId = $this->getLockedWarehouseId();
+        if ($lockedWhId !== null) {
+            $this->filterWarehouseId = (string) $lockedWhId;
+        }
+        $this->resetPage();
+    }
+
+    public function useMyWarehouse(): void
+    {
+        $user = Auth::user();
+        $userWhId = $this->resolveUserWarehouseId($user, $this->getEffectiveBusinessUnitId());
+        if ($userWhId !== null) {
+            $this->filterWarehouseId = (string) $userWhId;
+            $this->resetPage();
+        }
+    }
+
+    public function showAllWarehouses(): void
+    {
+        $user = Auth::user();
+        if ($user && $this->isCrossWarehouseRole($user)) {
+            $this->filterWarehouseId = '';
+            $this->resetPage();
+        }
     }
 
     public function updatingFilterBrand(): void
@@ -111,7 +142,8 @@ class SecondUnitPricing extends Component
         $this->selectedBuId = ($candidateBuId && BusinessUnit::isSecondUnitBuId($candidateBuId))
             ? $candidateBuId
             : $this->getEffectiveBusinessUnitId();
-        $this->filterWarehouseId = '';
+        $userWhId = $this->resolveUserWarehouseId($user, $this->getEffectiveBusinessUnitId());
+        $this->filterWarehouseId = $userWhId !== null ? (string) $userWhId : '';
         $this->filterBrand = '';
         $this->resetPage();
     }
@@ -136,6 +168,23 @@ class SecondUnitPricing extends Component
             ->first();
 
         if (!$sn) {
+            $buId = $this->getEffectiveBusinessUnitId();
+            $otherWhSn = ProductSerialNumber::with('warehouse')
+                ->where('business_unit_id', $buId)
+                ->where('status', 'Available')
+                ->where('serial_number', $imei)
+                ->first();
+
+            if ($otherWhSn && $otherWhSn->warehouse) {
+                $this->dispatch(
+                    'toast',
+                    title: 'Berada di Gudang Lain',
+                    message: "IMEI '{$imei}' tersedia di gudang {$otherWhSn->warehouse->name}, bukan di gudang yang sedang difilter.",
+                    type: 'warning'
+                );
+                return;
+            }
+
             $this->dispatch('toast', title: 'IMEI Tidak Ditemukan', message: "IMEI '{$imei}' tidak ditemukan di stok Available cabang/unit bisnis Anda.", type: 'warning');
             return;
         }
@@ -509,10 +558,21 @@ class SecondUnitPricing extends Component
                 ->all();
         }
 
+        $lockedWhId = $this->getLockedWarehouseId();
+        $userWarehouseId = $this->resolveUserWarehouseId($user, $buId);
+
         $warehouses = Warehouse::where('business_unit_id', $buId)
-            ->when(!$isCrossWh && $user?->warehouse_id, fn($q) => $q->where('id', $user->warehouse_id))
+            ->when($lockedWhId !== null, fn($q) => $q->where('id', $lockedWhId))
             ->orderBy('name')
             ->get();
+
+        $allBuWarehouses = $warehouses->keyBy('id');
+        if ($lockedWhId === null && $userWarehouseId !== null && !$allBuWarehouses->has($userWarehouseId)) {
+            $allBuWarehouses = Warehouse::where('business_unit_id', $buId)->get()->keyBy('id');
+        }
+        $userWarehouseName = $userWarehouseId !== null ? ($allBuWarehouses->get($userWarehouseId)?->name) : null;
+        $activeWhId = $lockedWhId ?? (trim($this->filterWarehouseId) !== '' ? (int) $this->filterWarehouseId : null);
+        $activeWarehouseName = $activeWhId !== null ? ($allBuWarehouses->get($activeWhId)?->name) : null;
 
         $brands = ProductAccurate::where('business_unit_id', $buId)
             ->whereNotNull('brandName')
@@ -537,6 +597,10 @@ class SecondUnitPricing extends Component
             'isGlobal' => $isGlobal,
             'isCrossWh' => $isCrossWh,
             'activeBuId' => $buId,
+            'lockedWarehouseId' => $lockedWhId,
+            'userWarehouseId' => $userWarehouseId,
+            'userWarehouseName' => $userWarehouseName,
+            'activeWarehouseName' => $activeWarehouseName,
         ]);
     }
 
@@ -662,11 +726,54 @@ class SecondUnitPricing extends Component
         return (int) ($user?->getActiveBusinessUnitId() ?? 2);
     }
 
+    protected function resolveUserWarehouseId(?User $user, int $buId): ?int
+    {
+        if (!$user) {
+            return null;
+        }
+
+        if ($user->warehouse_id) {
+            $belongsToBu = Warehouse::where('id', $user->warehouse_id)
+                ->where('business_unit_id', $buId)
+                ->exists();
+            if ($belongsToBu) {
+                return (int) $user->warehouse_id;
+            }
+        }
+
+        if ($user->branch_id) {
+            $branchName = Branch::where('id', $user->branch_id)->value('name');
+            if ($branchName) {
+                $buWarehouses = Warehouse::where('business_unit_id', $buId)->get(['id', 'name']);
+                $normalizedBranch = strtolower(trim($branchName));
+                $cleanBranch = trim(preg_replace('/^(gsk|syb|syihab)\s*[-:]?\s*/i', '', $normalizedBranch));
+
+                $exactMatch = $buWarehouses->first(
+                    fn($wh) => strtolower(trim($wh->name)) === $normalizedBranch
+                );
+                if ($exactMatch) {
+                    return (int) $exactMatch->id;
+                }
+
+                if ($cleanBranch !== '') {
+                    $partialMatches = $buWarehouses->filter(
+                        fn($wh) => str_contains(strtolower($wh->name), $cleanBranch)
+                    );
+                    if ($partialMatches->count() === 1) {
+                        return (int) $partialMatches->first()->id;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
     protected function getLockedWarehouseId(): ?int
     {
         $user = Auth::user();
-        if ($user && !$this->isCrossWarehouseRole($user) && $user->warehouse_id) {
-            return (int) $user->warehouse_id;
+        if ($user && !$this->isCrossWarehouseRole($user)) {
+            return $this->resolveUserWarehouseId($user, $this->getEffectiveBusinessUnitId());
         }
         return null;
     }
