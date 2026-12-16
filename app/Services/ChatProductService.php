@@ -92,15 +92,36 @@ class ChatProductService
     public function resolveSelectionFromInput(array $input): array
     {
         $unitId = $this->toPositiveInt($input['unit_id'] ?? $input['product_serial_number_id'] ?? null);
+        $unitCode = trim((string) ($input['unit_code'] ?? ''));
+        if ($unitId === null && $unitCode !== '' && preg_match('/^UNIT-(\d+)$/i', $unitCode, $m)) {
+            $unitId = $this->toPositiveInt($m[1]);
+        }
+
+        $imeiInput = trim((string) ($input['imei'] ?? $input['serial_number'] ?? ''));
+        $messageText = (string) ($input['message'] ?? '');
+        if ($unitId === null && $messageText !== '' && preg_match('/\bUNIT-(\d+)\b/i', $messageText, $m)) {
+            $unitId = $this->toPositiveInt($m[1]);
+        }
+
         $explicitPaId = $this->toPositiveInt($input['product_accurate_id'] ?? null);
         $legacyProductId = $this->toPositiveInt($input['product_id'] ?? null);
-        $requested = ($unitId !== null || $explicitPaId !== null || $legacyProductId !== null);
+        $requested = ($unitId !== null || $imeiInput !== '' || $explicitPaId !== null || $legacyProductId !== null);
 
         $unit = null;
         $product = null;
 
         if ($unitId !== null) {
             $unit = ProductSerialNumber::with(self::unitEagerRelations())->find($unitId);
+            if ($unit) {
+                $product = $this->resolveProductForUnit($unit);
+            }
+        }
+
+        if (!$unit && $imeiInput !== '') {
+            $unit = ProductSerialNumber::with(self::unitEagerRelations())
+                ->where('serial_number', $imeiInput)
+                ->latest('id')
+                ->first();
             if ($unit) {
                 $product = $this->resolveProductForUnit($unit);
             }
@@ -510,9 +531,10 @@ class ChatProductService
     public function formatConversationProductSummary(
         ?ProductAccurate $product,
         ?ProductSerialNumber $unit = null,
-        ?array $precomputed = null
+        ?array $precomputed = null,
+        ?array $metadata = null
     ): ?array {
-        $formatted = $this->formatProductPayload($product, $unit, null, 'cs', $precomputed);
+        $formatted = $this->formatProductPayload($product, $unit, $metadata, 'cs', $precomputed);
         if (!$formatted) {
             return null;
         }

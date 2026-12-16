@@ -59,6 +59,7 @@ export default function ChatStream({
     const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState(null);
     const [isSending, setIsSending] = useState(false);
     const [copiedPhone, setCopiedPhone] = useState(false);
+    const [copiedContextImei, setCopiedContextImei] = useState(false);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isQuickReplyOpen, setIsQuickReplyOpen] = useState(false);
     const [quickReplySearch, setQuickReplySearch] = useState('');
@@ -88,6 +89,7 @@ export default function ChatStream({
         setQuickReplySearch('');
         setInputText('');
         setAttachment(null);
+        setCopiedContextImei(false);
         clearFileInput();
     }, [activeConv?.id]);
 
@@ -255,6 +257,13 @@ export default function ChatStream({
             setCopiedPhone(true);
             setTimeout(() => setCopiedPhone(false), 2000);
         }
+    };
+
+    const handleCopyContextImei = (imei) => {
+        if (!imei) return;
+        navigator.clipboard.writeText(imei);
+        setCopiedContextImei(true);
+        setTimeout(() => setCopiedContextImei(false), 2000);
     };
 
     const handleSend = async (e) => {
@@ -567,6 +576,65 @@ export default function ChatStream({
                     </button>
                 </div>
             </div>
+
+            {/* 1.5 Banner Konteks Produk / Unit Second yang Sedang Ditanyakan Pelanggan */}
+            {activeConv?.product && (
+                <div className="px-4 py-2 bg-indigo-50/60 border-b border-indigo-100 flex items-center justify-between gap-3 shrink-0">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <img
+                            src={activeConv.product.thumbnail || '/images/placeholder-product.png'}
+                            alt={activeConv.product.name}
+                            className="w-9 h-9 rounded-lg object-cover border border-indigo-100 bg-white shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[11.5px] font-bold text-slate-900 truncate">
+                                    {activeConv.product.name}
+                                </span>
+                                {activeConv.product.unit_code && (
+                                    <span className="px-1.5 py-0.2 rounded bg-white border border-indigo-200 font-mono text-[9.5px] font-bold text-indigo-700 shrink-0">
+                                        {activeConv.product.unit_code}
+                                    </span>
+                                )}
+                                <span className="text-[11.5px] font-extrabold text-emerald-700 shrink-0">
+                                    {activeConv.product.price}
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap text-[10.5px]">
+                                {(activeConv.product.imei || activeConv.product.masked_imei) ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => handleCopyContextImei(activeConv.product.imei || activeConv.product.masked_imei)}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-amber-100/90 border border-amber-300/80 font-mono font-bold text-amber-900 hover:bg-amber-200/80 transition-colors cursor-pointer"
+                                        title="Klik untuk menyalin IMEI"
+                                    >
+                                        <span>IMEI: {activeConv.product.imei || activeConv.product.masked_imei}</span>
+                                        {copiedContextImei ? (
+                                            <Check className="w-2.5 h-2.5 text-emerald-700" />
+                                        ) : (
+                                            <Copy className="w-2.5 h-2.5 text-amber-700" />
+                                        )}
+                                    </button>
+                                ) : activeConv.product.isSecond ? (
+                                    <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded">
+                                        SKU Second (tanpa unit_id spesifik)
+                                    </span>
+                                ) : null}
+                                {activeConv.product.warehouseName && (
+                                    <span className="text-slate-600 font-medium">
+                                        • {activeConv.product.warehouseName}
+                                    </span>
+                                )}
+                                {activeConv.product.batteryHealth && (
+                                    <span className="text-sky-700 font-semibold">
+                                        • BH {activeConv.product.batteryHealth}
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* 2. Messages Stream Body */}
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5 bg-slate-50/70">

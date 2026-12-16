@@ -42,6 +42,7 @@ export default function Customer360Drawer({
 }) {
     const { businessUnits = [] } = usePage().props || {};
     const [copiedPhone, setCopiedPhone] = useState(false);
+    const [copiedImei, setCopiedImei] = useState(false);
     const [internalNotes, setInternalNotes] = useState(activeConv?.closingNotes || '');
     const [selectedBuId, setSelectedBuId] = useState(
         activeConv?.businessUnitId ? String(activeConv.businessUnitId) : ''
@@ -96,6 +97,13 @@ export default function Customer360Drawer({
             setCopiedPhone(true);
             setTimeout(() => setCopiedPhone(false), 2000);
         }
+    };
+
+    const handleCopyImei = (imeiText) => {
+        if (!imeiText) return;
+        navigator.clipboard.writeText(imeiText);
+        setCopiedImei(true);
+        setTimeout(() => setCopiedImei(false), 2000);
     };
 
     const isWonOrLost = activeConv.stageType === 'won' || activeConv.stageType === 'lost';
@@ -220,6 +228,84 @@ export default function Customer360Drawer({
                         </div>
                     )}
                 </section>
+
+                {/* 1.2 Produk / Unit Second yang Sedang Ditanyakan */}
+                {activeConv?.product && (
+                    <section className="p-3 rounded-xl bg-amber-50/40 border border-amber-200/80 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10.5px] font-bold uppercase tracking-wider text-amber-900 inline-flex items-center gap-1">
+                                <ShoppingBag className="w-3 h-3 text-amber-700" />
+                                <span>Unit / Produk Ditanyakan</span>
+                            </span>
+                            {activeConv.product.unit_code && (
+                                <span className="px-1.5 py-0.2 rounded bg-white border border-indigo-200 font-mono text-[10px] font-bold text-indigo-700">
+                                    {activeConv.product.unit_code}
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex items-start gap-2.5">
+                            <img
+                                src={activeConv.product.thumbnail || '/images/placeholder-product.png'}
+                                alt={activeConv.product.name}
+                                className="w-11 h-11 rounded-lg object-cover border border-amber-100 bg-white shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                                <p className="text-xs font-bold text-slate-900 leading-snug">
+                                    {activeConv.product.name}
+                                </p>
+                                <p className="text-xs font-extrabold text-emerald-700 mt-0.5">
+                                    {activeConv.product.price}
+                                </p>
+                            </div>
+                        </div>
+                        {(activeConv.product.imei || activeConv.product.masked_imei) ? (
+                            <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white border border-amber-200">
+                                <div className="min-w-0">
+                                    <span className="text-[9.5px] text-slate-400 block">IMEI Unit</span>
+                                    <span className="text-xs font-mono font-bold text-slate-900 truncate block">
+                                        {activeConv.product.imei || activeConv.product.masked_imei}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => handleCopyImei(activeConv.product.imei || activeConv.product.masked_imei)}
+                                    className="text-[11px] font-semibold text-amber-700 hover:text-indigo-600 inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                                    title="Salin IMEI"
+                                >
+                                    {copiedImei ? (
+                                        <>
+                                            <Check className="w-3 h-3 text-emerald-600" />
+                                            <span className="text-emerald-700">Tersalin</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Copy className="w-3 h-3" />
+                                            <span>Salin</span>
+                                        </>
+                                    )}
+                                </button>
+                            </div>
+                        ) : activeConv.product.isSecond ? (
+                            <p className="text-[10.5px] text-amber-800 bg-white/80 px-2 py-1 rounded border border-amber-200/70">
+                                Pelanggan membuka halaman SKU umum (belum memilih IMEI spesifik).
+                            </p>
+                        ) : null}
+                        {(activeConv.product.warehouseName || activeConv.product.batteryHealth) && (
+                            <div className="flex items-center gap-2 flex-wrap text-[10.5px] text-slate-600">
+                                {activeConv.product.warehouseName && (
+                                    <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-medium">
+                                        Gudang: <strong>{activeConv.product.warehouseName}</strong>
+                                    </span>
+                                )}
+                                {activeConv.product.batteryHealth && (
+                                    <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-700 font-semibold">
+                                        BH {activeConv.product.batteryHealth}
+                                    </span>
+                                )}
+                            </div>
+                        )}
+                    </section>
+                )}
 
                 {/* 1.5 Sumber & Jangkauan Pengunjung (UTM Iklan / Channel / Perangkat) */}
                 {activeConv?.attribution &&

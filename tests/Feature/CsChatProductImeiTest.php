@@ -298,4 +298,63 @@ class CsChatProductImeiTest extends TestCase
             ->getJson("/crm/chat/unit-info/{$unit1->id}")
             ->assertStatus(403);
     }
+
+    public function test_crm_active_conversation_exposes_full_imei_from_init_and_unit_code_in_message(): void
+    {
+        $secondSku = ProductAccurate::create([
+            'accurate_id' => 'ACC-CHAT-SEC-3',
+            'database_source' => 'second',
+            'item_no' => 'SEC-IP15-128',
+            'name' => 'HP 2ND iPhone 15 128GB Black',
+            'brandName' => 'APPLE',
+            'categoryName' => 'HP SECOND',
+            'business_unit_id' => $this->secondBu->id,
+            'base_price' => 0,
+            'has_sn' => true,
+        ]);
+
+        $unit = ProductSerialNumber::create([
+            'product_accurate_id' => $secondSku->id,
+            'item_no' => $secondSku->item_no,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->secondWh->id,
+            'serial_number' => '357778889990001',
+            'status' => 'Available',
+            'sell_price' => 10500000,
+        ]);
+
+        // 1. Customer init chat dengan unit_id saja lalu mengirim pesan teks biasa
+        $initResp = $this->actingAs($this->customerUser, 'sanctum')
+            ->postJson('/api/chat/init', [
+                'unit_id' => $unit->id,
+            ]);
+        $initResp->assertStatus(200);
+        $convId = $initResp->json('data.conversation_id');
+
+        // Cek halaman /crm/chat mengirim activeConversation.product lengkap dengan IMEI penuh ke CS
+        $crmPage = $this->actingAs($this->csUser)->get("/crm/chat?active={$convId}");
+        $crmPage->assertStatus(200);
+        $activeConvProp = $crmPage->original->getData()['page']['props']['activeConversation'];
+        $this->assertSame($unit->id, $activeConvProp['product']['unit_id']);
+        $this->assertSame('UNIT-' . $unit->id, $activeConvProp['product']['unit_code']);
+        $this->assertSame('357778889990001', $activeConvProp['product']['imei']);
+        $this->assertSame('Rp 10.500.000', $activeConvProp['product']['price']);
+
+        // 2. Customer hanya menulis kode UNIT-xxx di teks pesan tanpa kirim parameter unit_id
+        $conv2 = Conversation::create([
+            'user_id' => $this->customerUser->id,
+            'business_unit_id' => $this->secondBu->id,
+            'status' => 'open',
+        ]);
+
+        $textUnitResp = $this->actingAs($this->customerUser, 'sanctum')
+            ->postJson("/api/v1/mobile/chat/conversations/{$conv2->id}/messages", [
+                'message' => "Halo kak, untuk UNIT-{$unit->id} ini apakah masih ready?",
+            ]);
+        $textUnitResp->assertStatus(201)
+            ->assertJsonPath('data.product.unit_id', $unit->id)
+            ->assertJsonPath('data.product.masked_imei', '****0001')
+            ->assertJsonPath('data.product.formatted_price', 'Rp 10.500.000');
+        $this->assertArrayNotHasKey('imei', $textUnitResp->json('data.product'));
+    }
 }

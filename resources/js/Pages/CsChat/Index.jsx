@@ -128,6 +128,33 @@ export default function CsChatIndex({
         };
     }, [activeConv?.id]);
 
+    const applyConvProductSummary = (prodPayload) => {
+        if (!prodPayload) return;
+        setActiveConv((prev) =>
+            prev
+                ? {
+                      ...prev,
+                      product: {
+                          id: prodPayload.id,
+                          unit_id: prodPayload.unit_id || null,
+                          unit_code: prodPayload.unit_code || null,
+                          imei: prodPayload.imei || null,
+                          masked_imei: prodPayload.masked_imei || null,
+                          name: prodPayload.name,
+                          itemNo: prodPayload.itemNo || prodPayload.item_no || prev.product?.itemNo || null,
+                          brand: prodPayload.brand || '',
+                          price: prodPayload.formatted_price || prodPayload.price_label || prodPayload.price || '',
+                          numericPrice: prodPayload.numericPrice ?? prodPayload.price,
+                          warehouseName: prodPayload.warehouseName || prodPayload.warehouse_name || null,
+                          batteryHealth: prodPayload.batteryHealth || prodPayload.battery_health || null,
+                          isSecond: prodPayload.isSecond ?? prodPayload.is_second ?? false,
+                          thumbnail: prodPayload.thumbnail || prev.product?.thumbnail || null,
+                      },
+                  }
+                : prev
+        );
+    };
+
     // Hidrasi IMEI penuh khusus CS CRM jika event WebSocket hanya membawa masked_imei + unit_id
     const hydrateFullUnitInfoForMessage = async (msgId, unitId) => {
         if (!msgId || !unitId) return;
@@ -141,6 +168,7 @@ export default function CsChatIndex({
                             : m
                     )
                 );
+                applyConvProductSummary(res.data.product);
             }
         } catch (err) {
             // abaikan gagal hidrasi opsional
@@ -190,6 +218,8 @@ export default function CsChatIndex({
 
                 if (e.id && e.product?.unit_id && !e.product?.imei) {
                     hydrateFullUnitInfoForMessage(e.id, e.product.unit_id);
+                } else if (e.product) {
+                    applyConvProductSummary(e.product);
                 }
             }
         };
@@ -255,6 +285,10 @@ export default function CsChatIndex({
 
                 if (e.id && e.product?.unit_id && !e.product?.imei) {
                     hydrateFullUnitInfoForMessage(e.id, e.product.unit_id);
+                } else if (e.product) {
+                    applyConvProductSummary(e.product);
+                } else if (e.convProduct) {
+                    applyConvProductSummary(e.convProduct);
                 }
             }
 

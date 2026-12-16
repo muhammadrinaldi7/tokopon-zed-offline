@@ -507,10 +507,37 @@ class CsChatController extends Controller
                 'landingPage' => $conv->landing_page ?: $activeLead?->landing_page,
                 'deviceType' => $conv->device_type ?: $activeLead?->device_type,
             ],
-            'product' => $this->chatProductService->formatConversationProductSummary(
-                $conv->productAccurate,
-                $this->chatProductService->hasConversationSerialColumn() ? $conv->productSerialNumber : null
-            ),
+            'product' => (function () use ($conv) {
+                $hasConvSn = $this->chatProductService->hasConversationSerialColumn();
+                $convUnit = $hasConvSn ? $conv->productSerialNumber : null;
+                $convMeta = null;
+
+                if (!$convUnit) {
+                    $latestTagged = Message::where('conversation_id', $conv->id)
+                        ->where(function ($q) {
+                            $q->whereNotNull('product_accurate_id');
+                            if ($this->chatProductService->hasMessageSerialColumn()) {
+                                $q->orWhereNotNull('product_serial_number_id');
+                            }
+                        })
+                        ->latest('id')
+                        ->first();
+                    if ($latestTagged) {
+                        $convMeta = $latestTagged->metadata ?? null;
+                        if ($this->chatProductService->hasMessageSerialColumn() && $latestTagged->product_serial_number_id) {
+                            $convUnit = ProductSerialNumber::with(ChatProductService::unitEagerRelations())
+                                ->find($latestTagged->product_serial_number_id);
+                        }
+                    }
+                }
+
+                return $this->chatProductService->formatConversationProductSummary(
+                    $conv->productAccurate,
+                    $convUnit,
+                    null,
+                    $convMeta
+                );
+            })(),
         ];
     }
 
@@ -1419,9 +1446,15 @@ class CsChatController extends Controller
         }
 
         $hasMsgSnCol = $this->chatProductService->hasMessageSerialColumn();
+        $hasConvSnCol = $this->chatProductService->hasConversationSerialColumn();
         $relations = [
             'user',
-            'conversation',
+            'conversation.productAccurate.businessUnit',
+            'conversation.productAccurate.media',
+            'conversation.productAccurate.product.media',
+            'conversation.productAccurate.productVariants.media',
+            'conversation.productAccurate.secondProductVariants.media',
+            'conversation.productAccurate.warehouseStocks',
             'media',
             'productAccurate.businessUnit',
             'productAccurate.media',
@@ -1434,6 +1467,10 @@ class CsChatController extends Controller
             $relations[] = 'productSerialNumber.warehouse';
             $relations[] = 'productSerialNumber.businessUnit';
         }
+        if ($hasConvSnCol) {
+            $relations[] = 'conversation.productSerialNumber.warehouse';
+            $relations[] = 'conversation.productSerialNumber.businessUnit';
+        }
 
         $newMessages = Message::with($relations)
             ->where('id', '>', $afterId)
@@ -1442,16 +1479,32 @@ class CsChatController extends Controller
             ->limit(25)
             ->get();
 
-        $msgProducts = $newMessages->pluck('productAccurate')->filter();
-        $msgUnits = $hasMsgSnCol ? $newMessages->pluck('productSerialNumber')->filter() : collect();
+        $msgProducts = $newMessages->pluck('productAccurate')
+            ->merge($newMessages->pluck('conversation.productAccurate'))
+            ->filter();
+        $msgUnits = collect();
+        if ($hasMsgSnCol) {
+            $msgUnits = $msgUnits->merge($newMessages->pluck('productSerialNumber')->filter());
+        }
+        if ($hasConvSnCol) {
+            $msgUnits = $msgUnits->merge($newMessages->pluck('conversation.productSerialNumber')->filter());
+        }
         $precomputed = $this->chatProductService->buildPrecomputedContext($msgProducts, $msgUnits);
 
-        $formatted = $newMessages->map(function ($msg) use ($activeConvId, $hasMsgSnCol, $precomputed) {
+        $formatted = $newMessages->map(function ($msg) use ($activeConvId, $hasMsgSnCol, $hasConvSnCol, $precomputed) {
             $senderName = $msg->user?->name
                 ?? ($msg->conversation?->guest_name ?: 'Pelanggan');
 
             $msgUnit = $hasMsgSnCol ? $msg->productSerialNumber : null;
             $productInfo = $this->formatMessageProduct($msg->productAccurate, $msgUnit, $msg->metadata ?? null, $precomputed, 'cs');
+            $convUnit = $hasConvSnCol ? $msg->conversation?->productSerialNumber : null;
+            $convProduct = $msg->conversation?->productAccurate || $convUnit
+                ? $this->chatProductService->formatConversationProductSummary(
+                    $msg->conversation?->productAccurate,
+                    $convUnit,
+                    $precomputed
+                )
+                : null;
             $attachments = $this->formatMessageAttachments($msg);
 
             return [
@@ -1465,6 +1518,7 @@ class CsChatController extends Controller
                 'senderType' => $msg->sender_type,
                 'isActiveConv' => (int) $msg->conversation_id === (int) $activeConvId,
                 'product' => $productInfo,
+                'convProduct' => $convProduct,
                 'attachments' => $attachments,
                 'metadata' => $msg->metadata ?? null,
             ];

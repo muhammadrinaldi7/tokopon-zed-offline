@@ -77,7 +77,7 @@ class ChatController extends Controller
             : null;
         $pushToken = $request->input('push_token');
         $selection = $this->chatProductService->resolveSelectionFromInput(
-            $request->only(['unit_id', 'product_serial_number_id', 'product_accurate_id', 'product_id'])
+            $request->only(['unit_id', 'product_serial_number_id', 'unit_code', 'imei', 'serial_number', 'product_accurate_id', 'product_id', 'message'])
         );
         $productAccurateId = $selection['product_accurate_id'];
         $productSerialNumberId = $selection['unit_id'];
@@ -385,11 +385,14 @@ class ChatController extends Controller
             'product_id' => 'nullable|integer',
             'unit_id' => 'nullable|integer',
             'product_serial_number_id' => 'nullable|integer',
+            'unit_code' => 'nullable|string|max:50',
+            'imei' => 'nullable|string|max:64',
+            'serial_number' => 'nullable|string|max:64',
             'attachment' => 'nullable|file|mimes:jpeg,png,jpg,webp,pdf|max:5120',
         ]);
 
         $selection = $this->chatProductService->resolveSelectionFromInput(
-            $request->only(['unit_id', 'product_serial_number_id', 'product_accurate_id', 'product_id'])
+            $request->only(['unit_id', 'product_serial_number_id', 'unit_code', 'imei', 'serial_number', 'product_accurate_id', 'product_id', 'message'])
         );
         $productAccurateId = $selection['product_accurate_id'];
         $productSerialNumberId = $selection['unit_id'];
