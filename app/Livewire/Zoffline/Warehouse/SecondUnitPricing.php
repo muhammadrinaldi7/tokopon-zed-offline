@@ -2,7 +2,9 @@
 
 namespace App\Livewire\Zoffline\Warehouse;
 
+use App\Exports\SecondUnitPricingExport;
 use App\Http\Controllers\ApprovalController;
+use App\Imports\SecondUnitPricingImport;
 use App\Models\ApprovalRequest;
 use App\Models\Branch;
 use App\Models\BusinessUnit;
@@ -19,12 +21,15 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 use Livewire\WithPagination;
+use Maatwebsite\Excel\Facades\Excel;
 
 #[Layout('layouts.z', ['title' => 'Kontrol Harga Unit (IMEI)'])]
 class SecondUnitPricing extends Component
 {
     use WithPagination;
+    use WithFileUploads;
 
     public string $search = '';
     public string $scanImei = '';
@@ -52,6 +57,11 @@ class SecondUnitPricing extends Component
     // Modal Preview QC & Foto Unit
     public bool $showQcDetailModal = false;
     public array $qcDetailPayload = [];
+
+    // Modal Import Excel Harga Per-IMEI
+    public bool $showImportModal = false;
+    public $importFile = null;
+    public ?array $importSummary = null;
 
     public function mount(): void
     {
@@ -444,28 +454,149 @@ class SecondUnitPricing extends Component
         $this->qcDetailPayload = [];
     }
 
-    public function render()
+    public function exportExcel()
     {
-        $user = Auth::user();
-        $isGlobal = $user ? $this->isGlobalRole($user) : false;
-        $isCrossWh = $user ? $this->isCrossWarehouseRole($user) : false;
         $buId = $this->getEffectiveBusinessUnitId();
+        $items = $this->buildFilteredSnQuery()->get();
 
-        // KPI Statistik sesuai ruang lingkup BU & gudang user
-        $statsBase = $this->baseScopedSnQuery();
+        if ($items->isEmpty()) {
+            $this->dispatch('toast', title: 'Data Kosong', message: 'Tidak ada unit yang cocok dengan filter saat ini untuk di-export.', type: 'warning');
+            return null;
+        }
+
+        $imeis = $items->pluck('serial_number')->filter()->unique()->values()->all();
+        $qcMap = [];
+        $sellPhoneMap = [];
+
+        if (!empty($imeis)) {
+            $inspections = DeviceInspection::whereIn('imei', $imeis)
+                ->orderByDesc('inspected_at')
+                ->orderByDesc('id')
+                ->get()
+                ->groupBy('imei');
+
+            foreach ($inspections as $imei => $group) {
+                $qcMap[$imei] = $this->formatInspectionForCustomer($group->first(), false);
+            }
+
+            $sellPhones = SellPhone::whereIn('imei', $imeis)
+                ->where('business_unit_id', $buId)
+                ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
+                ->latest('id')
+                ->get()
+                ->groupBy('imei');
+
+            foreach ($sellPhones as $imei => $group) {
+                $sellPhoneMap[$imei] = $group->first();
+            }
+        }
+
+        $rows = [];
+        foreach ($items as $sn) {
+            $qc = $qcMap[$sn->serial_number] ?? null;
+            $sell = $sellPhoneMap[$sn->serial_number] ?? null;
+
+            $effectiveHpp = (float) ($sn->hpp ?? 0) > 0
+                ? (float) $sn->hpp
+                : (float) ($sell?->appraised_value ?? 0);
+            $skuBasePrice = (float) ($sn->productAccurate?->base_price ?? $sn->base_price ?? 0);
+            $ageDays = $sn->receipt_date
+                ? (int) Carbon::parse($sn->receipt_date)->startOfDay()->diffInDays(now()->startOfDay())
+                : null;
+
+            $qcParts = [];
+            if ($qc && !empty($qc['has_qc_report'])) {
+                $verdictText = strtoupper((string) ($qc['qc_verdict'] ?? 'QC')) . ' (' . ($qc['qc_summary'] ?? '-') . ')';
+                if (!empty($qc['battery_health'])) {
+                    $verdictText .= ' | BH ' . $qc['battery_health'];
+                }
+                $qcParts[] = $verdictText;
+                if (!empty($qc['noted_issues'])) {
+                    $qcParts[] = 'Minus: ' . implode(', ', $qc['noted_issues']);
+                }
+            } elseif ($sell && !empty($sell->minus_desc)) {
+                $qcParts[] = $sell->minus_desc;
+            }
+
+            $rows[] = [
+                (int) $sn->id,
+                (string) $sn->serial_number,
+                (string) ($sn->item_no ?? '-'),
+                (string) ($sn->productAccurate?->name ?? $sn->product_name ?? $sn->item_no ?? '-'),
+                (string) ($sn->productAccurate?->brandName ?? '-'),
+                (string) ($sn->warehouse?->name ?? 'Tanpa Gudang'),
+                !empty($qcParts) ? implode(' | ', $qcParts) : '-',
+                $ageDays !== null ? $ageDays : '-',
+                (int) round($effectiveHpp),
+                (int) round($skuBasePrice),
+                $sn->hasCustomSellPrice() ? (int) round((float) $sn->sell_price) : '',
+                (string) ($sn->price_notes ?? ''),
+            ];
+        }
+
+        $filename = 'kontrol_harga_unit_imei_' . date('Ymd_His') . '.xlsx';
+        return Excel::download(new SecondUnitPricingExport($rows), $filename);
+    }
+
+    public function openImportModal(): void
+    {
+        $this->importFile = null;
+        $this->importSummary = null;
+        $this->resetValidation();
+        $this->showImportModal = true;
+    }
+
+    public function closeImportModal(): void
+    {
+        $this->showImportModal = false;
+        $this->importFile = null;
+        $this->resetValidation();
+    }
+
+    public function importExcel(): void
+    {
+        $this->validate([
+            'importFile' => 'required|file|mimes:xlsx,xls,csv|max:10240',
+        ], [
+            'importFile.required' => 'Pilih file Excel atau CSV terlebih dahulu.',
+            'importFile.mimes' => 'Format file harus .xlsx, .xls, atau .csv.',
+            'importFile.max' => 'Ukuran file maksimal 10MB.',
+        ]);
+
+        $user = Auth::user();
+        $importer = new SecondUnitPricingImport(
+            $this->getEffectiveBusinessUnitId(),
+            $this->getLockedWarehouseId(),
+            (int) ($user?->id ?? 0)
+        );
+
+        try {
+            Excel::import($importer, $this->importFile);
+        } catch (\Throwable $e) {
+            Log::warning('Gagal import kontrol harga unit IMEI: ' . $e->getMessage());
+            $this->addError('importFile', 'Gagal membaca file Excel: ' . $e->getMessage());
+            return;
+        }
+
+        $summary = $importer->getSummary();
+        $this->importSummary = $summary;
+        $this->importFile = null;
+
+        $toastType = ($summary['updated'] > 0 && $summary['errors'] === 0 && $summary['below_hpp'] === 0)
+            ? 'success'
+            : ($summary['updated'] > 0 ? 'info' : 'warning');
+
+        $this->dispatch(
+            'toast',
+            title: 'Import Selesai',
+            message: "{$summary['updated']} unit diperbarui, {$summary['skipped']} dilewati, {$summary['below_hpp']} ditolak (< HPP), {$summary['errors']} gagal.",
+            type: $toastType
+        );
+    }
+
+    protected function buildFilteredSnQuery(): Builder
+    {
         $agingCutoff = now()->subDays(30)->toDateString();
-
-        $stats = [
-            'total_available' => (clone $statsBase)->count(),
-            'unpriced' => (clone $statsBase)->where(function ($q) {
-                $q->whereNull('product_serial_numbers.sell_price')
-                    ->orWhere('product_serial_numbers.sell_price', '<=', 0);
-            })->count(),
-            'priced' => (clone $statsBase)->whereNotNull('product_serial_numbers.sell_price')
-                ->where('product_serial_numbers.sell_price', '>', 0)->count(),
-            'aging' => (clone $statsBase)->whereNotNull('product_serial_numbers.receipt_date')
-                ->whereDate('product_serial_numbers.receipt_date', '<=', $agingCutoff)->count(),
-        ];
 
         $query = $this->baseScopedSnQuery()
             ->with(['warehouse', 'productAccurate', 'sellPriceUpdatedBy']);
@@ -510,10 +641,35 @@ class SecondUnitPricing extends Component
             });
         }
 
-        $units = $query
+        return $query
             ->orderByRaw('CASE WHEN product_serial_numbers.sell_price IS NULL OR product_serial_numbers.sell_price <= 0 THEN 0 ELSE 1 END ASC')
-            ->orderByDesc('product_serial_numbers.id')
-            ->paginate(20);
+            ->orderByDesc('product_serial_numbers.id');
+    }
+
+    public function render()
+    {
+        $user = Auth::user();
+        $isGlobal = $user ? $this->isGlobalRole($user) : false;
+        $isCrossWh = $user ? $this->isCrossWarehouseRole($user) : false;
+        $buId = $this->getEffectiveBusinessUnitId();
+
+        // KPI Statistik sesuai ruang lingkup BU & gudang user
+        $statsBase = $this->baseScopedSnQuery();
+        $agingCutoff = now()->subDays(30)->toDateString();
+
+        $stats = [
+            'total_available' => (clone $statsBase)->count(),
+            'unpriced' => (clone $statsBase)->where(function ($q) {
+                $q->whereNull('product_serial_numbers.sell_price')
+                    ->orWhere('product_serial_numbers.sell_price', '<=', 0);
+            })->count(),
+            'priced' => (clone $statsBase)->whereNotNull('product_serial_numbers.sell_price')
+                ->where('product_serial_numbers.sell_price', '>', 0)->count(),
+            'aging' => (clone $statsBase)->whereNotNull('product_serial_numbers.receipt_date')
+                ->whereDate('product_serial_numbers.receipt_date', '<=', $agingCutoff)->count(),
+        ];
+
+        $units = $this->buildFilteredSnQuery()->paginate(20);
 
         // Batch load QC, SellPhone, dan Pending Approval untuk halaman aktif (0 N+1)
         $pageItems = $units->getCollection();
@@ -607,7 +763,7 @@ class SecondUnitPricing extends Component
     /**
      * Ekstrak ringkasan profil QC & foto unit dari DeviceInspection.
      */
-    protected function formatInspectionForCustomer(?DeviceInspection $inspection): array
+    protected function formatInspectionForCustomer(?DeviceInspection $inspection, bool $withPhotos = true): array
     {
         if (!$inspection) {
             return [
@@ -649,10 +805,12 @@ class SecondUnitPricing extends Component
             }
         }
 
-        $photos = $inspection->getMedia('qc_photos')
-            ->map(fn($media) => $media->getFullUrl())
-            ->values()
-            ->all();
+        $photos = $withPhotos
+            ? $inspection->getMedia('qc_photos')
+                ->map(fn($media) => $media->getFullUrl())
+                ->values()
+                ->all()
+            : [];
 
         return [
             'has_qc_report' => true,

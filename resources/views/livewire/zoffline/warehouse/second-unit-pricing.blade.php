@@ -41,6 +41,21 @@
                     @endforeach
                 </select>
             @endif
+            <button type="button" wire:click="exportExcel" wire:loading.attr="disabled" wire:target="exportExcel"
+                class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                </svg>
+                <span wire:loading.remove wire:target="exportExcel">Export Excel</span>
+                <span wire:loading wire:target="exportExcel">Menyiapkan...</span>
+            </button>
+            <button type="button" wire:click="openImportModal"
+                class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer inline-flex items-center gap-1.5">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                </svg>
+                <span>Import Harga</span>
+            </button>
             <a href="{{ route('zoffline') }}" wire:navigate
                 class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition">
                 &larr; Kembali ke Menu
@@ -435,6 +450,97 @@
                         </div>
                     @endif
                 </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- Modal Import Harga Unit Per-IMEI (Excel / CSV) --}}
+    @if ($showImportModal)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+            <div class="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden border border-gray-100">
+                <div class="p-5 bg-gray-50 border-b border-gray-100 flex justify-between items-center">
+                    <div>
+                        <h3 class="font-black text-gray-900 text-base">Import Harga Unit (IMEI)</h3>
+                        <p class="text-xs text-gray-500 mt-0.5">Update massal harga jual unit per-IMEI dari file Excel (.xlsx / .csv).</p>
+                    </div>
+                    <button type="button" wire:click="closeImportModal" class="text-gray-400 hover:text-gray-600 cursor-pointer">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <form wire:submit="importExcel" class="p-5 space-y-4 text-xs">
+                    <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/70 space-y-2 text-indigo-950">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-black">Panduan Singkat Update via Excel</span>
+                            <button type="button" wire:click="exportExcel"
+                                class="px-3 py-1.5 bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg font-bold transition cursor-pointer">
+                                Download Template Data
+                            </button>
+                        </div>
+                        <ul class="list-disc list-inside space-y-0.5 text-[11px] text-indigo-900/90">
+                            <li>Klik <strong>Download Template Data</strong> untuk mengunduh stok sesuai filter toko saat ini.</li>
+                            <li>Isi kolom <strong>Harga Jual IMEI</strong> (angka tanpa/dengan titik) dan opsional <strong>Catatan Harga</strong>.</li>
+                            <li>Baris dengan kolom <strong>Harga Jual IMEI</strong> kosong otomatis dilewati (harga lama aman).</li>
+                            <li>Harga di bawah HPP tetap ditolak saat import dan harus diajukan Approval via tombol Ubah Harga.</li>
+                        </ul>
+                    </div>
+
+                    <div>
+                        <label class="block font-bold text-gray-700 mb-1.5">Pilih File Excel / CSV (.xlsx, .xls, .csv)</label>
+                        <input type="file" wire:model="importFile" accept=".xlsx,.xls,.csv"
+                            class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-indigo-100 file:text-indigo-700 hover:file:bg-indigo-200">
+                        <div wire:loading wire:target="importFile" class="text-[11px] text-indigo-600 font-semibold mt-1">
+                            Mengunggah file...
+                        </div>
+                        @error('importFile')
+                            <p class="text-rose-600 font-semibold mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    @if ($importSummary !== null)
+                        <div class="p-3.5 rounded-2xl border {{ ($importSummary['errors'] > 0 || $importSummary['below_hpp'] > 0) ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200' }} space-y-2">
+                            <div class="grid grid-cols-4 gap-2 text-center">
+                                <div class="p-2 rounded-xl bg-white border border-gray-100">
+                                    <span class="block text-[10px] text-gray-500 font-bold">Diupdate</span>
+                                    <span class="text-sm font-black text-emerald-700">{{ $importSummary['updated'] }}</span>
+                                </div>
+                                <div class="p-2 rounded-xl bg-white border border-gray-100">
+                                    <span class="block text-[10px] text-gray-500 font-bold">Dilewati</span>
+                                    <span class="text-sm font-black text-gray-700">{{ $importSummary['skipped'] }}</span>
+                                </div>
+                                <div class="p-2 rounded-xl bg-white border border-gray-100">
+                                    <span class="block text-[10px] text-gray-500 font-bold">&lt; HPP</span>
+                                    <span class="text-sm font-black text-amber-700">{{ $importSummary['below_hpp'] }}</span>
+                                </div>
+                                <div class="p-2 rounded-xl bg-white border border-gray-100">
+                                    <span class="block text-[10px] text-gray-500 font-bold">Gagal</span>
+                                    <span class="text-sm font-black text-rose-700">{{ $importSummary['errors'] }}</span>
+                                </div>
+                            </div>
+                            @if (!empty($importSummary['messages']))
+                                <ul class="max-h-36 overflow-y-auto list-disc list-inside space-y-0.5 text-[11px] text-gray-700 bg-white/80 p-2.5 rounded-xl border border-gray-200/60">
+                                    @foreach ($importSummary['messages'] as $msg)
+                                        <li>{{ $msg }}</li>
+                                    @endforeach
+                                </ul>
+                            @endif
+                        </div>
+                    @endif
+
+                    <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                        <button type="button" wire:click="closeImportModal"
+                            class="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-bold transition cursor-pointer">
+                            Tutup
+                        </button>
+                        <button type="submit" wire:loading.attr="disabled" wire:target="importExcel,importFile"
+                            class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition shadow-xs cursor-pointer disabled:opacity-60">
+                            <span wire:loading.remove wire:target="importExcel">Proses Import</span>
+                            <span wire:loading wire:target="importExcel">Memproses...</span>
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     @endif

@@ -18,8 +18,10 @@ use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Services\SerialNumberSyncService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
+use Maatwebsite\Excel\Facades\Excel;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -563,5 +565,112 @@ class SecondUnitPerImeiPricingTest extends TestCase
             ->assertDontSee($snWhA->serial_number)
             ->set('filterWarehouseId', '')
             ->assertSet('filterWarehouseId', (string) $this->warehouseB->id);
+    }
+
+    public function test_second_unit_pricing_excel_export_and_import_enforces_scope_and_hpp_guardrails(): void
+    {
+        $flUser = User::create([
+            'name' => 'FL Export Import',
+            'email' => 'fl.exim@tokopon.internal',
+            'password' => bcrypt('secret123'),
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+        ]);
+        $flUser->assignRole('fl_gsk');
+
+        $snValid = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '357777777777771',
+            'status' => 'Available',
+            'hpp' => 10000000,
+            'sell_price' => null,
+        ]);
+
+        $snKeepUnchanged = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '357777777777772',
+            'status' => 'Available',
+            'hpp' => 10000000,
+            'sell_price' => 11200000,
+        ]);
+
+        $snBelowHpp = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '357777777777773',
+            'status' => 'Available',
+            'hpp' => 10000000,
+            'sell_price' => null,
+        ]);
+
+        $snOtherWh = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseB->id,
+            'serial_number' => '357777777777774',
+            'status' => 'Available',
+            'hpp' => 10000000,
+            'sell_price' => null,
+        ]);
+
+        SellPhone::create([
+            'user_id' => $this->customer->id,
+            'handled_by' => $flUser->id,
+            'business_unit_id' => $this->secondBu->id,
+            'phone_brand' => 'Apple',
+            'phone_model' => 'iPhone 15 128GB',
+            'imei' => $snValid->serial_number,
+            'status' => 'COMPLETED',
+            'appraised_value' => 10000000,
+        ]);
+
+        // 1. Export Excel hanya memunculkan stok gudang FL (warehouseA), tidak menyertakan warehouseB
+        $component = Livewire::actingAs($flUser)
+            ->test(SecondUnitPricing::class)
+            ->call('setTab', 'all');
+
+        $downloadResp = $component->call('exportExcel');
+        $downloadResp->assertFileDownloaded();
+
+        $csvContent = implode("\n", [
+            'ID SN,IMEI / SN,SKU Accurate,Nama Produk,Merek,Gudang / Toko,Kondisi QC & Minus,Umur Stok (Hari),HPP (Modal),Harga Acuan SKU,Harga Jual IMEI,Catatan Harga',
+            "{$snValid->id},{$snValid->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,GSK Cabang Banjarmasin,-,1,10000000,11500000,11400000,Mulus BH 96%",
+            "{$snKeepUnchanged->id},{$snKeepUnchanged->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,GSK Cabang Banjarmasin,-,1,10000000,11500000,,",
+            "{$snBelowHpp->id},{$snBelowHpp->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,GSK Cabang Banjarmasin,-,1,10000000,11500000,9500000,Coba di bawah HPP",
+            "{$snOtherWh->id},{$snOtherWh->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,GSK Cabang Banjarbaru,-,1,10000000,11500000,11600000,Gudang lain",
+        ]);
+
+        $uploadedCsv = UploadedFile::fake()->createWithContent('update_harga_imei.csv', $csvContent);
+
+        $component->call('openImportModal')
+            ->assertSet('showImportModal', true)
+            ->set('importFile', $uploadedCsv)
+            ->call('importExcel')
+            ->assertHasNoErrors()
+            ->assertSet('importSummary.updated', 1)
+            ->assertSet('importSummary.skipped', 1)
+            ->assertSet('importSummary.below_hpp', 1)
+            ->assertSet('importSummary.errors', 1);
+
+        // SN valid terupdate beserta catatan & target_sell_price SellPhone
+        $this->assertEquals(11400000.0, (float) $snValid->fresh()->sell_price);
+        $this->assertSame('Mulus BH 96%', $snValid->fresh()->price_notes);
+        $this->assertEquals(11400000, (int) SellPhone::where('imei', $snValid->serial_number)->value('target_sell_price'));
+
+        // Baris kosong tidak menimpa harga eksisting
+        $this->assertEquals(11200000.0, (float) $snKeepUnchanged->fresh()->sell_price);
+
+        // Baris di bawah HPP & gudang lain tetap null (diblokir)
+        $this->assertNull($snBelowHpp->fresh()->sell_price);
+        $this->assertNull($snOtherWh->fresh()->sell_price);
     }
 }
