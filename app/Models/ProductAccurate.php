@@ -24,6 +24,7 @@ class ProductAccurate extends Model implements HasMedia
         'has_sn' => 'boolean',
         'is_addon' => 'boolean',
         'business_unit_id' => 'integer',
+        'media_source_product_id' => 'integer',
     ];
 
     public function registerMediaCollections(): void
@@ -74,6 +75,197 @@ class ProductAccurate extends Model implements HasMedia
     public function buybackDevice()
     {
         return $this->hasOne(BuybackDevice::class, 'product_accurate_id', 'id');
+    }
+
+    /**
+     * SKU induk tempat produk ini meminjam foto cover/galeri (menghindari duplikasi upload untuk varian memori/kapasitas sama).
+     */
+    public function mediaSource()
+    {
+        return $this->belongsTo(self::class, 'media_source_product_id');
+    }
+
+    /**
+     * Daftar SKU varian lain yang sedang meminjam foto dari SKU ini.
+     */
+    public function mediaBorrowers()
+    {
+        return $this->hasMany(self::class, 'media_source_product_id');
+    }
+
+    /**
+     * Ambil model sumber foto langsung jika SKU ini meminjam dari SKU lain (1 hop aman tanpa loop).
+     */
+    public function resolveDirectMediaSource(): ?self
+    {
+        if (!$this->media_source_product_id || (int) $this->media_source_product_id === (int) $this->id) {
+            return null;
+        }
+
+        $source = $this->mediaSource;
+        if (!$source || (int) $source->id === (int) $this->id) {
+            return null;
+        }
+
+        return $source;
+    }
+
+    /**
+     * Ambil URL thumbnail/cover efektif dengan prioritas:
+     * 1) Cover milik SKU ini sendiri
+     * 2) Media dari SKU sumber (mediaSource) bila ditautkan
+     * 3) Fallback Product lama / ProductVariant milik SKU ini
+     */
+    public function getEffectiveCoverUrl(?string $default = null): ?string
+    {
+        if ($this->hasMedia('cover')) {
+            return $this->getFirstMediaUrl('cover');
+        }
+
+        if ($source = $this->resolveDirectMediaSource()) {
+            $sourceCover = self::extractNodeCoverUrl($source);
+            if ($sourceCover !== null) {
+                return $sourceCover;
+            }
+        }
+
+        return self::extractNodeCoverUrl($this) ?? $default;
+    }
+
+    /**
+     * Ambil seluruh daftar URL foto (cover + galeri + legacy/variant fallback) untuk detail produk & gallery API.
+     *
+     * @return array<int, string>
+     */
+    public function getEffectiveImageUrls(): array
+    {
+        $images = [];
+
+        if ($this->hasMedia('cover') || $this->hasMedia('gallery')) {
+            $images = array_merge($images, self::extractNodeDirectMediaUrls($this));
+        } elseif ($source = $this->resolveDirectMediaSource()) {
+            $images = array_merge($images, self::extractNodeAllImageUrls($source));
+        }
+
+        // Lengkapi dengan fallback Product lama & variant dari SKU ini
+        $images = array_merge($images, self::extractNodeFallbackMediaUrls($this));
+
+        return array_values(array_unique(array_filter($images)));
+    }
+
+    /**
+     * Ambil item galeri efektif untuk UI kurasi (termasuk penanda apakah dipinjam dari SKU lain).
+     *
+     * @return array<int, array{id:int, url:string, is_borrowed:bool}>
+     */
+    public function getEffectiveGalleryItems(): array
+    {
+        $isBorrowed = false;
+        $target = $this;
+
+        if (!$this->hasMedia('cover') && !$this->hasMedia('gallery')) {
+            if ($source = $this->resolveDirectMediaSource()) {
+                $target = $source;
+                $isBorrowed = true;
+            }
+        }
+
+        $items = [];
+        foreach ($target->getMedia('gallery') as $media) {
+            $items[] = [
+                'id' => $media->id,
+                'url' => $media->getFullUrl(),
+                'is_borrowed' => $isBorrowed,
+            ];
+        }
+
+        return $items;
+    }
+
+    /**
+     * Ekstrak cover URL dari 1 node ProductAccurate beserta fallback Product/Variant-nya.
+     */
+    protected static function extractNodeCoverUrl(self $node): ?string
+    {
+        if ($node->hasMedia('cover')) {
+            return $node->getFirstMediaUrl('cover');
+        }
+        if ($node->hasMedia('gallery')) {
+            return $node->getFirstMediaUrl('gallery');
+        }
+
+        if ($node->product && $node->product->hasMedia('cover')) {
+            return $node->product->getFirstMediaUrl('cover');
+        }
+        if ($node->productVariants && $node->productVariants->isNotEmpty()) {
+            $firstVariant = $node->productVariants->first();
+            if ($firstVariant && $firstVariant->hasMedia('variant_image')) {
+                return $firstVariant->getFirstMediaUrl('variant_image');
+            }
+        }
+        if ($node->secondProductVariants && $node->secondProductVariants->isNotEmpty()) {
+            $firstSecondVariant = $node->secondProductVariants->first();
+            if ($firstSecondVariant && $firstSecondVariant->hasMedia('variant_image')) {
+                return $firstSecondVariant->getFirstMediaUrl('variant_image');
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Ekstrak URL cover & gallery yang terunggah langsung di node ProductAccurate.
+     */
+    protected static function extractNodeDirectMediaUrls(self $node): array
+    {
+        $urls = [];
+        if ($node->hasMedia('cover')) {
+            $urls[] = $node->getFirstMediaUrl('cover');
+        }
+        if ($node->hasMedia('gallery')) {
+            foreach ($node->getMedia('gallery') as $media) {
+                $urls[] = $media->getFullUrl();
+            }
+        }
+        return $urls;
+    }
+
+    /**
+     * Ekstrak URL fallback dari relasi Product lama & Variant pada node ProductAccurate.
+     */
+    protected static function extractNodeFallbackMediaUrls(self $node): array
+    {
+        $urls = [];
+        if ($node->product) {
+            foreach ($node->product->getMedia('cover') as $media) {
+                $urls[] = $media->getFullUrl();
+            }
+            foreach ($node->product->getMedia('gallery') as $media) {
+                $urls[] = $media->getFullUrl();
+            }
+        }
+        foreach ($node->productVariants as $variant) {
+            if ($variant->hasMedia('variant_image')) {
+                $urls[] = $variant->getFirstMediaUrl('variant_image');
+            }
+        }
+        foreach ($node->secondProductVariants as $variant) {
+            if ($variant->hasMedia('variant_image')) {
+                $urls[] = $variant->getFirstMediaUrl('variant_image');
+            }
+        }
+        return $urls;
+    }
+
+    /**
+     * Gabungkan media langsung + fallback dari 1 node ProductAccurate.
+     */
+    protected static function extractNodeAllImageUrls(self $node): array
+    {
+        return array_merge(
+            self::extractNodeDirectMediaUrls($node),
+            self::extractNodeFallbackMediaUrls($node)
+        );
     }
 
     /**

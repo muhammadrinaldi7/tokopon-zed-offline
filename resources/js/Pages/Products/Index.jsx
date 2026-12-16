@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Head, router, usePage } from '@inertiajs/react';
 import EcommerceLayout from '@/Layouts/EcommerceLayout';
+import PhotoEditorModal from './Components/PhotoEditorModal';
 import SpecEditorModal from './Components/SpecEditorModal';
 import {
     PackageCheck,
@@ -41,10 +42,6 @@ export default function ProductCurationIndex({
     // Modal Upload Foto State
     const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
     const [selectedProduct, setSelectedProduct] = useState(null);
-    const [coverFile, setCoverFile] = useState(null);
-    const [coverPreview, setCoverPreview] = useState(null);
-    const [galleryFiles, setGalleryFiles] = useState([]);
-    const [isSubmitting, setIsSubmitting] = useState(false);
 
     // Modal Spesifikasi Produk State
     const [isSpecModalOpen, setIsSpecModalOpen] = useState(false);
@@ -82,58 +79,12 @@ export default function ProductCurationIndex({
 
     const handleOpenUpload = (prod) => {
         setSelectedProduct(prod);
-        setCoverFile(null);
-        setCoverPreview(prod.has_custom_cover ? prod.thumbnail : null);
-        setGalleryFiles([]);
         setIsUploadModalOpen(true);
     };
 
     const handleOpenSpecModal = (prod) => {
         setSpecProduct(prod);
         setIsSpecModalOpen(true);
-    };
-
-    const handleCoverChange = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            setCoverFile(file);
-            setCoverPreview(URL.createObjectURL(file));
-        }
-    };
-
-    const handleSubmitPhotos = (e) => {
-        e.preventDefault();
-        if (!selectedProduct) return;
-
-        setIsSubmitting(true);
-        const data = new FormData();
-        if (coverFile) {
-            data.append('coverPhoto', coverFile);
-        }
-        for (let i = 0; i < galleryFiles.length; i++) {
-            data.append('galleryPhotos[]', galleryFiles[i]);
-        }
-
-        router.post(`/crm/products/${selectedProduct.id}/photos`, data, {
-            onSuccess: () => {
-                setIsUploadModalOpen(false);
-                setIsSubmitting(false);
-            },
-            onError: () => setIsSubmitting(false),
-        });
-    };
-
-    const handleRemoveCover = () => {
-        if (!selectedProduct) return;
-        if (confirm(`Hapus foto sampul produk '${selectedProduct.name}'?`)) {
-            router.delete(`/crm/products/${selectedProduct.id}/cover`, {
-                preserveScroll: true,
-                onSuccess: () => {
-                    setCoverPreview(null);
-                    setCoverFile(null);
-                },
-            });
-        }
     };
 
     return (
@@ -324,13 +275,22 @@ export default function ProductCurationIndex({
                                         />
                                         {/* Status Tag */}
                                         <div className="absolute top-2 left-2 flex flex-wrap gap-1">
-                                            {prod.has_custom_cover ? (
+                                            {prod.is_borrowed_media ? (
+                                                <span className="px-1.5 py-0.5 rounded-md bg-sky-600 text-white font-extrabold text-[9px] shadow-2xs" title={prod.media_source_name || ''}>
+                                                    Tautan HD
+                                                </span>
+                                            ) : prod.has_custom_cover ? (
                                                 <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white font-extrabold text-[9px] shadow-2xs">
                                                     Foto HD
                                                 </span>
                                             ) : (
                                                 <span className="px-1.5 py-0.5 rounded-md bg-slate-700/80 text-white font-medium text-[9px]">
                                                     Default
+                                                </span>
+                                            )}
+                                            {prod.media_borrowers_count > 0 && (
+                                                <span className="px-1.5 py-0.5 rounded-md bg-amber-500 text-white font-extrabold text-[9px] shadow-2xs">
+                                                    Induk ({prod.media_borrowers_count})
                                                 </span>
                                             )}
                                             {prod.spec_count > 0 && (
@@ -403,107 +363,14 @@ export default function ProductCurationIndex({
                 )}
             </div>
 
-            {/* Modal Upload Foto Produk */}
-            {isUploadModalOpen && selectedProduct && (
-                <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">
-                    <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-2xs" onClick={() => setIsUploadModalOpen(false)} />
-
-                    <div className="relative bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-lg w-full p-6 z-10 animate-in fade-in zoom-in-95 duration-150">
-                        <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-                            <div>
-                                <h3 className="text-base font-black text-slate-900 tracking-tight">
-                                    Kelola Foto Produk
-                                </h3>
-                                <p className="text-xs text-slate-500 truncate max-w-sm">
-                                    {selectedProduct.name}
-                                </p>
-                            </div>
-                            <button
-                                onClick={() => setIsUploadModalOpen(false)}
-                                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors"
-                            >
-                                <X className="w-4 h-4" />
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleSubmitPhotos} className="space-y-4 mt-4">
-                            {/* Sampul Utama */}
-                            <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1">
-                                    Foto Sampul Utama (Cover)
-                                </label>
-                                <div className="flex items-center gap-3">
-                                    <div className="w-24 h-24 rounded-2xl bg-slate-100 overflow-hidden border border-slate-200 shrink-0 relative group">
-                                        <img
-                                            src={coverPreview || selectedProduct.thumbnail}
-                                            alt="Cover"
-                                            className="w-full h-full object-cover"
-                                        />
-                                        {selectedProduct.has_custom_cover && (
-                                            <button
-                                                type="button"
-                                                onClick={handleRemoveCover}
-                                                className="absolute inset-0 bg-rose-600/80 text-white flex items-center justify-center text-xs font-bold opacity-0 group-hover:opacity-100 transition-opacity"
-                                                title="Hapus sampul"
-                                            >
-                                                Hapus
-                                            </button>
-                                        )}
-                                    </div>
-                                    <div className="flex-1">
-                                        <input
-                                            type="file"
-                                            accept="image/*"
-                                            onChange={handleCoverChange}
-                                            className="text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-purple-50 file:text-purple-700 hover:file:bg-purple-100 cursor-pointer"
-                                        />
-                                        <p className="text-[10.5px] text-slate-400 mt-1">
-                                            Format JPG/PNG/WEBP hingga 10MB. Otomatis diunggah ke Cloudflare R2.
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Galeri Tambahan */}
-                            <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1">
-                                    Galeri Foto Tambahan (Bisa Pilih Banyak)
-                                </label>
-                                <input
-                                    type="file"
-                                    accept="image/*"
-                                    multiple
-                                    onChange={(e) => setGalleryFiles(Array.from(e.target.files))}
-                                    className="text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
-                                />
-                                {galleryFiles.length > 0 && (
-                                    <p className="text-[11px] text-purple-600 font-bold mt-1">
-                                        {galleryFiles.length} foto tambahan siap diunggah.
-                                    </p>
-                                )}
-                            </div>
-
-                            <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsUploadModalOpen(false)}
-                                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 text-xs font-bold transition-colors"
-                                >
-                                    Tutup
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={isSubmitting || (!coverFile && galleryFiles.length === 0)}
-                                    className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-purple-500/20 disabled:opacity-50 transition-all"
-                                >
-                                    {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                    Simpan Foto
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+            <PhotoEditorModal
+                isOpen={isUploadModalOpen}
+                product={selectedProduct}
+                onClose={() => {
+                    setIsUploadModalOpen(false);
+                    setSelectedProduct(null);
+                }}
+            />
 
             <SpecEditorModal
                 isOpen={isSpecModalOpen}

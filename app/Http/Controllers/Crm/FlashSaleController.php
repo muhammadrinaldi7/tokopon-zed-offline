@@ -42,15 +42,8 @@ class FlashSaleController extends Controller
             // Format items
             $items = $fs->items->map(function ($item) {
                 $prod = $item->productAccurate;
-                $imageUrl = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
-                if ($prod?->product && $prod->product->hasMedia('cover')) {
-                    $imageUrl = $prod->product->getFirstMediaUrl('cover');
-                } elseif ($prod?->productVariants && $prod->productVariants->isNotEmpty()) {
-                    $first = $prod->productVariants->first();
-                    if ($first && $first->hasMedia('variant_image')) {
-                        $imageUrl = $first->getFirstMediaUrl('variant_image');
-                    }
-                }
+                $defaultThumb = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
+                $imageUrl = $prod?->getEffectiveCoverUrl($defaultThumb) ?? $defaultThumb;
 
                 $discountPercent = 0;
                 if ($item->original_price && $item->original_price > $item->flash_sale_price) {
@@ -207,14 +200,12 @@ class FlashSaleController extends Controller
 
         $products = ProductAccurate::where('name', 'like', "%{$query}%")
             ->orWhere('item_no', 'like', "%{$query}%")
-            ->with(['product'])
+            ->with(['media', 'mediaSource.media', 'product'])
             ->take(8)
             ->get()
             ->map(function ($prod) {
-                $imageUrl = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=200&q=80';
-                if ($prod->product && $prod->product->hasMedia('cover')) {
-                    $imageUrl = $prod->product->getFirstMediaUrl('cover');
-                }
+                $defaultThumb = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=200&q=80';
+                $imageUrl = $prod->getEffectiveCoverUrl($defaultThumb) ?? $defaultThumb;
 
                 return [
                     'id' => $prod->id,

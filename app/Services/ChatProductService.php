@@ -237,24 +237,7 @@ class ChatProductService
         }
 
         if ($product) {
-            if ($product->hasMedia('cover')) {
-                return $product->getFirstMediaUrl('cover');
-            }
-            if ($product->product && $product->product->hasMedia('cover')) {
-                return $product->product->getFirstMediaUrl('cover');
-            }
-            if ($product->relationLoaded('productVariants') ? $product->productVariants->isNotEmpty() : $product->productVariants()->exists()) {
-                $firstVariant = $product->productVariants->first();
-                if ($firstVariant && $firstVariant->hasMedia('variant_image')) {
-                    return $firstVariant->getFirstMediaUrl('variant_image');
-                }
-            }
-            if ($product->relationLoaded('secondProductVariants') ? $product->secondProductVariants->isNotEmpty() : $product->secondProductVariants()->exists()) {
-                $firstSecondVariant = $product->secondProductVariants->first();
-                if ($firstSecondVariant && $firstSecondVariant->hasMedia('variant_image')) {
-                    return $firstSecondVariant->getFirstMediaUrl('variant_image');
-                }
-            }
+            return $product->getEffectiveCoverUrl(self::DEFAULT_PLACEHOLDER_IMAGE) ?? self::DEFAULT_PLACEHOLDER_IMAGE;
         }
 
         return self::DEFAULT_PLACEHOLDER_IMAGE;

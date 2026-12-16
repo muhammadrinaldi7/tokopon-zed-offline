@@ -39,7 +39,7 @@ class OrderController extends Controller
             ], 401);
         }
 
-        $query = Order::with(['items.productAccurate', 'payments.paymentMethod', 'warehouse', 'pickupWarehouse', 'shipping'])
+        $query = Order::with(['items.productAccurate.media', 'items.productAccurate.mediaSource.media', 'payments.paymentMethod', 'warehouse', 'pickupWarehouse', 'shipping'])
             ->where('user_id', $user->id)
             ->orderBy('id', 'desc');
 
@@ -73,7 +73,7 @@ class OrderController extends Controller
                     'id' => $item->id,
                     'product_id' => $item->product_accurate_id,
                     'product_name' => $item->product_name,
-                    'product_thumbnail' => $item->productAccurate?->getFirstMediaUrl('cover') ?: ($item->productAccurate?->getFirstMediaUrl('products') ?: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?auto=format&fit=crop&w=400&q=80'),
+                    'product_thumbnail' => $item->productAccurate?->getEffectiveCoverUrl() ?: ($item->productAccurate?->getFirstMediaUrl('products') ?: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?auto=format&fit=crop&w=400&q=80'),
                     'price' => (float) $item->price_at_checkout,
                     'quantity' => (int) $item->qty,
                     'serial_numbers' => $displaySns,

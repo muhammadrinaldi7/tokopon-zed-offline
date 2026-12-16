@@ -19,18 +19,8 @@ class FlashSaleController extends Controller
             return 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
         }
 
-        if ($product->product && $product->product->hasMedia('cover')) {
-            return $product->product->getFirstMediaUrl('cover');
-        }
-
-        if ($product->productVariants && $product->productVariants->isNotEmpty()) {
-            $first = $product->productVariants->first();
-            if ($first && $first->hasMedia('variant_image')) {
-                return $first->getFirstMediaUrl('variant_image');
-            }
-        }
-
-        return 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
+        return $product->getEffectiveCoverUrl('https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80')
+            ?? 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
     }
 
     /**
@@ -45,7 +35,12 @@ class FlashSaleController extends Controller
             ->where('is_active', true)
             ->where('start_time', '<=', $now)
             ->where('end_time', '>=', $now)
-            ->with(['items.productAccurate.product.media', 'items.productAccurate.productVariants.media']);
+            ->with([
+                'items.productAccurate.media',
+                'items.productAccurate.mediaSource.media',
+                'items.productAccurate.product.media',
+                'items.productAccurate.productVariants.media',
+            ]);
 
         if ($businessUnitId) {
             $query->where(function ($q) use ($businessUnitId) {

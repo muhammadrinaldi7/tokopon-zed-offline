@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BusinessUnit;
 use App\Models\ProductAccurate;
 use App\Models\Warehouse;
+use App\Support\ProductMediaHelper;
 use App\Support\ProductSpecificationHelper;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -46,6 +47,11 @@ class ProductCurationController extends Controller
             ->with([
                 'businessUnit:id,name,code',
                 'media',
+                'mediaSource:id,name,item_no',
+                'mediaSource.media',
+                'mediaSource.product.media',
+                'mediaSource.productVariants.media',
+                'mediaSource.secondProductVariants.media',
                 'product.media',
                 'productVariants.media',
                 'secondProductVariants.media',
@@ -54,6 +60,7 @@ class ProductCurationController extends Controller
                 }
             ])
             ->withCount([
+                'mediaBorrowers as media_borrowers_count',
                 'productSerialNumbers as available_priced_sn_count' => function ($snQ) use ($onlineWarehouseIds, $onlyInStock) {
                     $snQ->where('status', 'Available')
                         ->whereNotNull('sell_price')
@@ -138,12 +145,14 @@ class ProductCurationController extends Controller
         if ($mediaFilter === 'has_media') {
             $query->where(function ($q) {
                 $q->whereHas('media')
+                    ->orWhereHas('mediaSource.media')
                     ->orWhereHas('product.media')
                     ->orWhereHas('productVariants.media')
                     ->orWhereHas('secondProductVariants.media');
             });
         } elseif ($mediaFilter === 'no_media') {
             $query->whereDoesntHave('media')
+                ->whereDoesntHave('mediaSource.media')
                 ->whereDoesntHave('product.media')
                 ->whereDoesntHave('productVariants.media')
                 ->whereDoesntHave('secondProductVariants.media');
@@ -162,36 +171,14 @@ class ProductCurationController extends Controller
         }
 
         $products = $query->paginate(24)->withQueryString()->through(function ($prod) {
-            $imageUrl = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
-            $hasCover = false;
+            $defaultThumbnail = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
+            $effectiveCover = $prod->getEffectiveCoverUrl();
+            $imageUrl = $effectiveCover ?? $defaultThumbnail;
+            $hasCover = $effectiveCover !== null;
+            $hasOwnMedia = $prod->hasMedia('cover') || $prod->hasMedia('gallery');
+            $isBorrowedMedia = !$hasOwnMedia && $prod->resolveDirectMediaSource() !== null;
 
-            if ($prod->hasMedia('cover')) {
-                $imageUrl = $prod->getFirstMediaUrl('cover');
-                $hasCover = true;
-            } elseif ($prod->product && $prod->product->hasMedia('cover')) {
-                $imageUrl = $prod->product->getFirstMediaUrl('cover');
-                $hasCover = true;
-            } elseif ($prod->productVariants && $prod->productVariants->isNotEmpty()) {
-                $first = $prod->productVariants->first();
-                if ($first && $first->hasMedia('variant_image')) {
-                    $imageUrl = $first->getFirstMediaUrl('variant_image');
-                    $hasCover = true;
-                }
-            } elseif ($prod->secondProductVariants && $prod->secondProductVariants->isNotEmpty()) {
-                $firstSec = $prod->secondProductVariants->first();
-                if ($firstSec && $firstSec->hasMedia('variant_image')) {
-                    $imageUrl = $firstSec->getFirstMediaUrl('variant_image');
-                    $hasCover = true;
-                }
-            }
-
-            $gallery = [];
-            foreach ($prod->getMedia('gallery') as $m) {
-                $gallery[] = [
-                    'id' => $m->id,
-                    'url' => $m->getFullUrl(),
-                ];
-            }
+            $gallery = $prod->getEffectiveGalleryItems();
 
             $totalStock = max((int) $prod->warehouseStocks->sum('stock'), (int) ($prod->available_priced_sn_count ?? 0));
             $effectivePrice = (float) $prod->base_price > 0
@@ -210,6 +197,11 @@ class ProductCurationController extends Controller
                 'stock' => (int) $totalStock,
                 'thumbnail' => $imageUrl,
                 'has_custom_cover' => $hasCover,
+                'has_own_media' => $hasOwnMedia,
+                'is_borrowed_media' => $isBorrowedMedia,
+                'media_source_product_id' => $prod->media_source_product_id,
+                'media_source_name' => $prod->mediaSource?->name,
+                'media_borrowers_count' => (int) ($prod->media_borrowers_count ?? 0),
                 'gallery' => $gallery,
                 'business_unit_name' => $prod->businessUnit?->name,
                 'business_unit_id' => $prod->business_unit_id,
@@ -217,6 +209,7 @@ class ProductCurationController extends Controller
                 'specifications' => $effectiveSpecs,
                 'spec_count' => count($effectiveSpecs),
                 'default_variant_search' => ProductSpecificationHelper::extractBaseModelSearch((string) $prod->name),
+                'default_photo_target_search' => ProductMediaHelper::extractModelAndColorSearch((string) $prod->name),
             ];
         });
 
@@ -254,14 +247,23 @@ class ProductCurationController extends Controller
     }
 
     /**
-     * Upload foto cover atau galeri produk
+     * Upload foto cover/galeri produk dan opsional terapkan ke SKU memori lain yang model & warnanya sama.
      */
-    public function uploadPhotos(Request $request, ProductAccurate $product): RedirectResponse
+    public function uploadPhotos(Request $request, ProductAccurate $product): RedirectResponse|JsonResponse
     {
-        $request->validate([
+        $validated = $request->validate([
             'coverPhoto' => 'nullable|image|max:10240',
             'galleryPhotos.*' => 'nullable|image|max:10240',
+            'target_ids' => 'nullable|array|max:100',
+            'target_ids.*' => 'integer|exists:product_accurates,id',
         ]);
+
+        $hasUploadedFiles = $request->hasFile('coverPhoto') || $request->hasFile('galleryPhotos');
+        if ($hasUploadedFiles && $product->media_source_product_id) {
+            // Lepas pinjaman agar SKU ini resmi memiliki media sendiri
+            $product->media_source_product_id = null;
+            $product->save();
+        }
 
         if ($request->hasFile('coverPhoto')) {
             $product->addMedia($request->file('coverPhoto')->getRealPath())
@@ -277,16 +279,118 @@ class ProductCurationController extends Controller
             }
         }
 
-        return redirect()->back()->with('success', "Foto produk '{$product->name}' berhasil diunggah.");
+        $linkedCount = 0;
+        $targetIds = $validated['target_ids'] ?? [];
+        if (!empty($targetIds)) {
+            $freshProduct = $product->fresh(['media']);
+            if ($freshProduct && ($freshProduct->hasMedia('cover') || $freshProduct->hasMedia('gallery') || $freshProduct->media_source_product_id)) {
+                $linkedCount = ProductMediaHelper::applyPhotoSourceToTargets($freshProduct, $targetIds);
+            }
+        }
+
+        $msg = match (true) {
+            $hasUploadedFiles && $linkedCount > 0 => "Foto '{$product->name}' diunggah & diterapkan ke {$linkedCount} SKU varian lain (tanpa duplikasi file).",
+            $hasUploadedFiles => "Foto produk '{$product->name}' berhasil diunggah.",
+            $linkedCount > 0 => "Foto '{$product->name}' berhasil ditautkan ke {$linkedCount} SKU varian lain.",
+            default => 'Tidak ada perubahan foto yang dikirim.',
+        };
+
+        if ($request->wantsJson() && !$request->header('X-Inertia')) {
+            return response()->json(['success' => true, 'message' => $msg, 'linked_count' => $linkedCount]);
+        }
+
+        return redirect()->back()->with('success', $msg);
     }
 
     /**
-     * Hapus foto cover
+     * Hapus foto cover milik SKU ini.
      */
     public function removeCoverPhoto(ProductAccurate $product): RedirectResponse
     {
         $product->clearMediaCollection('cover');
         return redirect()->back()->with('success', "Foto sampul produk '{$product->name}' berhasil dihapus.");
+    }
+
+    /**
+     * Hapus satu foto galeri milik SKU ini.
+     */
+    public function removeGalleryPhoto(ProductAccurate $product, int $mediaId): RedirectResponse
+    {
+        $media = $product->getMedia('gallery')->firstWhere('id', $mediaId);
+        if ($media) {
+            $media->delete();
+        }
+        return redirect()->back()->with('success', "Foto galeri produk '{$product->name}' berhasil dihapus.");
+    }
+
+    /**
+     * Cari SKU sumber yang sudah memiliki foto HD untuk dipinjamkan tanpa duplikasi file.
+     */
+    public function photoSources(Request $request): JsonResponse
+    {
+        return response()->json([
+            'sources' => ProductMediaHelper::searchPhotoSources(
+                $request->integer('exclude_id') ?: null,
+                (string) $request->input('search', ''),
+                is_string($request->input('brand')) ? $request->input('brand') : null,
+                15
+            ),
+        ]);
+    }
+
+    /**
+     * Cari SKU varian model & warna sama (beda memori/kondisi) untuk ikut memakai foto SKU ini.
+     */
+    public function photoTargets(Request $request, ProductAccurate $product): JsonResponse
+    {
+        $search = trim((string) $request->input('search', ''));
+        if ($search === '' && $request->boolean('auto')) {
+            $search = ProductMediaHelper::extractModelAndColorSearch((string) $product->name);
+        }
+
+        return response()->json([
+            'effective_search' => $search,
+            'targets' => ProductMediaHelper::searchPhotoTargets(
+                $product->id,
+                $search,
+                $product->business_unit_id,
+                40
+            ),
+        ]);
+    }
+
+    /**
+     * Tautkan atau lepaskan pinjaman foto dari SKU sumber lain.
+     */
+    public function linkPhotoSource(Request $request, ProductAccurate $product): RedirectResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'source_product_id' => 'nullable|integer|exists:product_accurates,id',
+        ]);
+
+        $sourceId = $validated['source_product_id'] ?? null;
+
+        if ($sourceId === null) {
+            $product->media_source_product_id = null;
+            $product->save();
+            $msg = "Tautan pinjaman foto untuk '{$product->name}' berhasil dilepas.";
+
+            return $request->wantsJson() && !$request->header('X-Inertia')
+                ? response()->json(['success' => true, 'message' => $msg])
+                : redirect()->back()->with('success', $msg);
+        }
+
+        if (!ProductMediaHelper::linkProductToSource($product, (int) $sourceId)) {
+            $err = 'SKU sumber tidak valid atau belum memiliki foto HD.';
+            return $request->wantsJson() && !$request->header('X-Inertia')
+                ? response()->json(['message' => $err], 422)
+                : redirect()->back()->withErrors(['source_product_id' => $err]);
+        }
+
+        $msg = "'{$product->name}' kini menggunakan foto dari SKU induk tanpa duplikasi storage.";
+        return $request->wantsJson() && !$request->header('X-Inertia')
+            ? response()->json(['success' => true, 'message' => $msg])
+            : redirect()->back()->with('success', $msg);
     }
 
     /**

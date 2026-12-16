@@ -181,8 +181,12 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/products/spec-sources', [\App\Http\Controllers\Crm\ProductCurationController::class, 'specSources'])->name('products.spec-sources');
         Route::get('/products/{product}/spec-targets', [\App\Http\Controllers\Crm\ProductCurationController::class, 'specTargets'])->name('products.spec-targets');
         Route::post('/products/{product}/specifications', [\App\Http\Controllers\Crm\ProductCurationController::class, 'saveSpecifications'])->name('products.specifications');
+        Route::get('/products/photo-sources', [\App\Http\Controllers\Crm\ProductCurationController::class, 'photoSources'])->name('products.photo-sources');
+        Route::get('/products/{product}/photo-targets', [\App\Http\Controllers\Crm\ProductCurationController::class, 'photoTargets'])->name('products.photo-targets');
         Route::post('/products/{product}/photos', [\App\Http\Controllers\Crm\ProductCurationController::class, 'uploadPhotos'])->name('products.photos');
+        Route::post('/products/{product}/link-photo-source', [\App\Http\Controllers\Crm\ProductCurationController::class, 'linkPhotoSource'])->name('products.link-photo-source');
         Route::delete('/products/{product}/cover', [\App\Http\Controllers\Crm\ProductCurationController::class, 'removeCoverPhoto'])->name('products.cover.destroy');
+        Route::delete('/products/{product}/gallery/{mediaId}', [\App\Http\Controllers\Crm\ProductCurationController::class, 'removeGalleryPhoto'])->name('products.gallery.destroy');
 
         // ─── Sub-Modul: Member Loyalty & Poin ───
         Route::get('/loyalty', [\App\Http\Controllers\Crm\LoyaltyController::class, 'index'])->name('loyalty');

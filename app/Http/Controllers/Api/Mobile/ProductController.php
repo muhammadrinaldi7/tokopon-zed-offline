@@ -92,6 +92,8 @@ class ProductController extends Controller
             ->with([
                 'businessUnit.media',
                 'media',
+                'mediaSource.media',
+                'mediaSource.product.media',
                 'product.media',
                 'productVariants.media',
                 'secondProductVariants.media',
@@ -491,6 +493,10 @@ class ProductController extends Controller
         $product = $this->resolveProductByIdentifier($id, [
             'businessUnit.media',
             'media',
+            'mediaSource.media',
+            'mediaSource.product.media',
+            'mediaSource.productVariants.media',
+            'mediaSource.secondProductVariants.media',
             'product.media',
             'productVariants.media',
             'secondProductVariants.media',
@@ -887,6 +893,8 @@ class ProductController extends Controller
             ->with([
                 'businessUnit.media',
                 'media',
+                'mediaSource.media',
+                'mediaSource.product.media',
                 'product.media',
                 'productVariants.media',
                 'secondProductVariants.media',
@@ -1133,7 +1141,7 @@ class ProductController extends Controller
         $product = $sn->productAccurate;
         if (!$product && !empty($sn->item_no)) {
             $buIdFallback = $sn->business_unit_id ?? $warehouse->business_unit_id;
-            $product = ProductAccurate::with(['businessUnit.media', 'media', 'product.media', 'productVariants.media', 'secondProductVariants.media'])
+            $product = ProductAccurate::with(['businessUnit.media', 'media', 'mediaSource.media', 'mediaSource.product.media', 'product.media', 'productVariants.media', 'secondProductVariants.media'])
                 ->where('item_no', $sn->item_no)
                 ->when($buIdFallback, fn($q) => $q->where('business_unit_id', $buIdFallback))
                 ->first();
@@ -1957,57 +1965,12 @@ class ProductController extends Controller
 
     protected function resolvePrimaryImage(ProductAccurate $product): ?string
     {
-        if ($product->hasMedia('cover')) {
-            return $product->getFirstMediaUrl('cover');
-        }
-        if ($product->product && $product->product->hasMedia('cover')) {
-            return $product->product->getFirstMediaUrl('cover');
-        }
-        if ($product->productVariants->isNotEmpty()) {
-            $firstVariant = $product->productVariants->first();
-            if ($firstVariant && $firstVariant->hasMedia('variant_image')) {
-                return $firstVariant->getFirstMediaUrl('variant_image');
-            }
-        }
-        if ($product->secondProductVariants->isNotEmpty()) {
-            $firstSecondVariant = $product->secondProductVariants->first();
-            if ($firstSecondVariant && $firstSecondVariant->hasMedia('variant_image')) {
-                return $firstSecondVariant->getFirstMediaUrl('variant_image');
-            }
-        }
-        return null;
+        return $product->getEffectiveCoverUrl();
     }
 
     protected function collectAllImages(ProductAccurate $product): array
     {
-        $images = [];
-        if ($product->hasMedia('cover')) {
-            $images[] = $product->getFirstMediaUrl('cover');
-        }
-        if ($product->hasMedia('gallery')) {
-            foreach ($product->getMedia('gallery') as $media) {
-                $images[] = $media->getFullUrl();
-            }
-        }
-        if ($product->product) {
-            foreach ($product->product->getMedia('cover') as $media) {
-                $images[] = $media->getFullUrl();
-            }
-            foreach ($product->product->getMedia('gallery') as $media) {
-                $images[] = $media->getFullUrl();
-            }
-        }
-        foreach ($product->productVariants as $variant) {
-            if ($variant->hasMedia('variant_image')) {
-                $images[] = $variant->getFirstMediaUrl('variant_image');
-            }
-        }
-        foreach ($product->secondProductVariants as $variant) {
-            if ($variant->hasMedia('variant_image')) {
-                $images[] = $variant->getFirstMediaUrl('variant_image');
-            }
-        }
-        return array_values(array_unique(array_filter($images)));
+        return $product->getEffectiveImageUrls();
     }
 
     protected function formatBusinessUnit(?BusinessUnit $bu): ?array
