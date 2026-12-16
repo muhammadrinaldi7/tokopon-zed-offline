@@ -380,15 +380,26 @@
                         </div>
                     @endif
 
-                    <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
-                        <button type="button" wire:click="closePriceModal"
-                            class="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition cursor-pointer">
-                            Batal
-                        </button>
-                        <button type="button" wire:click="saveUnitPrice"
-                            class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer">
-                            Simpan Harga Jual
-                        </button>
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+                        <div>
+                            @if ($editingHasCustomPrice)
+                                <button type="button" wire:click="clearUnitPrice"
+                                    wire:confirm="Yakin ingin mengosongkan harga jual unit ini? Unit akan kembali ke status Belum Diset dan ditahan dari katalog online."
+                                    class="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition cursor-pointer">
+                                    Kosongkan Harga (Tahan)
+                                </button>
+                            @endif
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button type="button" wire:click="closePriceModal"
+                                class="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition cursor-pointer">
+                                Batal
+                            </button>
+                            <button type="button" wire:click="saveUnitPrice"
+                                class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer">
+                                Simpan Harga Jual
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -483,6 +494,7 @@
                             <li>Klik <strong>Download Template Data</strong> untuk mengunduh stok sesuai filter toko saat ini.</li>
                             <li>Isi kolom <strong>Harga Jual IMEI</strong> (angka tanpa/dengan titik) dan opsional <strong>Catatan Harga</strong>.</li>
                             <li>Baris dengan kolom <strong>Harga Jual IMEI</strong> kosong otomatis dilewati (harga lama aman).</li>
+                            <li>Isi kata <strong>RESET</strong> (atau <strong>KOSONG</strong> / <strong>CLEAR</strong>) di kolom <strong>Harga Jual IMEI</strong> jika ingin mengembalikan unit menjadi belum diset / ditahan.</li>
                             <li>Harga di bawah HPP tetap ditolak saat import dan harus diajukan Approval via tombol Ubah Harga.</li>
                         </ul>
                     </div>
@@ -501,10 +513,14 @@
 
                     @if ($importSummary !== null)
                         <div class="p-3.5 rounded-2xl border {{ ($importSummary['errors'] > 0 || $importSummary['below_hpp'] > 0) ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200' }} space-y-2">
-                            <div class="grid grid-cols-4 gap-2 text-center">
+                            <div class="grid grid-cols-5 gap-2 text-center">
                                 <div class="p-2 rounded-xl bg-white border border-gray-100">
                                     <span class="block text-[10px] text-gray-500 font-bold">Diupdate</span>
                                     <span class="text-sm font-black text-emerald-700">{{ $importSummary['updated'] }}</span>
+                                </div>
+                                <div class="p-2 rounded-xl bg-white border border-gray-100">
+                                    <span class="block text-[10px] text-gray-500 font-bold">Dikosongkan</span>
+                                    <span class="text-sm font-black text-indigo-700">{{ $importSummary['reset'] ?? 0 }}</span>
                                 </div>
                                 <div class="p-2 rounded-xl bg-white border border-gray-100">
                                     <span class="block text-[10px] text-gray-500 font-bold">Dilewati</span>

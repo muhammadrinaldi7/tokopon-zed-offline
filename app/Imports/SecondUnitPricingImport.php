@@ -13,6 +13,7 @@ use Maatwebsite\Excel\Concerns\WithHeadingRow;
 class SecondUnitPricingImport implements ToCollection, WithHeadingRow
 {
     public int $updatedCount = 0;
+    public int $resetCount = 0;
     public int $skippedCount = 0;
     public int $belowHppCount = 0;
     public int $errorCount = 0;
@@ -60,12 +61,19 @@ class SecondUnitPricingImport implements ToCollection, WithHeadingRow
                 continue;
             }
 
-            $price = $this->parsePrice($rawSellPrice);
-            if ($price === null || $price <= 0) {
-                $this->errorCount++;
-                $label = $imei !== '' ? "IMEI {$imei}" : "ID #{$snIdRaw}";
-                $this->pushMessage("Baris {$rowNumber} ({$label}): Nominal harga jual tidak valid.");
-                continue;
+            $rawUpper = strtoupper(trim((string) $rawSellPrice));
+            $isExplicitReset = in_array($rawUpper, ['RESET', 'CLEAR', 'KOSONG', 'HAPUS', 'TAHAN', 'NULL'], true);
+
+            if (!$isExplicitReset) {
+                $price = $this->parsePrice($rawSellPrice);
+                if ($price === null || $price <= 0) {
+                    $this->errorCount++;
+                    $label = $imei !== '' ? "IMEI {$imei}" : "ID #{$snIdRaw}";
+                    $this->pushMessage("Baris {$rowNumber} ({$label}): Nominal harga jual tidak valid.");
+                    continue;
+                }
+            } else {
+                $price = null;
             }
 
             $sn = $this->findScopedSerialNumber($imei, $snIdRaw, $validBuWarehouseIds);
@@ -79,6 +87,34 @@ class SecondUnitPricingImport implements ToCollection, WithHeadingRow
             if (!$sn->supportsPerImeiPricing()) {
                 $this->errorCount++;
                 $this->pushMessage("Baris {$rowNumber} (IMEI {$sn->serial_number}): Unit bukan milik Unit Bisnis Second.");
+                continue;
+            }
+
+            if ($isExplicitReset) {
+                ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+                    ->where('approvable_id', $sn->id)
+                    ->where('request_type', 'UNIT_BELOW_HPP_PRICE')
+                    ->where('status', 'PENDING')
+                    ->update([
+                        'status' => 'REJECTED',
+                        'reason' => 'Dibatalkan otomatis (harga jual unit dikosongkan via Import Excel)',
+                    ]);
+
+                $sn->update([
+                    'sell_price' => null,
+                    'price_notes' => $hasNotesColumn ? (trim((string) ($rawNotes ?? '')) ?: null) : null,
+                    'sell_price_updated_by' => $this->updatedByUserId,
+                    'sell_price_updated_at' => now(),
+                ]);
+
+                SellPhone::where('imei', $sn->serial_number)
+                    ->where('business_unit_id', $this->businessUnitId)
+                    ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
+                    ->latest('id')
+                    ->limit(1)
+                    ->update(['target_sell_price' => null]);
+
+                $this->resetCount++;
                 continue;
             }
 
@@ -129,6 +165,7 @@ class SecondUnitPricingImport implements ToCollection, WithHeadingRow
     {
         return [
             'updated' => $this->updatedCount,
+            'reset' => $this->resetCount,
             'skipped' => $this->skippedCount,
             'below_hpp' => $this->belowHppCount,
             'errors' => $this->errorCount,

@@ -672,5 +672,62 @@ class SecondUnitPerImeiPricingTest extends TestCase
         // Baris di bawah HPP & gudang lain tetap null (diblokir)
         $this->assertNull($snBelowHpp->fresh()->sell_price);
         $this->assertNull($snOtherWh->fresh()->sell_price);
+
+        // 2. Uji mengembalikan harga ke Belum Diset: via modal clearUnitPrice(), History::clearTargetSellPrice(), dan kata kunci RESET di Import
+        $component->call('openPriceModal', $snValid->id)
+            ->assertSet('editingHasCustomPrice', true)
+            ->call('clearUnitPrice')
+            ->assertSet('showPriceModal', false);
+
+        $this->assertNull($snValid->fresh()->sell_price);
+        $this->assertNull($snValid->fresh()->price_notes);
+        $this->assertFalse($snValid->fresh()->hasCustomSellPrice());
+        $this->assertNull(SellPhone::where('imei', $snValid->serial_number)->value('target_sell_price'));
+
+        // Import dengan kata kunci RESET untuk $snKeepUnchanged
+        $resetCsv = implode("\n", [
+            'ID SN,IMEI / SN,Harga Jual IMEI,Catatan Harga',
+            "{$snKeepUnchanged->id},{$snKeepUnchanged->serial_number},RESET,",
+        ]);
+        $component->call('openImportModal')
+            ->set('importFile', UploadedFile::fake()->createWithContent('reset_harga.csv', $resetCsv))
+            ->call('importExcel')
+            ->assertSet('importSummary.reset', 1);
+
+        $this->assertNull($snKeepUnchanged->fresh()->sell_price);
+        $this->assertFalse($snKeepUnchanged->fresh()->hasCustomSellPrice());
+
+        // Uji reset lewat SellPhone History modal
+        $snHistory = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '357777777777779',
+            'status' => 'Available',
+            'hpp' => 9500000,
+            'sell_price' => 11100000,
+        ]);
+        $sellHistory = SellPhone::create([
+            'user_id' => $this->customer->id,
+            'handled_by' => $flUser->id,
+            'business_unit_id' => $this->secondBu->id,
+            'phone_brand' => 'Apple',
+            'phone_model' => 'iPhone 15 128GB',
+            'imei' => $snHistory->serial_number,
+            'status' => 'COMPLETED',
+            'appraised_value' => 9500000,
+            'target_sell_price' => 11100000,
+        ]);
+
+        Livewire::actingAs($flUser)
+            ->test(History::class)
+            ->call('openTargetPriceModal', $sellHistory->id)
+            ->assertSet('editingHasCustomPrice', true)
+            ->call('clearTargetSellPrice')
+            ->assertSet('showTargetPriceModal', false);
+
+        $this->assertNull($snHistory->fresh()->sell_price);
+        $this->assertNull($sellHistory->fresh()->target_sell_price);
     }
 }

@@ -710,15 +710,26 @@
                             class="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none">
                     </div>
 
-                    <div class="flex items-center justify-end gap-2 pt-2">
-                        <button type="button" wire:click="closeTargetPriceModal"
-                            class="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition">
-                            Batal
-                        </button>
-                        <button type="submit"
-                            class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-sm">
-                            Simpan Harga Jual
-                        </button>
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                        <div>
+                            @if ($editingHasCustomPrice)
+                                <button type="button" wire:click="clearTargetSellPrice"
+                                    wire:confirm="Yakin ingin mengosongkan harga jual unit ini?"
+                                    class="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition cursor-pointer">
+                                    Kosongkan Harga
+                                </button>
+                            @endif
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button type="button" wire:click="closeTargetPriceModal"
+                                class="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition">
+                                Batal
+                            </button>
+                            <button type="submit"
+                                class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-sm">
+                                Simpan Harga Jual
+                            </button>
+                        </div>
                     </div>
                 </form>
             </div>

@@ -42,6 +42,7 @@ class History extends Component
     public string $editingPriceModelName = '';
     public string $editingPriceImei = '';
     public float $editingPriceHpp = 0;
+    public bool $editingHasCustomPrice = false;
 
     public function updatingSearch()
     {
@@ -147,6 +148,7 @@ class History extends Component
         $this->editingPriceHpp = $effectiveHpp;
         $this->editingTargetSellPrice = $currentPrice > 0 ? (string) $currentPrice : '';
         $this->editingPriceNotes = (string) ($sn?->price_notes ?? '');
+        $this->editingHasCustomPrice = $currentPrice > 0;
         $this->showTargetPriceModal = true;
     }
 
@@ -159,6 +161,7 @@ class History extends Component
         $this->editingPriceModelName = '';
         $this->editingPriceImei = '';
         $this->editingPriceHpp = 0;
+        $this->editingHasCustomPrice = false;
         $this->resetValidation();
     }
 
@@ -228,6 +231,47 @@ class History extends Component
 
         $this->closeTargetPriceModal();
         $this->dispatch('toast', title: 'Harga Jual Disimpan', message: $msg, type: 'success');
+    }
+
+    public function clearTargetSellPrice(): void
+    {
+        if (!$this->editingPriceSellId) {
+            return;
+        }
+
+        $user = Auth::user();
+        $buId = $user ? $user->getActiveBusinessUnitId() : 1;
+        $isAdmin = $user && ($user->hasRole('admin') || $user->hasRole('superadmin') || $user->can('manage-trade-in'));
+
+        $sell = SellPhone::where('id', $this->editingPriceSellId)
+            ->where('business_unit_id', $buId)
+            ->when(!$isAdmin && $user && $user->branch_id, fn($q) => $q->where('branch_id', $user->branch_id))
+            ->first();
+
+        if (!$sell || !\App\Models\BusinessUnit::isSecondUnitBuId((int) $sell->business_unit_id)) {
+            $this->closeTargetPriceModal();
+            return;
+        }
+
+        $sell->update(['target_sell_price' => null]);
+
+        $sn = !empty($sell->imei)
+            ? \App\Models\ProductSerialNumber::where('serial_number', $sell->imei)
+                ->where('business_unit_id', $sell->business_unit_id)
+                ->first()
+            : null;
+
+        if ($sn) {
+            $sn->update([
+                'sell_price' => null,
+                'price_notes' => null,
+                'sell_price_updated_by' => $user?->id,
+                'sell_price_updated_at' => now(),
+            ]);
+        }
+
+        $this->closeTargetPriceModal();
+        $this->dispatch('toast', title: 'Harga Jual Dikosongkan', message: "Harga jual unit IMEI {$sell->imei} berhasil dikosongkan dan dikembalikan ke status belum diset.", type: 'info');
     }
 
     public function printReceipt($sellPhoneId = null)

@@ -49,6 +49,7 @@ class SecondUnitPricing extends Component
     public float $editingSkuBasePrice = 0;
     public string $editSellPrice = '';
     public string $editPriceNotes = '';
+    public bool $editingHasCustomPrice = false;
 
     // Pengajuan Approval Harga di Bawah HPP
     public bool $showBelowHppApprovalBox = false;
@@ -223,6 +224,7 @@ class SecondUnitPricing extends Component
         $this->editingSkuBasePrice = (float) ($sn->productAccurate?->base_price ?? $sn->base_price ?? 0);
         $this->editSellPrice = $sn->hasCustomSellPrice() ? (string) ((int) round((float) $sn->sell_price)) : '';
         $this->editPriceNotes = (string) ($sn->price_notes ?? '');
+        $this->editingHasCustomPrice = $sn->hasCustomSellPrice();
         $this->showBelowHppApprovalBox = false;
         $this->approvalReason = '';
         $this->resetValidation();
@@ -241,6 +243,7 @@ class SecondUnitPricing extends Component
         $this->editingSkuBasePrice = 0;
         $this->editSellPrice = '';
         $this->editPriceNotes = '';
+        $this->editingHasCustomPrice = false;
         $this->showBelowHppApprovalBox = false;
         $this->approvalReason = '';
         $this->resetValidation();
@@ -308,6 +311,52 @@ class SecondUnitPricing extends Component
             title: 'Harga Unit Disimpan',
             message: "IMEI {$sn->serial_number} sekarang siap tayang dengan harga Rp " . number_format($price, 0, ',', '.') . '.',
             type: 'success'
+        );
+    }
+
+    public function clearUnitPrice(): void
+    {
+        if (!$this->editingSnId) {
+            return;
+        }
+
+        $sn = $this->findScopedSn($this->editingSnId);
+        if (!$sn) {
+            $this->closePriceModal();
+            return;
+        }
+
+        $user = Auth::user();
+
+        ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+            ->where('approvable_id', $sn->id)
+            ->where('request_type', 'UNIT_BELOW_HPP_PRICE')
+            ->where('status', 'PENDING')
+            ->update([
+                'status' => 'REJECTED',
+                'reason' => 'Dibatalkan otomatis (harga jual unit dikosongkan / ditahan)',
+            ]);
+
+        $sn->update([
+            'sell_price' => null,
+            'price_notes' => null,
+            'sell_price_updated_by' => $user?->id,
+            'sell_price_updated_at' => now(),
+        ]);
+
+        SellPhone::where('imei', $sn->serial_number)
+            ->where('business_unit_id', $this->getEffectiveBusinessUnitId())
+            ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
+            ->latest('id')
+            ->limit(1)
+            ->update(['target_sell_price' => null]);
+
+        $this->closePriceModal();
+        $this->dispatch(
+            'toast',
+            title: 'Harga Unit Dikosongkan',
+            message: "IMEI {$sn->serial_number} dikembalikan ke status Belum Diset dan ditahan dari katalog online.",
+            type: 'info'
         );
     }
 
@@ -582,14 +631,15 @@ class SecondUnitPricing extends Component
         $this->importSummary = $summary;
         $this->importFile = null;
 
-        $toastType = ($summary['updated'] > 0 && $summary['errors'] === 0 && $summary['below_hpp'] === 0)
+        $hasChanges = ($summary['updated'] + $summary['reset']) > 0;
+        $toastType = ($hasChanges && $summary['errors'] === 0 && $summary['below_hpp'] === 0)
             ? 'success'
-            : ($summary['updated'] > 0 ? 'info' : 'warning');
+            : ($hasChanges ? 'info' : 'warning');
 
         $this->dispatch(
             'toast',
             title: 'Import Selesai',
-            message: "{$summary['updated']} unit diperbarui, {$summary['skipped']} dilewati, {$summary['below_hpp']} ditolak (< HPP), {$summary['errors']} gagal.",
+            message: "{$summary['updated']} diupdate, {$summary['reset']} dikosongkan, {$summary['skipped']} dilewati, {$summary['below_hpp']} ditolak (< HPP), {$summary['errors']} gagal.",
             type: $toastType
         );
     }
