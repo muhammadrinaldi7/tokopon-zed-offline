@@ -149,6 +149,68 @@ class SharedProductMediaTest extends TestCase
         $this->assertNull($sku512Orange->fresh()->media_source_product_id);
         $this->assertNotSame($expectedCover, $sku512Orange->fresh()->getEffectiveCoverUrl());
         $this->assertSame($expectedCover, $sku1tbOrange->fresh()->getEffectiveCoverUrl());
+
+        // 6. Verifikasi Trade-In API (/old-devices & /target-devices new/second) meresolusi foto pinjaman (media_source_product_id)
+        $secondBu = BusinessUnit::updateOrCreate(
+            ['code' => 'second'],
+            [
+                'name' => 'GSK Second',
+                'mobile_category' => 'SECOND',
+                'is_active' => true,
+                'is_visible_mobile' => true,
+            ]
+        );
+
+        // SKU target New di BU 1 dengan categoryName Handphone meminjam foto dari sku256Orange
+        $newTradeTarget = ProductAccurate::create([
+            'accurate_id' => 'ACC-TI-NEW-1',
+            'database_source' => 'syihab',
+            'item_no' => 'TI-NEW-IP17PM-1TB-ORG',
+            'name' => 'IPHONE 17 PRO MAX 1TB ORANGE NEW',
+            'brandName' => 'APPLE',
+            'categoryName' => 'Handphone',
+            'business_unit_id' => $this->retailBu->id,
+            'base_price' => 34999000,
+            'media_source_product_id' => $sku256Orange->id,
+        ]);
+
+        // SKU old/second di BU 2 dengan categoryName HP SECOND meminjam foto dari sku256Orange
+        $secondTradeUnit = ProductAccurate::create([
+            'accurate_id' => 'ACC-TI-SEC-1',
+            'database_source' => 'second',
+            'item_no' => 'TI-SEC-IP17PM-256-ORG',
+            'name' => 'HP 2ND IPHONE 17 PRO MAX 256GB ORANGE RESMI',
+            'brandName' => 'APPLE',
+            'categoryName' => 'HP SECOND',
+            'business_unit_id' => $secondBu->id,
+            'buy_price' => 19500000,
+            'custom_sell_price' => 21900000,
+            'base_price' => 21900000,
+            'media_source_product_id' => $sku256Orange->id,
+        ]);
+
+        $expectedFullCover = $sku256Orange->fresh()->getFirstMedia('cover')->getFullUrl();
+
+        $targetNewResp = $this->getJson('/api/v1/public/trade-in/target-devices?target_type=new&grouped=0&search=TI-NEW-IP17PM');
+        $targetNewResp->assertStatus(200)
+            ->assertJsonFragment([
+                'id' => $newTradeTarget->id,
+                'image_url' => $expectedFullCover,
+            ]);
+
+        $targetSecondResp = $this->getJson('/api/v1/public/trade-in/target-devices?target_type=second&grouped=0&search=TI-SEC-IP17PM');
+        $targetSecondResp->assertStatus(200)
+            ->assertJsonFragment([
+                'id' => $secondTradeUnit->id,
+                'image_url' => $expectedFullCover,
+            ]);
+
+        $oldDevicesResp = $this->getJson('/api/v1/public/trade-in/old-devices?grouped=0&search=TI-SEC-IP17PM');
+        $oldDevicesResp->assertStatus(200)
+            ->assertJsonFragment([
+                'id' => $secondTradeUnit->id,
+                'image_url' => $expectedFullCover,
+            ]);
     }
 
     protected function createSku(string $itemNo, string $name, float $price): ProductAccurate

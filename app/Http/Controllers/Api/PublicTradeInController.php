@@ -12,6 +12,10 @@ class PublicTradeInController extends Controller
 {
     private const MEDIA_RELATIONS = [
         'media',
+        'mediaSource.media',
+        'mediaSource.product.media',
+        'mediaSource.productVariants.media',
+        'mediaSource.secondProductVariants.media',
         'product.media',
         'productVariants.media',
         'secondProductVariants.media',
@@ -150,6 +154,7 @@ class PublicTradeInController extends Controller
                 'buy_price',
                 'base_price',
                 'business_unit_id',
+                'media_source_product_id',
             ]);
 
         if ($isGrouped) {
@@ -345,6 +350,7 @@ class PublicTradeInController extends Controller
                 'base_price',
                 'custom_sell_price',
                 'business_unit_id',
+                'media_source_product_id',
             ]);
 
         if ($isGrouped) {
@@ -917,12 +923,16 @@ class PublicTradeInController extends Controller
     }
 
     /**
-     * Resolve primary image, thumbnail, and gallery URLs for a single ProductAccurate.
+     * Resolve primary image, thumbnail, and gallery URLs for a single ProductAccurate
+     * (mendukung foto milik sendiri, foto pinjaman mediaSource, maupun fallback Product/Variant).
      */
     private function resolveDeviceMedia(ProductAccurate $device): array
     {
+        $source = $device->resolveDirectMediaSource();
+
         $primaryMedia = $device->getFirstMedia('cover')
             ?? $device->getFirstMedia('gallery')
+            ?? ($source ? $this->extractPrimaryMediaFromNode($source) : null)
             ?? $device->product?->getFirstMedia('cover')
             ?? $device->productVariants->first()?->getFirstMedia('variant_image')
             ?? $device->secondProductVariants->first()?->getFirstMedia('variant_image');
@@ -933,36 +943,71 @@ class PublicTradeInController extends Controller
             : $imageUrl;
 
         $gallery = [];
-        foreach ($device->getMedia('cover') as $m) {
-            $gallery[] = $this->safeMediaUrl($m);
+        if ($device->hasMedia('cover') || $device->hasMedia('gallery')) {
+            $gallery = $this->collectNodeDirectGalleryUrls($device);
+        } elseif ($source) {
+            $gallery = $this->collectAllNodeMediaUrls($source);
         }
-        foreach ($device->getMedia('gallery') as $m) {
-            $gallery[] = $this->safeMediaUrl($m);
-        }
-        if ($device->product) {
-            foreach ($device->product->getMedia('cover') as $m) {
-                $gallery[] = $this->safeMediaUrl($m);
-            }
-            foreach ($device->product->getMedia('gallery') as $m) {
-                $gallery[] = $this->safeMediaUrl($m);
-            }
-        }
-        foreach ($device->productVariants as $variant) {
-            foreach ($variant->getMedia('variant_image') as $m) {
-                $gallery[] = $this->safeMediaUrl($m);
-            }
-        }
-        foreach ($device->secondProductVariants as $variant) {
-            foreach ($variant->getMedia('variant_image') as $m) {
-                $gallery[] = $this->safeMediaUrl($m);
-            }
-        }
+        $gallery = array_merge($gallery, $this->collectNodeFallbackMediaUrls($device));
 
         return [
             'image_url' => $imageUrl,
             'thumbnail_url' => $thumbnailUrl,
             'gallery' => array_values(array_unique(array_filter($gallery))),
         ];
+    }
+
+    private function extractPrimaryMediaFromNode(ProductAccurate $node)
+    {
+        return $node->getFirstMedia('cover')
+            ?? $node->getFirstMedia('gallery')
+            ?? $node->product?->getFirstMedia('cover')
+            ?? $node->productVariants->first()?->getFirstMedia('variant_image')
+            ?? $node->secondProductVariants->first()?->getFirstMedia('variant_image');
+    }
+
+    private function collectNodeDirectGalleryUrls(ProductAccurate $node): array
+    {
+        $urls = [];
+        foreach ($node->getMedia('cover') as $m) {
+            $urls[] = $this->safeMediaUrl($m);
+        }
+        foreach ($node->getMedia('gallery') as $m) {
+            $urls[] = $this->safeMediaUrl($m);
+        }
+        return $urls;
+    }
+
+    private function collectNodeFallbackMediaUrls(ProductAccurate $node): array
+    {
+        $urls = [];
+        if ($node->product) {
+            foreach ($node->product->getMedia('cover') as $m) {
+                $urls[] = $this->safeMediaUrl($m);
+            }
+            foreach ($node->product->getMedia('gallery') as $m) {
+                $urls[] = $this->safeMediaUrl($m);
+            }
+        }
+        foreach ($node->productVariants as $variant) {
+            foreach ($variant->getMedia('variant_image') as $m) {
+                $urls[] = $this->safeMediaUrl($m);
+            }
+        }
+        foreach ($node->secondProductVariants as $variant) {
+            foreach ($variant->getMedia('variant_image') as $m) {
+                $urls[] = $this->safeMediaUrl($m);
+            }
+        }
+        return $urls;
+    }
+
+    private function collectAllNodeMediaUrls(ProductAccurate $node): array
+    {
+        return array_merge(
+            $this->collectNodeDirectGalleryUrls($node),
+            $this->collectNodeFallbackMediaUrls($node)
+        );
     }
 
     /**
