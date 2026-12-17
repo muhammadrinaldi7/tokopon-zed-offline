@@ -152,6 +152,11 @@ export default function BannersIndex({
     const resolvedPlacementOptions =
         placementOptions.length > 0 ? placementOptions : DEFAULT_PLACEMENT_OPTIONS;
 
+    const [bannerList, setBannerList] = useState(banners);
+    const [placementFilter, setPlacementFilter] = useState('all_items');
+    const [previewIndex, setPreviewIndex] = useState(0);
+    const [isPlacementManagerOpen, setIsPlacementManagerOpen] = useState(false);
+
     const filterTabs = [
         { key: 'all_items', label: 'Semua', count: bannerList?.length ?? banners.length },
         ...resolvedPlacementOptions.map((opt) => ({
@@ -160,11 +165,6 @@ export default function BannersIndex({
             count: opt.banners_count,
         })),
     ];
-
-    const [bannerList, setBannerList] = useState(banners);
-    const [placementFilter, setPlacementFilter] = useState('all_items');
-    const [previewIndex, setPreviewIndex] = useState(0);
-    const [isPlacementManagerOpen, setIsPlacementManagerOpen] = useState(false);
 
     // Modal Form State (Create / Edit)
     const [isFormOpen, setIsFormOpen] = useState(false);
