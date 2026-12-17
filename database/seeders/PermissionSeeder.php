@@ -54,6 +54,7 @@ class PermissionSeeder extends Seeder
             'closing-kasir-report',
             'reopening-shiff-kasir',
             'laporan-cancel-order',
+            'manage-brand-capital-target',
 
             // Pendukung Lainnya
             'manage-trade-in',

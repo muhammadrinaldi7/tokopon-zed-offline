@@ -3387,4 +3387,247 @@ class AccurateService
             throw new \Exception('API Accurate HTTP Error: ' . $response->status() . ' - ' . $response->body());
         }
     }
+
+    /**
+     * Tarik daftar Faktur Penjualan (Sales Invoice) yang belum lunas (primeOwing > 0).
+     */
+    public function getUnpaidSalesInvoices(string $databaseSource = 'syihab'): array
+    {
+        return $this->fetchOutstandingInvoices(
+            '/sales-invoice/list.do',
+            'id,number,transDate,lastPaymentDate,totalAmount,primeOwing,statusName,customer',
+            $databaseSource
+        );
+    }
+
+    /**
+     * Tarik daftar Faktur Pembelian (Purchase Invoice) yang belum lunas (primeOwing > 0).
+     */
+    public function getUnpaidPurchaseInvoices(string $databaseSource = 'syihab'): array
+    {
+        return $this->fetchOutstandingInvoices(
+            '/purchase-invoice/list.do',
+            'id,number,transDate,lastPaymentDate,totalAmount,primeOwing,statusName,vendor',
+            $databaseSource
+        );
+    }
+
+    /**
+     * Tarik Faktur Penjualan dengan transDate <= cutoffDate namun memiliki pembayaran setelah cutoffDate.
+     */
+    public function getSalesInvoicesPaidAfter(string $cutoffDateYmd, string $databaseSource = 'syihab'): array
+    {
+        $accDate = \Carbon\Carbon::parse($cutoffDateYmd)->format('d/m/Y');
+        $all = [];
+        $page = 1;
+        $pageSize = 100;
+        $maxPages = 50;
+
+        while ($page <= $maxPages) {
+            $config = $this->getHeaders($databaseSource);
+            $params = [
+                'fields' => 'id,number,transDate,lastPaymentDate,totalAmount,primeOwing,statusName,customer',
+                'filter.transDate.op' => 'LESS_EQUAL_THAN',
+                'filter.transDate.val' => $accDate,
+                'filter.lastPaymentDate.op' => 'GREATER_THAN',
+                'filter.lastPaymentDate.val' => $accDate,
+                'sp.pageSize' => $pageSize,
+                'sp.page' => $page,
+                'sp.sort' => 'id|desc',
+            ];
+
+            $response = Http::timeout(30)->retry(2, 500)
+                ->withHeaders($config['headers'])
+                ->get($config['host'] . '/sales-invoice/list.do', $params);
+
+            if (!$response->successful()) {
+                Log::error("Accurate API /sales-invoice/list.do (paidAfter) HTTP Failed ({$databaseSource}): " . $response->body());
+                throw new \Exception('API Accurate HTTP Error (/sales-invoice/list.do): ' . $response->status());
+            }
+
+            $data = $response->json();
+            if (isset($data['s']) && $data['s'] === false) {
+                $errorMsg = isset($data['d']) && is_array($data['d'])
+                    ? implode(', ', $data['d'])
+                    : json_encode($data['d'] ?? $data);
+                throw new \Exception('API Accurate Error (/sales-invoice/list.do): ' . $errorMsg);
+            }
+
+            $chunk = $data['d'] ?? [];
+            foreach ($chunk as $row) {
+                $all[] = $row;
+            }
+
+            $pageCount = (int) ($data['sp']['pageCount'] ?? 1);
+            if ($page >= $pageCount || count($chunk) < $pageSize) {
+                break;
+            }
+
+            $page++;
+            usleep(80000);
+        }
+
+        return $all;
+    }
+
+    /**
+     * Tarik Faktur Pembelian dengan transDate <= cutoffDate namun memiliki pembayaran setelah cutoffDate.
+     * Catatan: endpoint purchase-invoice/list.do tidak mendukung filter.lastPaymentDate, sehingga difilter di PHP.
+     */
+    public function getPurchaseInvoicesPaidAfter(string $cutoffDateYmd, string $databaseSource = 'syihab'): array
+    {
+        $accDate = \Carbon\Carbon::parse($cutoffDateYmd)->format('d/m/Y');
+        $matched = [];
+        $page = 1;
+        $pageSize = 100;
+        $maxPages = 30;
+        $sortDescendingVerified = null;
+
+        while ($page <= $maxPages) {
+            $config = $this->getHeaders($databaseSource);
+            $params = [
+                'fields' => 'id,number,transDate,lastPaymentDate,totalAmount,primeOwing,statusName,vendor',
+                'filter.transDate.op' => 'LESS_EQUAL_THAN',
+                'filter.transDate.val' => $accDate,
+                'sp.pageSize' => $pageSize,
+                'sp.page' => $page,
+                'sp.sort' => 'lastPaymentDate|desc',
+            ];
+
+            $response = Http::timeout(30)->retry(2, 500)
+                ->withHeaders($config['headers'])
+                ->get($config['host'] . '/purchase-invoice/list.do', $params);
+
+            if (!$response->successful()) {
+                Log::error("Accurate API /purchase-invoice/list.do (paidAfter) HTTP Failed ({$databaseSource}): " . $response->body());
+                throw new \Exception('API Accurate HTTP Error (/purchase-invoice/list.do): ' . $response->status());
+            }
+
+            $data = $response->json();
+            if (isset($data['s']) && $data['s'] === false) {
+                $errorMsg = isset($data['d']) && is_array($data['d'])
+                    ? implode(', ', $data['d'])
+                    : json_encode($data['d'] ?? $data);
+                throw new \Exception('API Accurate Error (/purchase-invoice/list.do): ' . $errorMsg);
+            }
+
+            $chunk = $data['d'] ?? [];
+            $sawNonNullOlder = false;
+            $prevDate = null;
+            $isDescending = true;
+
+            foreach ($chunk as $row) {
+                $lpdRaw = $row['lastPaymentDate'] ?? null;
+                if (!$lpdRaw) {
+                    continue;
+                }
+
+                try {
+                    $lpdYmd = preg_match('/^\d{2}\/\d{2}\/\d{4}$/', trim($lpdRaw))
+                        ? \Carbon\Carbon::createFromFormat('d/m/Y', trim($lpdRaw))->format('Y-m-d')
+                        : \Carbon\Carbon::parse($lpdRaw)->format('Y-m-d');
+                } catch (\Throwable) {
+                    continue;
+                }
+
+                if ($prevDate !== null && $lpdYmd > $prevDate) {
+                    $isDescending = false;
+                }
+                $prevDate = $lpdYmd;
+
+                if ($lpdYmd > $cutoffDateYmd) {
+                    $matched[] = $row;
+                } else {
+                    $sawNonNullOlder = true;
+                }
+            }
+
+            if ($sortDescendingVerified === null && count($chunk) > 1) {
+                $sortDescendingVerified = $isDescending;
+            }
+
+            $pageCount = (int) ($data['sp']['pageCount'] ?? 1);
+            if ($page >= $pageCount || count($chunk) < $pageSize) {
+                break;
+            }
+
+            if ($sortDescendingVerified && $sawNonNullOlder) {
+                break;
+            }
+
+            $page++;
+            usleep(80000);
+        }
+
+        return $matched;
+    }
+
+    /**
+     * Shared paginated fetcher for Accurate outstanding sales/purchase invoices.
+     */
+    protected function fetchOutstandingInvoices(string $endpoint, string $fields, string $databaseSource): array
+    {
+        $allInvoices = [];
+        $page = 1;
+        $pageSize = 100;
+        $maxPages = 50;
+        $useOwingFilter = false;
+
+        while ($page <= $maxPages) {
+            $config = $this->getHeaders($databaseSource);
+
+            $params = [
+                'fields' => $fields,
+                'sp.pageSize' => $pageSize,
+                'sp.page' => $page,
+                'sp.sort' => 'id|desc',
+            ];
+
+            if ($useOwingFilter) {
+                $params['filter.primeOwing.op'] = 'GREATER_THAN';
+                $params['filter.primeOwing.val'] = 0;
+            } else {
+                $params['filter.statusType'] = 'OUTSTANDING';
+            }
+
+            $response = Http::timeout(30)->retry(2, 500)
+                ->withHeaders($config['headers'])
+                ->get($config['host'] . $endpoint, $params);
+
+            if (!$response->successful()) {
+                Log::error("Accurate API {$endpoint} HTTP Failed ({$databaseSource}): " . $response->body());
+                throw new \Exception("API Accurate HTTP Error ({$endpoint}): " . $response->status());
+            }
+
+            $data = $response->json();
+
+            if (isset($data['s']) && $data['s'] === false) {
+                if (!$useOwingFilter && $page === 1) {
+                    $useOwingFilter = true;
+                    continue;
+                }
+                $errorMsg = isset($data['d']) && is_array($data['d'])
+                    ? implode(', ', $data['d'])
+                    : json_encode($data['d'] ?? $data);
+                throw new \Exception("API Accurate Error ({$endpoint}): " . $errorMsg);
+            }
+
+            $chunk = $data['d'] ?? [];
+            foreach ($chunk as $row) {
+                if ((float) ($row['primeOwing'] ?? 0) > 0) {
+                    $allInvoices[] = $row;
+                }
+            }
+
+            $pageCount = (int) ($data['sp']['pageCount'] ?? 1);
+            if ($page >= $pageCount || count($chunk) < $pageSize) {
+                break;
+            }
+
+            $page++;
+            usleep(100000);
+        }
+
+        return $allInvoices;
+    }
 }

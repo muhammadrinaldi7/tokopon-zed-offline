@@ -107,6 +107,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/account-manager', \App\Livewire\Zoffline\Reporting\AccountManagerReport::class)->name('account-manager');
         Route::get('/sales-management', \App\Livewire\Zoffline\Reporting\ManagementSalesReport::class)->name('sales-management');
         Route::get('/sales-project', \App\Livewire\Zoffline\Reporting\ProjectSalesReport::class)->name('sales-project');
+        Route::get('/brand-capital', \App\Livewire\Zoffline\Reporting\BrandCapitalReport::class)->name('brand-capital');
         Route::get('/promo', \App\Livewire\Zoffline\Reporting\PromoReport::class)->name('promo');
         Route::get('/products', \App\Livewire\Zoffline\Reporting\ProductReport::class)->name('products');
         Route::get('/stock', \App\Livewire\Zoffline\Reporting\StockReport::class)->name('stock');

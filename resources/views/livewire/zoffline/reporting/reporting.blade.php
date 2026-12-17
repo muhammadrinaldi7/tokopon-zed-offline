@@ -79,6 +79,25 @@
             </div>
         @endcan
 
+        <!-- Card: Modal & Persediaan Merek (SJU) -->
+        <div wire:click="navigateToBrandCapital"
+            class="w-full h-64 bg-white rounded-2xl relative flex flex-col justify-between overflow-hidden p-6 lg:p-8 group cursor-pointer shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-200 ease-out border border-teal-100">
+            <div class="flex items-center justify-between">
+                <div class="rounded-full w-16 h-16 bg-teal-50 flex items-center justify-center text-[#1B5670]">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24"
+                        stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                            d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                </div>
+                <span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-teal-100 text-[#1B5670]">SJU · Accurate</span>
+            </div>
+            <div>
+                <h2 class="text-xl font-bold text-gray-800">Modal & Persediaan Merek</h2>
+                <p class="text-neutral-500 text-sm mt-2 line-clamp-2">Stock, Piutang, Saldo, LDU, Hutang Accurate, Modal vs Target Purchase.</p>
+            </div>
+        </div>
+
         <!-- Card 2: Stok -->
         <div wire:click="navigateToStock"
             class="w-full h-64 bg-white rounded-2xl relative flex flex-col justify-between overflow-hidden p-6 lg:p-8 group cursor-pointer shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-200 ease-out">

@@ -28,6 +28,11 @@ class Reporting extends Component
         return $this->redirectRoute('reporting.sales-project', navigate: true);
     }
 
+    public function navigateToBrandCapital()
+    {
+        return $this->redirectRoute('reporting.brand-capital', navigate: true);
+    }
+
     public function navigateToStock()
     {
         return $this->redirectRoute('reporting.stock', navigate: true);
