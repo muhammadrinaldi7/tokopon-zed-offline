@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { router } from '@inertiajs/react';
 import {
     X,
@@ -45,7 +46,7 @@ export default function PlacementManagerModal({ isOpen, placementOptions = [], o
     // Copy feedback
     const [copiedKey, setCopiedKey] = useState('');
 
-    if (!isOpen) return null;
+    if (!isOpen || typeof document === 'undefined') return null;
 
     const handleLabelChange = (val) => {
         setLabel(val);
@@ -162,9 +163,9 @@ export default function PlacementManagerModal({ isOpen, placementOptions = [], o
         }
     };
 
-    return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-            <div className="relative bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+    return createPortal(
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
+            <div className="relative bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden">
                 {/* Header */}
                 <div className="flex items-start justify-between gap-3 p-5 border-b border-slate-100">
                     <div className="flex items-start gap-2.5">
@@ -413,6 +414,7 @@ export default function PlacementManagerModal({ isOpen, placementOptions = [], o
                     </button>
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }

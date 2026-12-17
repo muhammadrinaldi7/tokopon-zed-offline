@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Head, router, usePage } from '@inertiajs/react';
 import EcommerceLayout from '@/Layouts/EcommerceLayout';
 import PlacementManagerModal from './Components/PlacementManagerModal';
@@ -702,35 +703,40 @@ export default function BannersIndex({
             </div>
 
             {/* Modal Form: Unggah / Edit Banner */}
-            {isFormOpen && (
-                <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">
-                    <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-2xs" onClick={() => setIsFormOpen(false)} />
+            {isFormOpen && typeof document !== 'undefined' && createPortal(
+                <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
+                    <div
+                        className="fixed inset-0"
+                        onClick={() => setIsFormOpen(false)}
+                    />
 
-                    <div className="relative bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-lg w-full p-6 z-10 animate-in fade-in zoom-in-95 duration-150">
-                        <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-                            <div>
-                                <h3 className="text-lg font-black text-slate-900 tracking-tight">
+                    <div className="relative bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden z-10 animate-in fade-in zoom-in-95 duration-150">
+                        <div className="shrink-0 flex items-start justify-between gap-3 p-4 sm:p-5 border-b border-slate-100 bg-white">
+                            <div className="min-w-0">
+                                <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-tight truncate">
                                     {editingBanner ? `Edit Banner: ${editingBanner.title}` : 'Unggah Banner Baru'}
                                 </h3>
-                                <p className="text-xs text-slate-500">
+                                <p className="text-xs text-slate-500 mt-0.5">
                                     Pilih gambar spanduk dan tautan tujuan klik di mobile app.
                                 </p>
                             </div>
                             <button
+                                type="button"
                                 onClick={() => setIsFormOpen(false)}
-                                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors"
+                                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors shrink-0"
                             >
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
 
-                        <form onSubmit={handleSubmit} className="space-y-4 mt-4">
+                        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
+                            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
                             {/* Image Dropzone Preview */}
                             <div>
                                 <label className="block text-xs font-bold text-slate-700 mb-1">
                                     Gambar Banner * (Bebas rasio landscape, otomatis tidak terpotong &amp; dikompres ke WebP, maks 10MB)
                                 </label>
-                                <div className="border-2 border-dashed border-slate-200 hover:border-blue-400 rounded-2xl p-4 text-center cursor-pointer relative bg-slate-50/60 overflow-hidden transition-colors group">
+                                <div className="border-2 border-dashed border-slate-200 hover:border-blue-400 rounded-2xl p-3 sm:p-4 text-center cursor-pointer relative bg-slate-50/60 overflow-hidden transition-colors group">
                                     <input
                                         type="file"
                                         accept="image/*"
@@ -743,15 +749,15 @@ export default function BannersIndex({
                                             <img
                                                 src={imagePreview}
                                                 alt="Preview"
-                                                className="w-full h-auto max-h-48 object-contain block"
+                                                className="w-full h-auto max-h-36 sm:max-h-44 object-contain block"
                                             />
                                             <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-xs font-bold transition-opacity">
                                                 Klik untuk ganti gambar
                                             </div>
                                         </div>
                                     ) : (
-                                        <div className="py-6 flex flex-col items-center gap-2 text-slate-400">
-                                            <Upload className="w-8 h-8 text-blue-500 group-hover:scale-110 transition-transform" />
+                                        <div className="py-5 sm:py-6 flex flex-col items-center gap-2 text-slate-400">
+                                            <Upload className="w-7 h-7 sm:w-8 sm:h-8 text-blue-500 group-hover:scale-110 transition-transform" />
                                             <div>
                                                 <span className="text-xs font-bold text-blue-600">Klik untuk unggah</span>
                                                 <span className="text-xs text-slate-500"> atau seret file ke sini</span>
@@ -845,7 +851,7 @@ export default function BannersIndex({
                                 {formErrors.placement && <p className="text-rose-500 text-[11px] mt-1">{formErrors.placement}</p>}
                             </div>
 
-                            <div className="grid grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
                                     <label className="block text-xs font-bold text-slate-700 mb-1">Aksi Target Klik</label>
                                     <select
@@ -879,7 +885,7 @@ export default function BannersIndex({
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
                                     <label className="block text-xs font-bold text-slate-700 mb-1">Khusus Store / Unit Bisnis</label>
                                     <select
@@ -920,8 +926,9 @@ export default function BannersIndex({
                                     Tampilkan Banner Ini di Mobile App
                                 </label>
                             </div>
+                            </div>
 
-                            <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
+                            <div className="shrink-0 flex items-center justify-end gap-2.5 p-4 sm:p-5 border-t border-slate-100 bg-white">
                                 <button
                                     type="button"
                                     onClick={() => setIsFormOpen(false)}
@@ -940,7 +947,8 @@ export default function BannersIndex({
                             </div>
                         </form>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
 
             <PlacementManagerModal
