@@ -27,7 +27,7 @@ import {
 
 function HomeIconSvg({ className = 'w-4 h-4' }) {
     return (
-        <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
             <path d="M3 10.5L12 3l9 7.5" />
             <path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-5.5a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1V21H18a1 1 0 0 0 1-1V9.5" />
         </svg>
@@ -128,7 +128,6 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
     const showContextModuleIcon =
         activeModule && !['chat', 'pipeline', 'analytics'].includes(activeModule.id);
 
-    // Tutup overlay & reset counter unread saat pindah ke halaman chat
     useEffect(() => {
         setMobileOpen(false);
         setIsLauncherOpen(false);
@@ -138,7 +137,6 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
         }
     }, [cleanUrl]);
 
-    // Keyboard shortcuts: Ctrl+K / Cmd+K untuk App Launcher, Escape untuk menutup popover
     useEffect(() => {
         const handleKeyDown = (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -188,7 +186,6 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
         return sharedAudioCtxRef.current;
     };
 
-    // Sintesis lonceng cadangan via Web Audio API jika audio tag diblokir browser
     const playSynthChime = () => {
         try {
             const ctx = initAudioContext();
@@ -221,7 +218,6 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
         }
     };
 
-    // Mainkan audio lonceng saat ada pesan baru (debounce 600ms)
     const playChime = () => {
         if (!soundEnabled) return;
         const now = Date.now();
@@ -420,7 +416,6 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
         }
     };
 
-    // Dengarkan WebSocket Reverb hanya untuk user yang punya akses CS Chat
     useEffect(() => {
         if (!canChat || !window.Echo) return;
 
@@ -438,7 +433,6 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
         };
     }, [canChat, soundEnabled, desktopNotifStatus, isChatPage]);
 
-    // Polling cadangan tiap 3.5 detik hanya untuk user dengan akses CS Chat
     useEffect(() => {
         if (!canChat) return;
 
@@ -508,7 +502,7 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
             : 'Tim Online & CRM';
 
     return (
-        <div className="flex h-screen bg-[#F8FAFC] overflow-hidden text-slate-800 font-sans antialiased selection:bg-indigo-500 selection:text-white">
+        <div className="flex h-screen bg-[#F7F6F2] overflow-hidden text-[#23272F] font-sans antialiased selection:bg-[#2C333F] selection:text-[#FAF9F6]">
             {/* Audio chime tag */}
             <audio id="global-chat-chime" preload="auto" src="/sounds/notification.mp3" className="hidden" />
 
@@ -516,35 +510,35 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
             {mobileOpen && (
                 <div
                     onClick={() => setMobileOpen(false)}
-                    className="fixed inset-0 bg-slate-950/65 backdrop-blur-xs z-40 md:hidden animate-in fade-in duration-200"
+                    className="fixed inset-0 bg-[#1F242D]/30 backdrop-blur-[2px] z-40 md:hidden animate-in fade-in duration-200"
                 />
             )}
 
-            {/* Mobile Slide-Over Menu (< md) */}
+            {/* Mobile Slide-Over Menu (< md) — Soft Warm Stone */}
             <aside
-                className={`md:hidden fixed inset-y-0 left-0 z-50 w-[285px] bg-[#0B0F19] text-slate-300 border-r border-slate-800 flex flex-col transition-transform duration-200 ease-out shadow-2xl ${
+                className={`md:hidden fixed inset-y-0 left-0 z-50 w-[285px] bg-[#F0EFEA] text-[#4E545F] border-r border-[#E4E1D8] flex flex-col transition-transform duration-200 ease-out shadow-xl ${
                     mobileOpen ? 'translate-x-0' : '-translate-x-full'
                 }`}
             >
-                <div className="h-14 px-4 border-b border-slate-800/80 flex items-center justify-between shrink-0">
+                <div className="h-14 px-4 border-b border-[#E4E1D8] flex items-center justify-between shrink-0 bg-[#F4F3EE]">
                     <Link href="/" onClick={() => setMobileOpen(false)} className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 to-purple-500 flex items-center justify-center text-white">
+                        <div className="w-8 h-8 rounded-lg bg-[#2C333F] flex items-center justify-center text-[#FAF9F6] shadow-xs">
                             <HomeIconSvg className="w-4 h-4" />
                         </div>
                         <div>
                             <div className="flex items-center gap-1.5">
-                                <span className="font-extrabold text-white text-xs tracking-tight">TOKOPON</span>
-                                <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                                <span className="font-extrabold text-[#1F242D] text-xs tracking-tight">TOKOPON</span>
+                                <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#ECEFF5] text-[#455A7C] border border-[#DCE2EC]">
                                     CRM
                                 </span>
                             </div>
-                            <span className="text-[10px] text-slate-400 block">Online Store Suite</span>
+                            <span className="text-[10px] text-[#7A7E87] block">Online Store Suite</span>
                         </div>
                     </Link>
                     <button
                         type="button"
                         onClick={() => setMobileOpen(false)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                        className="p-1.5 rounded-lg text-[#686E78] hover:text-[#1F242D] hover:bg-[#E4E1D8]/70"
                     >
                         <X className="w-4 h-4" />
                     </button>
@@ -557,8 +551,8 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                             onClick={() => setMobileOpen(false)}
                             className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition-all ${
                                 isHubPage
-                                    ? 'bg-indigo-600 text-white shadow-sm'
-                                    : 'text-slate-300 hover:bg-slate-800/70'
+                                    ? 'bg-white text-[#1F242D] border border-[#DCD9CE] shadow-2xs'
+                                    : 'text-[#4E545F] hover:bg-[#E6E3DA]/70 hover:text-[#1F242D]'
                             }`}
                         >
                             <HomeIconSvg className="w-4 h-4 shrink-0" />
@@ -568,7 +562,7 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
 
                     {accessibleCategories.map((cat) => (
                         <div key={cat.id} className="space-y-1">
-                            <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#858890]">
                                 {cat.title}
                             </div>
                             {cat.items.map((item) => {
@@ -577,8 +571,8 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                                 const active = cleanUrl === itemPath || (itemPath !== '/' && cleanUrl.startsWith(`${itemPath}/`));
                                 const cls = `flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all ${
                                     active
-                                        ? 'bg-indigo-500/20 text-white font-semibold border-l-2 border-indigo-400'
-                                        : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                                        ? 'bg-white text-[#1F242D] font-semibold border border-[#DCD9CE] shadow-2xs'
+                                        : 'text-[#5C626D] hover:text-[#1F242D] hover:bg-[#E6E3DA]/65'
                                 }`;
 
                                 return item.isInertia ? (
@@ -586,7 +580,7 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                                         <Icon className="w-4 h-4 shrink-0" />
                                         <span className="truncate flex-1">{item.label}</span>
                                         {item.badge && (
-                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-300">
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#ECEFF5] text-[#455A7C] border border-[#DCE2EC]">
                                                 {item.badge}
                                             </span>
                                         )}
@@ -595,7 +589,7 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                                     <a key={item.id} href={item.href} className={cls}>
                                         <Icon className="w-4 h-4 shrink-0" />
                                         <span className="truncate flex-1">{item.label}</span>
-                                        <ExternalLink className="w-3 h-3 text-slate-500 shrink-0" />
+                                        <ExternalLink className="w-3 h-3 text-[#8C9099] shrink-0" />
                                     </a>
                                 );
                             })}
@@ -603,20 +597,20 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                     ))}
                 </nav>
 
-                <div className="p-3 border-t border-slate-800 bg-[#080C14] space-y-2.5 shrink-0">
+                <div className="p-3 border-t border-[#E4E1D8] bg-[#EAE8E1] space-y-2.5 shrink-0">
                     <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                        <div className="w-8 h-8 rounded-lg bg-[#2C333F] text-[#FAF9F6] font-bold text-xs flex items-center justify-center shrink-0">
                             {user?.name ? user.name.charAt(0).toUpperCase() : 'C'}
                         </div>
                         <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold text-white truncate">{user?.name || 'Tim Online CRM'}</div>
-                            <div className="text-[10px] text-slate-400 capitalize truncate">{primaryRole}</div>
+                            <div className="text-xs font-semibold text-[#1F242D] truncate">{user?.name || 'Tim Online CRM'}</div>
+                            <div className="text-[10px] text-[#686E78] capitalize truncate">{primaryRole}</div>
                         </div>
                     </div>
                     <button
                         type="button"
                         onClick={handleLogout}
-                        className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 transition-colors cursor-pointer"
+                        className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-[#A84D3D] bg-[#FBF0ED] hover:bg-[#F7E3DD] border border-[#EED3CC] transition-colors cursor-pointer"
                     >
                         <Power className="w-3.5 h-3.5" />
                         <span>Keluar Aplikasi</span>
@@ -625,39 +619,36 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
             </aside>
 
             {/* ═══════════════════════════════════════════════════════════════
-                1. ULTRA-SLIM LEFT WORKSPACE RAIL (64px — Modern CRM Standard)
+                1. ULTRA-SLIM SOFT WORKSPACE RAIL (64px — Classic Modern Warm Stone)
                ═══════════════════════════════════════════════════════════════ */}
-            <aside className="hidden md:flex md:w-[64px] bg-[#0B0F19] text-slate-300 border-r border-slate-800/80 flex-col items-center justify-between py-3 shrink-0 z-40 select-none">
-                {/* Top: Brand Mark + Core CRM Shortcuts */}
+            <aside className="hidden md:flex md:w-[64px] bg-[#F0EFEA] text-[#555B66] border-r border-[#E4E1D8] flex-col items-center justify-between py-3.5 shrink-0 z-40 select-none">
+                {/* Top: Classic Monogram + Core Shortcuts */}
                 <div className="flex flex-col items-center gap-2 w-full px-2">
-                    {/* Brand Logo */}
                     <Link
                         href="/"
-                        className="relative group mb-1 flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-purple-500 p-0.5 shadow-lg shadow-indigo-600/25 hover:scale-105 transition-transform"
+                        className="relative group mb-1 flex items-center justify-center w-10 h-10 rounded-xl bg-[#2C333F] text-[#FAF9F6] border border-[#23272F]/10 shadow-xs hover:bg-[#1F242D] transition-all"
                         title="Beranda CRM & Online Hub"
                     >
-                        <div className="w-full h-full bg-[#0B0F19]/20 rounded-[10px] flex items-center justify-center">
-                            <svg
-                                viewBox="0 0 24 24"
-                                className="w-5 h-5 text-white"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2.2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            >
-                                <path d="M12 2L2 7l10 5 10-5-10-5z" />
-                                <path d="M2 17l10 5 10-5" />
-                                <path d="M2 12l10 5 10-5" />
-                            </svg>
-                        </div>
-                        <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#0B0F19]" />
-                        <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-slate-900 text-white text-[11px] font-bold rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-xl z-50 border border-slate-700">
+                        <svg
+                            viewBox="0 0 24 24"
+                            className="w-[18px] h-[18px]"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        >
+                            <path d="M12 2L2 7l10 5 10-5-10-5z" />
+                            <path d="M2 17l10 5 10-5" />
+                            <path d="M2 12l10 5 10-5" />
+                        </svg>
+                        <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#5B8A72] border-2 border-[#F0EFEA]" />
+                        <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-[#2C333F] text-[#FAF9F6] text-[11px] font-semibold rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-md z-50">
                             TOKOPON CRM Hub
                         </div>
                     </Link>
 
-                    <div className="w-8 h-px bg-slate-800/90 my-0.5" />
+                    <div className="w-8 h-px bg-[#DFDCD2] my-0.5" />
 
                     {/* Beranda Hub */}
                     <div className="relative group">
@@ -665,13 +656,13 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                             href="/"
                             className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all ${
                                 isHubPage
-                                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                                    : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+                                    ? 'bg-white text-[#1F242D] border border-[#DCD9CE] shadow-xs'
+                                    : 'text-[#686E78] hover:text-[#1F242D] hover:bg-[#E6E3DA]/80'
                             }`}
                         >
                             <HomeIconSvg className="w-[18px] h-[18px]" />
                         </Link>
-                        <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-xl z-50 border border-slate-700">
+                        <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-[#2C333F] text-[#FAF9F6] text-xs font-medium rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-md z-50">
                             Beranda Hub
                         </div>
                     </div>
@@ -689,21 +680,21 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                                     preserveScroll
                                     className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-all ${
                                         active
-                                            ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                                            : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+                                            ? 'bg-white text-[#1F242D] border border-[#DCD9CE] shadow-xs'
+                                            : 'text-[#686E78] hover:text-[#1F242D] hover:bg-[#E6E3DA]/80'
                                     }`}
                                 >
                                     <Icon className="w-[18px] h-[18px]" />
                                     {isChatItem && unreadAlertCount > 0 && (
-                                        <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center border-2 border-[#0B0F19]">
+                                        <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#C86D5B] text-white text-[9px] font-extrabold flex items-center justify-center border-2 border-[#F0EFEA]">
                                             {unreadAlertCount > 9 ? '9+' : unreadAlertCount}
                                         </span>
                                     )}
                                 </Link>
-                                <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-xl z-50 border border-slate-700 flex items-center gap-2">
+                                <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-[#2C333F] text-[#FAF9F6] text-xs font-medium rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-md z-50 flex items-center gap-2">
                                     <span>{item.label}</span>
                                     {item.badge && (
-                                        <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#3B6A53]/40 text-[#B8DFC9]">
                                             {item.badge}
                                         </span>
                                     )}
@@ -712,30 +703,30 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                         );
                     })}
 
-                    {/* Contextual Active Module Icon (when opening Banners, Flash Sale, Products, etc.) */}
+                    {/* Contextual Active Module Icon */}
                     {showContextModuleIcon && (
                         <>
-                            <div className="w-7 h-px bg-slate-800/90 my-0.5" />
+                            <div className="w-7 h-px bg-[#DFDCD2] my-0.5" />
                             <div className="relative group">
                                 {(() => {
                                     const CtxIcon = activeModule.icon;
                                     return (
                                         <Link
                                             href={activeModule.href}
-                                            className="w-10 h-10 rounded-xl flex items-center justify-center bg-indigo-500/20 text-indigo-300 border border-indigo-500/40"
+                                            className="w-10 h-10 rounded-xl flex items-center justify-center bg-white/95 text-[#455A7C] border border-[#D4DCE8] shadow-2xs"
                                         >
                                             <CtxIcon className="w-[18px] h-[18px]" />
                                         </Link>
                                     );
                                 })()}
-                                <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-xl z-50 border border-slate-700">
+                                <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-[#2C333F] text-[#FAF9F6] text-xs font-medium rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-md z-50">
                                     {activeModule.label}
                                 </div>
                             </div>
                         </>
                     )}
 
-                    <div className="w-8 h-px bg-slate-800/90 my-0.5" />
+                    <div className="w-8 h-px bg-[#DFDCD2] my-0.5" />
 
                     {/* 9-Dots App Switcher Button */}
                     <div className="relative group">
@@ -747,29 +738,29 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                             }}
                             className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
                                 isLauncherOpen
-                                    ? 'bg-slate-800 text-indigo-300 ring-1 ring-indigo-500/50'
-                                    : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+                                    ? 'bg-white text-[#1F242D] border border-[#DCD9CE] shadow-xs'
+                                    : 'text-[#686E78] hover:text-[#1F242D] hover:bg-[#E6E3DA]/80'
                             }`}
                         >
-                            <GridLauncherSvg className="w-[18px] h-[18px]" />
+                            <GridLauncherSvg className="w-[17px] h-[17px]" />
                         </button>
-                        <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-xl z-50 border border-slate-700 flex items-center gap-2">
+                        <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-[#2C333F] text-[#FAF9F6] text-xs font-medium rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-md z-50 flex items-center gap-2">
                             <span>Semua Modul</span>
-                            <kbd className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                            <kbd className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-white/15 text-[#EAE8E1]">
                                 Ctrl+K
                             </kbd>
                         </div>
                     </div>
                 </div>
 
-                {/* Bottom: Store Indicator + User Account Popover */}
+                {/* Bottom: Store Badge + Account Popover */}
                 <div className="flex flex-col items-center gap-2.5 w-full px-2">
                     <div className="relative group">
-                        <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-indigo-400">
+                        <div className="w-9 h-9 rounded-xl bg-white border border-[#DFDCD2] flex items-center justify-center text-[#455A7C] shadow-2xs">
                             <Store className="w-4 h-4" />
                         </div>
-                        <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 border border-[#0B0F19]" />
-                        <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-slate-900 text-white text-[11px] font-semibold rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-xl z-50 border border-slate-700">
+                        <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#5B8A72] border border-[#F0EFEA]" />
+                        <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-[#2C333F] text-[#FAF9F6] text-[11px] font-medium rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-md z-50">
                             {activeBU?.name || 'Toko Online Aktif'}
                         </div>
                     </div>
@@ -781,8 +772,10 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                                 setIsAccountOpen((prev) => !prev);
                                 setIsLauncherOpen(false);
                             }}
-                            className={`w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-700 to-purple-600 text-white font-bold text-xs flex items-center justify-center shadow-xs transition-all cursor-pointer ${
-                                isAccountOpen ? 'ring-2 ring-indigo-400' : 'ring-1 ring-white/15 hover:ring-indigo-400/70'
+                            className={`w-9 h-9 rounded-xl bg-[#2C333F] text-[#FAF9F6] font-bold text-xs flex items-center justify-center shadow-xs transition-all cursor-pointer ${
+                                isAccountOpen
+                                    ? 'ring-2 ring-[#8D95A5]'
+                                    : 'hover:bg-[#1F242D] border border-[#23272F]/15'
                             }`}
                             title={user?.name || 'Akun Saya'}
                         >
@@ -795,43 +788,43 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                                     className="fixed inset-0 z-40"
                                     onClick={() => setIsAccountOpen(false)}
                                 />
-                                <div className="absolute left-full bottom-0 ml-3 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200 p-3 text-slate-800 z-50 animate-in fade-in duration-150">
-                                    <div className="flex items-center gap-2.5 pb-2.5 border-b border-slate-100">
-                                        <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 font-extrabold text-sm flex items-center justify-center shrink-0">
+                                <div className="absolute left-full bottom-0 ml-3 w-64 bg-white rounded-2xl shadow-xl border border-[#E4E1D8] p-3 text-[#23272F] z-50 animate-in fade-in duration-150">
+                                    <div className="flex items-center gap-2.5 pb-2.5 border-b border-[#EFECE4]">
+                                        <div className="w-9 h-9 rounded-xl bg-[#ECEFF5] text-[#455A7C] font-bold text-sm flex items-center justify-center shrink-0">
                                             {user?.name ? user.name.charAt(0).toUpperCase() : <User className="w-4 h-4" />}
                                         </div>
                                         <div className="min-w-0 flex-1">
-                                            <div className="text-xs font-bold text-slate-900 truncate">
+                                            <div className="text-xs font-bold text-[#1F242D] truncate">
                                                 {user?.name || 'Staf Online CRM'}
                                             </div>
-                                            <div className="text-[11px] text-slate-500 capitalize truncate">
+                                            <div className="text-[11px] text-[#7A7E87] capitalize truncate">
                                                 {primaryRole}
                                             </div>
                                         </div>
                                     </div>
 
                                     <div className="py-2 space-y-1">
-                                        <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 text-[11px] text-slate-600 flex items-center justify-between">
+                                        <div className="px-2.5 py-1.5 rounded-lg bg-[#F7F6F2] text-[11px] text-[#5E646F] flex items-center justify-between">
                                             <span>Unit Bisnis:</span>
-                                            <span className="font-bold text-slate-800 truncate max-w-[130px]">
+                                            <span className="font-semibold text-[#1F242D] truncate max-w-[130px]">
                                                 {activeBU?.name || 'Semua Toko'}
                                             </span>
                                         </div>
                                         <Link
                                             href="/"
                                             onClick={() => setIsAccountOpen(false)}
-                                            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition-colors"
+                                            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-[#3C424D] hover:bg-[#F3F1EB] hover:text-[#1F242D] transition-colors"
                                         >
                                             <HomeIconSvg className="w-3.5 h-3.5" />
                                             <span>Beranda Command Center</span>
                                         </Link>
                                     </div>
 
-                                    <div className="pt-2 border-t border-slate-100">
+                                    <div className="pt-2 border-t border-[#EFECE4]">
                                         <button
                                             type="button"
                                             onClick={handleLogout}
-                                            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-bold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-bold text-[#A84D3D] hover:bg-[#FBF0ED] transition-colors cursor-pointer"
                                         >
                                             <Power className="w-3.5 h-3.5" />
                                             <span>Keluar Aplikasi</span>
@@ -845,21 +838,21 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
             </aside>
 
             {/* ═══════════════════════════════════════════════════════════════
-                2. MAIN CONTENT AREA (Contextual Header + Sub-Tabs + Workspace)
+                2. MAIN CONTENT AREA (Warm Ivory Header + Sub-Tabs + Workspace)
                ═══════════════════════════════════════════════════════════════ */}
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#F8FAFC]">
+            <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#F7F6F2]">
                 {/* Header Toolbar */}
                 <header
                     className={`${
                         isChatPage ? 'h-12 px-3 md:px-4' : 'h-14 px-4 md:px-6'
-                    } bg-white border-b border-slate-200/80 flex items-center justify-between gap-3 shrink-0 z-20`}
+                    } bg-[#FBFBF9]/95 backdrop-blur-xs border-b border-[#E6E3DA] flex items-center justify-between gap-3 shrink-0 z-20`}
                 >
                     {/* Left: Mobile Drawer Trigger, Breadcrumb / Back */}
                     <div className="flex items-center gap-2.5 min-w-0">
                         <button
                             type="button"
                             onClick={() => setMobileOpen(true)}
-                            className="md:hidden p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors shrink-0"
+                            className="md:hidden p-1.5 rounded-lg bg-[#F0EFEA] hover:bg-[#E6E3DA] text-[#3C424D] transition-colors shrink-0"
                             title="Buka Menu"
                         >
                             <Menu className="w-4 h-4" />
@@ -868,7 +861,7 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                         {!isHubPage && (
                             <Link
                                 href="/"
-                                className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-indigo-600 font-semibold transition-colors shrink-0 ${
+                                className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-[#E2DFD5] bg-white hover:bg-[#F3F1EB] text-[#4F5560] hover:text-[#1F242D] font-semibold transition-colors shrink-0 ${
                                     isChatPage ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs'
                                 }`}
                                 title="Kembali ke Beranda Kategori CRM"
@@ -880,38 +873,38 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
 
                         {isChatPage ? (
                             <div className="flex items-center gap-2 min-w-0">
-                                <h1 className="text-sm font-bold text-slate-900 tracking-tight truncate">
+                                <h1 className="text-sm font-bold text-[#1F242D] tracking-tight truncate">
                                     Live Chat CS
                                 </h1>
-                                <span className="hidden sm:inline-block text-[11px] text-slate-400 font-medium truncate">
+                                <span className="hidden sm:inline-block text-[11px] text-[#858890] font-medium truncate">
                                     Inbox Omnichannel
                                 </span>
                             </div>
                         ) : isHubPage ? (
                             <div className="flex items-center gap-2.5 min-w-0">
-                                <span className="text-sm font-extrabold text-slate-900 tracking-tight truncate">
+                                <span className="font-editorial text-base sm:text-lg font-medium text-[#1F242D] tracking-tight truncate">
                                     Tokopon CRM &amp; Online Store
                                 </span>
-                                <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/80">
+                                <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#F0EFEA] text-[#555B66] border border-[#E2DFD5]">
                                     Command Center
                                 </span>
                             </div>
                         ) : (
                             <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400 truncate">
-                                    <Link href="/" className="hover:text-indigo-600 transition-colors">
+                                <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#858890] truncate">
+                                    <Link href="/" className="hover:text-[#1F242D] transition-colors">
                                         CRM Hub
                                     </Link>
                                     {activeCategory && (
                                         <>
                                             <span>/</span>
-                                            <span className="text-slate-600 font-semibold truncate">
+                                            <span className="text-[#5E646F] font-semibold truncate">
                                                 {activeCategory.title}
                                             </span>
                                         </>
                                     )}
                                 </div>
-                                <h1 className="text-sm md:text-[15px] font-extrabold text-slate-900 tracking-tight leading-tight truncate">
+                                <h1 className="text-sm md:text-[15px] font-bold text-[#1F242D] tracking-tight leading-tight truncate">
                                     {title}
                                 </h1>
                             </div>
@@ -924,12 +917,12 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                             <button
                                 type="button"
                                 onClick={() => setIsLauncherOpen(true)}
-                                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-xs font-semibold transition-colors cursor-pointer"
+                                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E2DFD5] bg-[#F5F4F0] hover:bg-[#ECEAE3] text-[#4E545F] text-xs font-semibold transition-colors cursor-pointer"
                                 title="Buka semua modul (Ctrl+K)"
                             >
-                                <Search className="w-3.5 h-3.5 text-slate-400" />
+                                <Search className="w-3.5 h-3.5 text-[#7A7E87]" />
                                 <span className="hidden lg:inline">Cari Modul</span>
-                                <kbd className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white text-slate-500 border border-slate-200">
+                                <kbd className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white text-[#686E78] border border-[#E2DFD5]">
                                     Ctrl+K
                                 </kbd>
                             </button>
@@ -938,16 +931,16 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                         {canChat && (
                             <>
                                 <div
-                                    className={`hidden sm:flex items-center gap-1.5 rounded-lg border text-emerald-700 font-semibold ${
+                                    className={`hidden sm:flex items-center gap-1.5 rounded-lg border text-[#3B6A53] font-semibold ${
                                         isChatPage
-                                            ? 'px-2 py-1 bg-emerald-50/70 border-emerald-200/60 text-[11px]'
-                                            : 'px-2.5 py-1.5 bg-emerald-50/80 border-emerald-200/60 text-xs'
+                                            ? 'px-2 py-1 bg-[#EEF4F0] border-[#D3E3D8] text-[11px]'
+                                            : 'px-2.5 py-1.5 bg-[#EEF4F0] border-[#D3E3D8] text-xs'
                                     }`}
                                     title="Reverb WebSocket terhubung secara real-time"
                                 >
                                     <span className="relative flex h-2 w-2">
-                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#6FA186] opacity-75" />
+                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-[#4C8266]" />
                                     </span>
                                     <span className="tracking-tight">
                                         {isChatPage ? 'Live' : 'Reverb Live'}
@@ -960,15 +953,15 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                                     className={`relative rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
                                         isChatPage
                                             ? desktopNotifStatus === 'granted'
-                                                ? 'p-1.5 bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                                ? 'p-1.5 bg-white border-[#E2DFD5] text-[#555B66] hover:bg-[#F3F1EB]'
                                                 : desktopNotifStatus === 'denied'
-                                                ? 'p-1.5 bg-rose-50 border-rose-200 text-rose-600'
-                                                : 'px-2 py-1 bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                                                ? 'p-1.5 bg-[#FBF0ED] border-[#EED3CC] text-[#A84D3D]'
+                                                : 'px-2 py-1 bg-[#FBF5E8] border-[#E7D8B7] text-[#8A6525] hover:bg-[#F6ECDA]'
                                             : desktopNotifStatus === 'granted'
-                                            ? 'px-2.5 py-1.5 bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                                            ? 'px-2.5 py-1.5 bg-white border-[#E2DFD5] text-[#4E545F] hover:bg-[#F3F1EB]'
                                             : desktopNotifStatus === 'denied'
-                                            ? 'px-2.5 py-1.5 bg-rose-50 border-rose-300 text-rose-700'
-                                            : 'px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white animate-pulse'
+                                            ? 'px-2.5 py-1.5 bg-[#FBF0ED] border-[#EED3CC] text-[#A84D3D]'
+                                            : 'px-2.5 py-1.5 bg-[#FBF5E8] border-[#E7D8B7] text-[#8A6525] hover:bg-[#F6ECDA]'
                                     }`}
                                     title={
                                         desktopNotifStatus === 'granted'
@@ -978,7 +971,7 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                                             : 'Aktifkan notifikasi desktop agar pesan masuk muncul di Windows.'
                                     }
                                 >
-                                    <Bell className={`w-3.5 h-3.5 ${desktopNotifStatus === 'granted' ? 'text-emerald-600' : ''}`} />
+                                    <Bell className={`w-3.5 h-3.5 ${desktopNotifStatus === 'granted' ? 'text-[#4C8266]' : ''}`} />
                                     {isChatPage ? (
                                         desktopNotifStatus === 'default' && (
                                             <span className="text-[11px] hidden lg:inline">Aktifkan Notif</span>
@@ -1004,21 +997,21 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                                         isChatPage ? 'p-1.5' : 'px-2.5 py-1.5'
                                     } ${
                                         soundEnabled
-                                            ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                                            : 'bg-rose-50 border-rose-200 text-rose-600'
+                                            ? 'bg-white border-[#E2DFD5] text-[#4E545F] hover:bg-[#F3F1EB]'
+                                            : 'bg-[#FBF0ED] border-[#EED3CC] text-[#A84D3D]'
                                     }`}
                                     title={soundEnabled ? 'Suara notifikasi aktif' : 'Suara notifikasi bisu'}
                                 >
                                     {soundEnabled ? (
                                         <>
-                                            <Volume2 className="w-3.5 h-3.5 text-indigo-600" />
+                                            <Volume2 className="w-3.5 h-3.5 text-[#455A7C]" />
                                             {!isChatPage && (
                                                 <span className="text-[11.5px] hidden md:inline">Suara: On</span>
                                             )}
                                         </>
                                     ) : (
                                         <>
-                                            <VolumeX className="w-3.5 h-3.5 text-rose-500" />
+                                            <VolumeX className="w-3.5 h-3.5 text-[#A84D3D]" />
                                             {!isChatPage && (
                                                 <span className="text-[11.5px] hidden md:inline">Mute</span>
                                             )}
@@ -1032,8 +1025,8 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
 
                 {/* Contextual Sibling Tabs Bar (khusus halaman modul CRM non-chat & non-home) */}
                 {!isHubPage && !isChatPage && activeCategory && activeCategory.items.length > 1 && (
-                    <div className="bg-white/95 border-b border-slate-200/80 px-4 md:px-6 py-1.5 flex items-center gap-1.5 overflow-x-auto shrink-0">
-                        <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 mr-1.5 shrink-0">
+                    <div className="bg-[#FAF9F6] border-b border-[#E6E3DA] px-4 md:px-6 py-1.5 flex items-center gap-1.5 overflow-x-auto shrink-0">
+                        <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#858890] mr-1.5 shrink-0">
                             {activeCategory.title}:
                         </span>
                         {activeCategory.items
@@ -1044,8 +1037,8 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                                 const active = cleanUrl === itemPath || cleanUrl.startsWith(`${itemPath}/`);
                                 const tabCls = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                                     active
-                                        ? 'bg-indigo-600 text-white shadow-xs'
-                                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                                        ? 'bg-[#2C333F] text-[#FAF9F6] shadow-2xs'
+                                        : 'text-[#5C626D] hover:bg-[#ECE9E0] hover:text-[#1F242D]'
                                 }`;
 
                                 return item.isInertia ? (
@@ -1072,31 +1065,31 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                     {toast && (
                         <div className="fixed bottom-5 right-5 z-50 max-w-sm animate-in slide-in-from-bottom duration-200">
                             <div
-                                className={`p-3.5 rounded-xl shadow-xl border flex items-start gap-3 bg-white ${
+                                className={`p-3.5 rounded-xl shadow-lg border flex items-start gap-3 bg-white ${
                                     toast.type === 'success'
-                                        ? 'border-emerald-300'
+                                        ? 'border-[#C5DEC9]'
                                         : toast.type === 'error'
-                                        ? 'border-rose-300'
-                                        : 'border-indigo-300'
+                                        ? 'border-[#EED3CC]'
+                                        : 'border-[#DCE2EC]'
                                 }`}
                             >
                                 <div className="mt-0.5">
                                     {toast.type === 'success' ? (
-                                        <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                                        <CheckCircle2 className="w-5 h-5 text-[#3F6B56]" />
                                     ) : toast.type === 'error' ? (
-                                        <AlertCircle className="w-5 h-5 text-rose-600" />
+                                        <AlertCircle className="w-5 h-5 text-[#A84D3D]" />
                                     ) : (
-                                        <Info className="w-5 h-5 text-indigo-600" />
+                                        <Info className="w-5 h-5 text-[#455A7C]" />
                                     )}
                                 </div>
                                 <div className="flex-1 min-w-0">
-                                    <h4 className="text-xs font-bold text-slate-900">{toast.title}</h4>
-                                    <p className="text-xs text-slate-600 mt-0.5 leading-relaxed truncate">{toast.message}</p>
+                                    <h4 className="text-xs font-bold text-[#1F242D]">{toast.title}</h4>
+                                    <p className="text-xs text-[#5E646F] mt-0.5 leading-relaxed truncate">{toast.message}</p>
                                 </div>
                                 <button
                                     type="button"
                                     onClick={() => setToast(null)}
-                                    className="text-slate-400 hover:text-slate-600 text-xs font-bold ml-1 cursor-pointer"
+                                    className="text-[#858890] hover:text-[#1F242D] text-xs font-bold ml-1 cursor-pointer"
                                 >
                                     ✕
                                 </button>
@@ -1112,39 +1105,39 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
             {isLauncherOpen && (
                 <div className="fixed inset-0 z-50 flex items-start justify-center pt-14 md:pt-20 px-4">
                     <div
-                        className="fixed inset-0 bg-slate-950/55 backdrop-blur-xs"
+                        className="fixed inset-0 bg-[#1F242D]/30 backdrop-blur-[2px]"
                         onClick={() => setIsLauncherOpen(false)}
                     />
-                    <div className="relative w-full max-w-3xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-10 flex flex-col max-h-[80vh]">
+                    <div className="relative w-full max-w-3xl bg-white rounded-2xl shadow-2xl border border-[#E4E1D8] overflow-hidden z-10 flex flex-col max-h-[80vh]">
                         {/* Search Bar */}
-                        <div className="px-4 py-3 border-b border-slate-200/80 flex items-center gap-3 bg-slate-50/70 shrink-0">
-                            <Search className="w-4 h-4 text-slate-400 shrink-0" />
+                        <div className="px-4 py-3 border-b border-[#E7E4DA] flex items-center gap-3 bg-[#F7F6F2] shrink-0">
+                            <Search className="w-4 h-4 text-[#858890] shrink-0" />
                             <input
                                 id="crm-launcher-search"
                                 type="text"
                                 value={launcherSearch}
                                 onChange={(e) => setLauncherSearch(e.target.value)}
                                 placeholder="Cari modul CRM, pesanan online, kupon, harga IMEI, atau pengaturan..."
-                                className="flex-1 bg-transparent text-sm text-slate-800 placeholder-slate-400 focus:outline-none"
+                                className="flex-1 bg-transparent text-sm text-[#1F242D] placeholder-[#8C9099] focus:outline-none"
                             />
                             <button
                                 type="button"
                                 onClick={() => setIsLauncherOpen(false)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+                                className="p-1.5 rounded-lg text-[#7A7E87] hover:text-[#1F242D] hover:bg-[#E7E4DA]/70 cursor-pointer"
                             >
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
 
                         {/* Categorized Modules Grid */}
-                        <div className="overflow-y-auto p-4 md:p-5 space-y-5">
+                        <div className="overflow-y-auto p-4 md:p-5 space-y-5 bg-white">
                             {launcherFilteredCategories.map((cat) => (
                                 <div key={cat.id} className="space-y-2.5">
                                     <div className="flex items-center justify-between px-1">
-                                        <h3 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                                        <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#7A7E87]">
                                             {cat.title}
                                         </h3>
-                                        <span className="text-[10.5px] font-semibold text-slate-400">
+                                        <span className="text-[10.5px] font-semibold text-[#969AA2]">
                                             {cat.items.length} menu
                                         </span>
                                     </div>
@@ -1152,20 +1145,20 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                                         {cat.items.map((item) => {
                                             const Icon = item.icon;
                                             const cardCls =
-                                                'flex items-center gap-3 p-2.5 rounded-xl border border-slate-200/80 hover:border-indigo-300 hover:bg-indigo-50/40 transition-all group';
+                                                'flex items-center gap-3 p-2.5 rounded-xl border border-[#E7E4DA] hover:border-[#CBC6B8] hover:bg-[#FAF9F5] transition-all group';
                                             const inner = (
                                                 <>
                                                     <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${cat.iconBg}`}>
                                                         <Icon className="w-4 h-4" />
                                                     </div>
                                                     <div className="min-w-0 flex-1">
-                                                        <div className="text-xs font-bold text-slate-800 group-hover:text-indigo-700 truncate flex items-center gap-1.5">
+                                                        <div className="text-xs font-bold text-[#23272F] group-hover:text-[#1F242D] truncate flex items-center gap-1.5">
                                                             <span className="truncate">{item.label}</span>
                                                             {!item.isInertia && (
-                                                                <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                                                                <ExternalLink className="w-3 h-3 text-[#969AA2] shrink-0" />
                                                             )}
                                                         </div>
-                                                        <p className="text-[10.5px] text-slate-500 truncate mt-0.5">
+                                                        <p className="text-[10.5px] text-[#6E747F] truncate mt-0.5">
                                                             {item.description}
                                                         </p>
                                                     </div>
@@ -1197,7 +1190,7 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                             ))}
 
                             {launcherFilteredCategories.length === 0 && (
-                                <div className="text-center py-10 text-sm text-slate-500">
+                                <div className="text-center py-10 text-sm text-[#7A7E87]">
                                     Tidak ditemukan modul yang cocok dengan "{launcherSearch}".
                                 </div>
                             )}

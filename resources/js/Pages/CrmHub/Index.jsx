@@ -100,33 +100,30 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
             <Head title="Beranda CRM & Online Store" />
 
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-                {/* ─── 1. Hero Command Bar ─── */}
-                <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F172A] via-[#1E1B4B] to-[#312E81] text-white p-5 sm:p-6 shadow-lg border border-indigo-900/50">
-                    <div className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-indigo-500/20 blur-3xl pointer-events-none" />
-                    <div className="absolute right-24 -bottom-16 w-44 h-44 rounded-full bg-purple-500/20 blur-3xl pointer-events-none" />
-
+                {/* ─── 1. Classic Modern Light Hero Command Bar ─── */}
+                <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#FFFFFF] via-[#FCFBF8] to-[#F3EFE6] text-[#1F242D] p-5 sm:p-7 border border-[#E5E1D6] shadow-[0_6px_24px_-16px_rgba(31,36,45,0.14)]">
                     <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-                        <div className="space-y-2 max-w-2xl">
+                        <div className="space-y-2.5 max-w-2xl">
                             <div className="flex flex-wrap items-center gap-2">
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-500/25 text-indigo-200 border border-indigo-400/30">
-                                    <Sparkles className="w-3 h-3 text-amber-300" />
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#F3F1EB] text-[#4B515C] border border-[#E2DFD5]">
+                                    <Sparkles className="w-3 h-3 text-[#8E6930]" />
                                     Tokopon Online &amp; CRM Suite
                                 </span>
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/10 text-slate-200 capitalize">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#ECEFF5] text-[#455A7C] border border-[#DCE2EC] capitalize">
                                     {roleLabel}
                                 </span>
                                 {activeBU && (
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#EEF4F0] text-[#3B6A53] border border-[#D3E3D8]">
                                         <Store className="w-3 h-3" />
                                         {activeBU.name}
                                     </span>
                                 )}
                             </div>
 
-                            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
-                                {greeting}, {firstName}! Siap melayani pelanggan online hari ini.
+                            <h1 className="font-editorial text-2xl sm:text-3xl font-medium tracking-tight text-[#1F242D] leading-snug">
+                                {greeting}, {firstName}. Siap melayani pelanggan online hari ini.
                             </h1>
-                            <p className="text-xs sm:text-sm text-indigo-100/80 leading-relaxed">
+                            <p className="text-xs sm:text-sm text-[#5E646F] leading-relaxed">
                                 Pusat kendali terpadu untuk tim CS, Sales Online, Promosi Marketing, Katalog Web/App, dan kontrol harga unit Second.
                             </p>
                         </div>
@@ -135,12 +132,12 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                             {canChat && (
                                 <Link
                                     href="/crm/chat"
-                                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-indigo-950 hover:bg-indigo-50 font-bold text-xs sm:text-sm shadow-md transition-all hover:-translate-y-0.5"
+                                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#2C333F] hover:bg-[#1F242D] text-[#FAF9F6] font-semibold text-xs sm:text-sm shadow-xs transition-all hover:-translate-y-0.5"
                                 >
-                                    <MessageSquare className="w-4 h-4 text-indigo-600" />
+                                    <MessageSquare className="w-4 h-4 text-[#DCE2EC]" />
                                     <span>Buka Live Chat CS</span>
                                     {(stats.unassigned_chats ?? 0) > 0 && (
-                                        <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-rose-500 text-white">
+                                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#C86D5B] text-white">
                                             {stats.unassigned_chats}
                                         </span>
                                     )}
@@ -149,9 +146,9 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                             {canPipeline && (
                                 <Link
                                     href="/crm/pipeline"
-                                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm border border-white/20 backdrop-blur-xs transition-all"
+                                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-[#F5F3EC] text-[#2C333F] font-semibold text-xs sm:text-sm border border-[#DBD7CC] shadow-2xs transition-all"
                                 >
-                                    <Kanban className="w-4 h-4 text-indigo-300" />
+                                    <Kanban className="w-4 h-4 text-[#455A7C]" />
                                     <span>Sales Pipeline</span>
                                 </Link>
                             )}
@@ -164,26 +161,26 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                     {/* KPI 1: Inbox Live Chat */}
                     <Link
                         href="/crm/chat"
-                        className="group bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-indigo-300 shadow-2xs hover:shadow-md transition-all flex items-start justify-between gap-3"
+                        className="group bg-white/95 rounded-2xl p-4 sm:p-5 border border-[#E6E3DA] hover:border-[#CBC6B8] shadow-[0_2px_10px_-6px_rgba(31,36,45,0.06)] hover:shadow-[0_10px_24px_-14px_rgba(31,36,45,0.12)] transition-all flex items-start justify-between gap-3"
                     >
                         <div className="space-y-1.5 min-w-0">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#7C818B]">
                                 Inbox Live Chat
                             </span>
                             <div className="flex items-baseline gap-2">
-                                <span className="text-2xl font-black text-slate-900 tabular-nums">
+                                <span className="text-2xl font-bold text-[#1F242D] tabular-nums">
                                     {stats.unassigned_chats ?? 0}
                                 </span>
-                                <span className="text-xs font-semibold text-rose-600">
+                                <span className="text-xs font-semibold text-[#A84D3D]">
                                     menunggu klaim
                                 </span>
                             </div>
-                            <p className="text-xs text-slate-500 truncate">
-                                <strong className="text-slate-700">{stats.my_open_chats ?? 0}</strong> chat aktif saya ·{' '}
-                                <strong className="text-slate-700">{stats.total_open_chats ?? 0}</strong> total open
+                            <p className="text-xs text-[#6E747F] truncate">
+                                <strong className="text-[#2C333F] font-semibold">{stats.my_open_chats ?? 0}</strong> chat aktif saya ·{' '}
+                                <strong className="text-[#2C333F] font-semibold">{stats.total_open_chats ?? 0}</strong> total open
                             </p>
                         </div>
-                        <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                        <div className="w-10 h-10 rounded-xl bg-[#ECEFF5] text-[#455A7C] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                             <MessageSquare className="w-5 h-5" />
                         </div>
                     </Link>
@@ -191,29 +188,29 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                     {/* KPI 2: Sales Pipeline */}
                     <Link
                         href="/crm/pipeline"
-                        className="group bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-indigo-300 shadow-2xs hover:shadow-md transition-all flex items-start justify-between gap-3"
+                        className="group bg-white/95 rounded-2xl p-4 sm:p-5 border border-[#E6E3DA] hover:border-[#CBC6B8] shadow-[0_2px_10px_-6px_rgba(31,36,45,0.06)] hover:shadow-[0_10px_24px_-14px_rgba(31,36,45,0.12)] transition-all flex items-start justify-between gap-3"
                     >
                         <div className="space-y-1.5 min-w-0">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#7C818B]">
                                 Sales Pipeline
                             </span>
                             <div className="flex items-baseline gap-2">
-                                <span className="text-2xl font-black text-slate-900 tabular-nums">
+                                <span className="text-2xl font-bold text-[#1F242D] tabular-nums">
                                     {stats.active_leads ?? 0}
                                 </span>
-                                <span className="text-xs font-semibold text-indigo-600">
+                                <span className="text-xs font-semibold text-[#455A7C]">
                                     prospek aktif
                                 </span>
                             </div>
-                            <p className="text-xs text-slate-500 truncate">
-                                <strong className={(stats.overdue_followups ?? 0) > 0 ? 'text-amber-600' : 'text-slate-700'}>
+                            <p className="text-xs text-[#6E747F] truncate">
+                                <strong className={(stats.overdue_followups ?? 0) > 0 ? 'text-[#8E6930] font-semibold' : 'text-[#2C333F] font-semibold'}>
                                     {stats.overdue_followups ?? 0}
                                 </strong>{' '}
                                 follow-up jatuh tempo ·{' '}
-                                <strong className="text-emerald-600">{stats.won_today ?? 0}</strong> won
+                                <strong className="text-[#3F6B56] font-semibold">{stats.won_today ?? 0}</strong> won
                             </p>
                         </div>
-                        <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                        <div className="w-10 h-10 rounded-xl bg-[#EEF4F0] text-[#3F6B56] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                             <Kanban className="w-5 h-5" />
                         </div>
                     </Link>
@@ -221,25 +218,25 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                     {/* KPI 3: Pesanan Online */}
                     <a
                         href="/admin/orders?channel=MOBILE_APP"
-                        className="group bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-emerald-300 shadow-2xs hover:shadow-md transition-all flex items-start justify-between gap-3"
+                        className="group bg-white/95 rounded-2xl p-4 sm:p-5 border border-[#E6E3DA] hover:border-[#CBC6B8] shadow-[0_2px_10px_-6px_rgba(31,36,45,0.06)] hover:shadow-[0_10px_24px_-14px_rgba(31,36,45,0.12)] transition-all flex items-start justify-between gap-3"
                     >
                         <div className="space-y-1.5 min-w-0">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#7C818B]">
                                 Pesanan Online
                             </span>
                             <div className="flex items-baseline gap-2">
-                                <span className="text-2xl font-black text-slate-900 tabular-nums">
+                                <span className="text-2xl font-bold text-[#1F242D] tabular-nums">
                                     {stats.waiting_verification_orders ?? 0}
                                 </span>
-                                <span className="text-xs font-semibold text-emerald-600">
+                                <span className="text-xs font-semibold text-[#3F6B56]">
                                     verifikasi bayar
                                 </span>
                             </div>
-                            <p className="text-xs text-slate-500 truncate">
-                                <strong className="text-slate-700">{stats.pending_online_orders ?? 0}</strong> pesanan online berjalan
+                            <p className="text-xs text-[#6E747F] truncate">
+                                <strong className="text-[#2C333F] font-semibold">{stats.pending_online_orders ?? 0}</strong> pesanan online berjalan
                             </p>
                         </div>
-                        <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                        <div className="w-10 h-10 rounded-xl bg-[#F8F1E3] text-[#8E6930] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                             <ShoppingBag className="w-5 h-5" />
                         </div>
                     </a>
@@ -248,52 +245,52 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                     {canUnitPricing ? (
                         <a
                             href="/zoffline/unit-pricing"
-                            className="group bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-amber-300 shadow-2xs hover:shadow-md transition-all flex items-start justify-between gap-3"
+                            className="group bg-white/95 rounded-2xl p-4 sm:p-5 border border-[#E6E3DA] hover:border-[#CBC6B8] shadow-[0_2px_10px_-6px_rgba(31,36,45,0.06)] hover:shadow-[0_10px_24px_-14px_rgba(31,36,45,0.12)] transition-all flex items-start justify-between gap-3"
                         >
                             <div className="space-y-1.5 min-w-0">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-[#7C818B]">
                                     Promo &amp; Unit Second
                                 </span>
                                 <div className="flex items-baseline gap-2">
-                                    <span className="text-2xl font-black text-slate-900 tabular-nums">
+                                    <span className="text-2xl font-bold text-[#1F242D] tabular-nums">
                                         {stats.unpriced_second_units ?? 0}
                                     </span>
-                                    <span className="text-xs font-semibold text-amber-600">
+                                    <span className="text-xs font-semibold text-[#8E6930]">
                                         IMEI belum harga
                                     </span>
                                 </div>
-                                <p className="text-xs text-slate-500 truncate">
-                                    <strong className="text-slate-700">{stats.active_flash_sales ?? 0}</strong> Flash Sale ·{' '}
-                                    <strong className="text-slate-700">{stats.active_coupons ?? 0}</strong> Kupon aktif
+                                <p className="text-xs text-[#6E747F] truncate">
+                                    <strong className="text-[#2C333F] font-semibold">{stats.active_flash_sales ?? 0}</strong> Flash Sale ·{' '}
+                                    <strong className="text-[#2C333F] font-semibold">{stats.active_coupons ?? 0}</strong> Kupon aktif
                                 </p>
                             </div>
-                            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                            <div className="w-10 h-10 rounded-xl bg-[#F3EEF4] text-[#6B5072] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                                 <Tag className="w-5 h-5" />
                             </div>
                         </a>
                     ) : (
                         <Link
                             href="/crm/flash-sale"
-                            className="group bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-amber-300 shadow-2xs hover:shadow-md transition-all flex items-start justify-between gap-3"
+                            className="group bg-white/95 rounded-2xl p-4 sm:p-5 border border-[#E6E3DA] hover:border-[#CBC6B8] shadow-[0_2px_10px_-6px_rgba(31,36,45,0.06)] hover:shadow-[0_10px_24px_-14px_rgba(31,36,45,0.12)] transition-all flex items-start justify-between gap-3"
                         >
                             <div className="space-y-1.5 min-w-0">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-[#7C818B]">
                                     Kampanye Promo Aktif
                                 </span>
                                 <div className="flex items-baseline gap-2">
-                                    <span className="text-2xl font-black text-slate-900 tabular-nums">
+                                    <span className="text-2xl font-bold text-[#1F242D] tabular-nums">
                                         {stats.active_flash_sales ?? 0}
                                     </span>
-                                    <span className="text-xs font-semibold text-amber-600">
+                                    <span className="text-xs font-semibold text-[#8E6930]">
                                         Flash Sale berjalan
                                     </span>
                                 </div>
-                                <p className="text-xs text-slate-500 truncate">
-                                    <strong className="text-slate-700">{stats.active_coupons ?? 0}</strong> Kupon ·{' '}
-                                    <strong className="text-slate-700">{stats.active_banners ?? 0}</strong> Banner tayang
+                                <p className="text-xs text-[#6E747F] truncate">
+                                    <strong className="text-[#2C333F] font-semibold">{stats.active_coupons ?? 0}</strong> Kupon ·{' '}
+                                    <strong className="text-[#2C333F] font-semibold">{stats.active_banners ?? 0}</strong> Banner tayang
                                 </p>
                             </div>
-                            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                            <div className="w-10 h-10 rounded-xl bg-[#F3EEF4] text-[#6B5072] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                                 <Zap className="w-5 h-5" />
                             </div>
                         </Link>
@@ -302,17 +299,17 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
 
                 {/* ─── 3. Live Waiting Chat Queue Strip ─── */}
                 {recentQueues.length > 0 && (
-                    <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
+                    <div className="bg-white/95 rounded-2xl border border-[#E6E3DA] p-4 sm:p-5 shadow-[0_2px_10px_-6px_rgba(31,36,45,0.05)] space-y-3">
                         <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
-                                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                                <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                                <span className="w-2 h-2 rounded-full bg-[#5B8A72] animate-pulse" />
+                                <h2 className="text-xs font-bold uppercase tracking-wider text-[#4E545F]">
                                     Antrean Percakapan Terbaru
                                 </h2>
                             </div>
                             <Link
                                 href="/crm/chat"
-                                className="text-xs font-bold text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1"
+                                className="text-xs font-semibold text-[#455A7C] hover:text-[#1F242D] inline-flex items-center gap-1 transition-colors"
                             >
                                 <span>Lihat Semua di Inbox</span>
                                 <ArrowUpRight className="w-3.5 h-3.5" />
@@ -324,34 +321,34 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                                 <Link
                                     key={q.id}
                                     href={`/crm/chat?active=${q.id}`}
-                                    className="group p-3 rounded-xl border border-slate-200/80 bg-slate-50/60 hover:bg-indigo-50/50 hover:border-indigo-300 transition-all flex flex-col justify-between gap-2"
+                                    className="group p-3.5 rounded-xl border border-[#EAE7DE] bg-[#FAF9F5] hover:bg-white hover:border-[#CFCBBF] transition-all flex flex-col justify-between gap-2.5"
                                 >
                                     <div className="space-y-1.5">
                                         <div className="flex items-center justify-between gap-2">
-                                            <span className="text-xs font-bold text-slate-900 truncate">
+                                            <span className="text-xs font-bold text-[#1F242D] truncate">
                                                 {q.customerName}
                                             </span>
                                             {q.isUnassigned ? (
-                                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 shrink-0">
+                                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FBF0ED] text-[#A84D3D] border border-[#EED3CC] shrink-0">
                                                     Belum Diklaim
                                                 </span>
                                             ) : (
-                                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 truncate max-w-[90px]">
+                                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#ECEFF5] text-[#455A7C] border border-[#DCE2EC] truncate max-w-[95px]">
                                                     {q.assignedToName}
                                                 </span>
                                             )}
                                         </div>
-                                        <p className="text-[11.5px] text-slate-600 line-clamp-2 leading-snug">
+                                        <p className="text-[11.5px] text-[#5E646F] line-clamp-2 leading-snug">
                                             {q.lastMessage}
                                         </p>
                                     </div>
 
-                                    <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/60 text-[10.5px]">
-                                        <span className="text-slate-400 inline-flex items-center gap-1 truncate">
+                                    <div className="flex items-center justify-between pt-2 border-t border-[#EAE7DE] text-[10.5px]">
+                                        <span className="text-[#858890] inline-flex items-center gap-1 truncate">
                                             <Clock className="w-3 h-3 shrink-0" />
                                             {q.updatedAtHuman} · {q.businessUnitName}
                                         </span>
-                                        <span className="font-bold text-indigo-600 group-hover:translate-x-0.5 transition-transform shrink-0">
+                                        <span className="font-semibold text-[#455A7C] group-hover:text-[#1F242D] group-hover:translate-x-0.5 transition-all shrink-0">
                                             Balas →
                                         </span>
                                     </div>
@@ -362,21 +359,21 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                 )}
 
                 {/* ─── 4. Search & Category Filter Bar ─── */}
-                <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="bg-white/95 rounded-2xl border border-[#E6E3DA] p-3.5 shadow-[0_2px_10px_-6px_rgba(31,36,45,0.05)] flex flex-col md:flex-row md:items-center justify-between gap-3">
                     <div className="relative flex-1 max-w-md">
-                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <Search className="w-4 h-4 text-[#8C9099] absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                             type="text"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Cari menu CRM, promo, katalog, stok, atau pengaturan..."
-                            className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
+                            className="w-full pl-9 pr-8 py-2 rounded-xl border border-[#E4E1D8] bg-[#F7F6F2] text-xs sm:text-sm text-[#1F242D] placeholder-[#8C9099] focus:outline-none focus:border-[#8D95A5] focus:bg-white transition-all"
                         />
                         {searchQuery && (
                             <button
                                 type="button"
                                 onClick={() => setSearchQuery('')}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8C9099] hover:text-[#1F242D] cursor-pointer"
                             >
                                 <X className="w-4 h-4" />
                             </button>
@@ -387,10 +384,10 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                         <button
                             type="button"
                             onClick={() => setSelectedCategoryId('all')}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                                 selectedCategoryId === 'all'
-                                    ? 'bg-slate-900 text-white shadow-xs'
-                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                                    ? 'bg-[#2C333F] text-[#FAF9F6] shadow-2xs'
+                                    : 'bg-[#F0EFEA] text-[#555B66] hover:bg-[#E6E3DA] hover:text-[#1F242D]'
                             }`}
                         >
                             Semua ({totalAccessibleModules})
@@ -402,8 +399,8 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                                 onClick={() => setSelectedCategoryId(cat.id)}
                                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                                     selectedCategoryId === cat.id
-                                        ? 'bg-indigo-600 text-white shadow-xs'
-                                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                                        ? 'bg-[#2C333F] text-[#FAF9F6] shadow-2xs'
+                                        : 'bg-[#F0EFEA] text-[#555B66] hover:bg-[#E6E3DA] hover:text-[#1F242D]'
                                 }`}
                             >
                                 {cat.title}
@@ -418,17 +415,17 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                         <section key={category.id} className="space-y-3">
                             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1 px-1">
                                 <div>
-                                    <div className="flex items-center gap-2">
-                                        <h2 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">
+                                    <div className="flex items-center gap-2.5">
+                                        <h2 className="font-editorial text-lg sm:text-xl font-medium text-[#1F242D] tracking-tight">
                                             {category.title}
                                         </h2>
                                         <span
-                                            className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full border ${category.accentBg} ${category.accentText} ${category.accentBorder}`}
+                                            className={`text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full border ${category.accentBg} ${category.accentText} ${category.accentBorder}`}
                                         >
                                             {category.items.length} modul
                                         </span>
                                     </div>
-                                    <p className="text-xs text-slate-500 mt-0.5">
+                                    <p className="text-xs text-[#6E747F] mt-0.5">
                                         {category.subtitle}
                                     </p>
                                 </div>
@@ -440,7 +437,7 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                                     const metricValue = item.metricKey ? stats[item.metricKey] ?? 0 : null;
 
                                     const cardContent = (
-                                        <div className="h-full bg-white rounded-2xl border border-slate-200/80 hover:border-indigo-300 p-4 sm:p-5 shadow-2xs hover:shadow-md transition-all duration-150 flex flex-col justify-between gap-4 group">
+                                        <div className="h-full bg-white/95 rounded-2xl border border-[#E8E5DC] hover:border-[#CBC6B8] p-4 sm:p-5 shadow-[0_2px_10px_-6px_rgba(31,36,45,0.05)] hover:shadow-[0_12px_26px_-16px_rgba(31,36,45,0.14)] transition-all duration-150 flex flex-col justify-between gap-4 group">
                                             <div className="flex items-start justify-between gap-3">
                                                 <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105 ${category.iconBg}`}>
                                                     <Icon className="w-5 h-5" />
@@ -448,22 +445,22 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
 
                                                 <div className="flex items-center gap-1.5 flex-wrap justify-end">
                                                     {metricValue !== null && metricValue > 0 && (
-                                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#FBF0ED] text-[#A84D3D] border border-[#EED3CC]">
                                                             {metricValue} {item.metricLabel}
                                                         </span>
                                                     )}
                                                     {item.badge && (
                                                         <span
-                                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
                                                                 item.badgeType === 'live'
-                                                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                                                    ? 'bg-[#EEF4F0] text-[#3B6A53] border-[#D3E3D8]'
                                                                     : item.badgeType === 'promo'
-                                                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                                                    : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                                                    ? 'bg-[#F8F1E3] text-[#8E6930] border-[#EADBC0]'
+                                                                    : 'bg-[#ECEFF5] text-[#455A7C] border-[#DCE2EC]'
                                                             }`}
                                                         >
                                                             {item.badgeType === 'live' && (
-                                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                                                                <span className="w-1.5 h-1.5 rounded-full bg-[#4C8266] animate-ping" />
                                                             )}
                                                             {item.badge}
                                                         </span>
@@ -473,16 +470,16 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
 
                                             <div className="space-y-1 flex-1">
                                                 <div className="flex items-center justify-between gap-2">
-                                                    <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-indigo-700 transition-colors">
+                                                    <h3 className="text-sm font-bold text-[#23272F] group-hover:text-[#1F242D] transition-colors">
                                                         {item.label}
                                                     </h3>
                                                     {item.isInertia ? (
-                                                        <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-indigo-600 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
+                                                        <ArrowUpRight className="w-4 h-4 text-[#B6B9C0] group-hover:text-[#2C333F] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
                                                     ) : (
-                                                        <ExternalLink className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-600 transition-colors shrink-0" />
+                                                        <ExternalLink className="w-3.5 h-3.5 text-[#B6B9C0] group-hover:text-[#2C333F] transition-colors shrink-0" />
                                                     )}
                                                 </div>
-                                                <p className="text-xs text-slate-500 leading-relaxed">
+                                                <p className="text-xs text-[#6E747F] leading-relaxed">
                                                     {item.description}
                                                 </p>
                                             </div>
@@ -504,8 +501,8 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                     ))}
 
                     {visibleCategories.length === 0 && (
-                        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
-                            <p className="text-sm font-bold text-slate-700">
+                        <div className="bg-white rounded-2xl border border-[#E6E3DA] p-10 text-center space-y-2.5">
+                            <p className="text-sm font-semibold text-[#3C424D]">
                                 Tidak ada menu yang cocok dengan pencarian "{searchQuery}"
                             </p>
                             <button
@@ -514,7 +511,7 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                                     setSearchQuery('');
                                     setSelectedCategoryId('all');
                                 }}
-                                className="px-3.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold hover:bg-indigo-100 cursor-pointer"
+                                className="px-3.5 py-1.5 rounded-lg bg-[#F0EFEA] text-[#2C333F] text-xs font-semibold hover:bg-[#E6E3DA] border border-[#DEDBD2] cursor-pointer"
                             >
                                 Reset Filter
                             </button>

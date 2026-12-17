@@ -23,10 +23,10 @@ export const CRM_CATEGORIES = [
         title: 'Layanan Pelanggan & Sales CRM',
         subtitle: 'Komunikasi pelanggan real-time, pelacakan prospek, dan evaluasi closing',
         badgeColor: 'indigo',
-        accentBg: 'bg-indigo-50',
-        accentText: 'text-indigo-600',
-        accentBorder: 'border-indigo-200/80',
-        iconBg: 'bg-indigo-100/80 text-indigo-600',
+        accentBg: 'bg-[#F2F4F8]',
+        accentText: 'text-[#455A7C]',
+        accentBorder: 'border-[#DCE2EC]',
+        iconBg: 'bg-[#ECEFF5] text-[#455A7C]',
         items: [
             {
                 id: 'chat',
@@ -72,10 +72,10 @@ export const CRM_CATEGORIES = [
         title: 'Operasional & Alat Bantu CS',
         subtitle: 'Verifikasi order online, kontrol harga second per-IMEI, cek stok & simulasi buyback',
         badgeColor: 'emerald',
-        accentBg: 'bg-emerald-50',
-        accentText: 'text-emerald-600',
-        accentBorder: 'border-emerald-200/80',
-        iconBg: 'bg-emerald-100/80 text-emerald-600',
+        accentBg: 'bg-[#F1F6F3]',
+        accentText: 'text-[#3F6B56]',
+        accentBorder: 'border-[#D7E6DC]',
+        iconBg: 'bg-[#ECF3EE] text-[#3F6B56]',
         items: [
             {
                 id: 'online_orders',
@@ -145,10 +145,10 @@ export const CRM_CATEGORIES = [
         title: 'Promosi & Kampanye Marketing',
         subtitle: 'Pengelolaan promo kilat, kode voucher, dan banner tampilan Web/App',
         badgeColor: 'amber',
-        accentBg: 'bg-amber-50',
-        accentText: 'text-amber-600',
-        accentBorder: 'border-amber-200/80',
-        iconBg: 'bg-amber-100/80 text-amber-600',
+        accentBg: 'bg-[#FAF5EB]',
+        accentText: 'text-[#8E6930]',
+        accentBorder: 'border-[#EADBC0]',
+        iconBg: 'bg-[#F8F1E3] text-[#8E6930]',
         items: [
             {
                 id: 'flash_sale',
@@ -192,10 +192,10 @@ export const CRM_CATEGORIES = [
         title: 'Katalog, Member & Afiliasi',
         subtitle: 'Kurasi konten produk online, program loyalitas poin & komisi referral',
         badgeColor: 'violet',
-        accentBg: 'bg-violet-50',
-        accentText: 'text-violet-600',
-        accentBorder: 'border-violet-200/80',
-        iconBg: 'bg-violet-100/80 text-violet-600',
+        accentBg: 'bg-[#F7F3F8]',
+        accentText: 'text-[#6B5072]',
+        accentBorder: 'border-[#E5DAE8]',
+        iconBg: 'bg-[#F3EEF4] text-[#6B5072]',
         items: [
             {
                 id: 'products',
@@ -233,10 +233,10 @@ export const CRM_CATEGORIES = [
         title: 'Pembayaran & Konfigurasi Sistem',
         subtitle: 'Rekening bank tujuan transfer online & pengaturan inti aplikasi Web/Mobile',
         badgeColor: 'slate',
-        accentBg: 'bg-slate-100',
-        accentText: 'text-slate-700',
-        accentBorder: 'border-slate-200',
-        iconBg: 'bg-slate-100 text-slate-700',
+        accentBg: 'bg-[#F5F4F0]',
+        accentText: 'text-[#55534B]',
+        accentBorder: 'border-[#E2DFD5]',
+        iconBg: 'bg-[#F0EFEA] text-[#55534B]',
         items: [
             {
                 id: 'payments',
