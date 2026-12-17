@@ -279,12 +279,39 @@ class SecondUnitPricing extends Component
         }
 
         $user = Auth::user();
+        $buId = $this->getEffectiveBusinessUnitId();
         $notes = trim($this->editPriceNotes) ?: null;
 
-        // Batalkan pengajuan approval bawah-HPP yang masih PENDING jika harga normal >= HPP sudah ditetapkan
+        $sn->loadMissing(['productAccurate', 'warehouse']);
+        $branchId = $sn->warehouse?->branch_id ?? $user?->branch_id;
+        $requiredApprovalLevel = $this->getRequiredFlSellPriceApprovalLevel($user, $buId, $price, $branchId);
+
+        if ($requiredApprovalLevel > 0) {
+            app(ApprovalService::class)->createUnitSellPriceRequest(
+                $sn,
+                $price,
+                $effectiveHpp,
+                $notes,
+                $user?->id,
+                $buId,
+                $branchId,
+                $requiredApprovalLevel
+            );
+
+            $this->closePriceModal();
+            $this->dispatch(
+                'toast',
+                title: 'Pengajuan Harga Terkirim',
+                message: "Pengajuan harga Rp " . number_format($price, 0, ',', '.') . " untuk IMEI {$sn->serial_number} menunggu persetujuan atasan.",
+                type: 'info'
+            );
+            return;
+        }
+
+        // Batalkan pengajuan approval bawah-HPP / harga unit yang masih PENDING jika harga normal >= HPP sudah ditetapkan langsung
         ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
             ->where('approvable_id', $sn->id)
-            ->where('request_type', 'UNIT_BELOW_HPP_PRICE')
+            ->whereIn('request_type', ['UNIT_BELOW_HPP_PRICE', 'UNIT_SELL_PRICE'])
             ->where('status', 'PENDING')
             ->update([
                 'status' => 'REJECTED',
@@ -331,7 +358,7 @@ class SecondUnitPricing extends Component
 
         ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
             ->where('approvable_id', $sn->id)
-            ->where('request_type', 'UNIT_BELOW_HPP_PRICE')
+            ->whereIn('request_type', ['UNIT_BELOW_HPP_PRICE', 'UNIT_SELL_PRICE'])
             ->where('status', 'PENDING')
             ->update([
                 'status' => 'REJECTED',
@@ -403,7 +430,7 @@ class SecondUnitPricing extends Component
         // Tolak pengajuan lama yang masih pending agar tidak menumpuk
         ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
             ->where('approvable_id', $sn->id)
-            ->where('request_type', 'UNIT_BELOW_HPP_PRICE')
+            ->whereIn('request_type', ['UNIT_BELOW_HPP_PRICE', 'UNIT_SELL_PRICE'])
             ->where('status', 'PENDING')
             ->update([
                 'status' => 'REJECTED',
@@ -590,6 +617,19 @@ class SecondUnitPricing extends Component
 
     public function openImportModal(): void
     {
+        $user = Auth::user();
+        $buId = $this->getEffectiveBusinessUnitId();
+        if ($this->isFlImportBlockedByApproval($user, $buId)) {
+            $this->showImportModal = false;
+            $this->dispatch(
+                'toast',
+                title: 'Import Massal Dikunci',
+                message: 'Fitur Import Excel dikhususkan untuk BM / Manager / Admin saat aturan Approval Harga Jual aktif. Silakan ajukan harga per unit.',
+                type: 'warning'
+            );
+            return;
+        }
+
         $this->importFile = null;
         $this->importBlockZeroHpp = true;
         $this->importSummary = null;
@@ -606,6 +646,19 @@ class SecondUnitPricing extends Component
 
     public function importExcel(): void
     {
+        $user = Auth::user();
+        $buId = $this->getEffectiveBusinessUnitId();
+        if ($this->isFlImportBlockedByApproval($user, $buId)) {
+            $this->showImportModal = false;
+            $this->dispatch(
+                'toast',
+                title: 'Import Massal Dikunci',
+                message: 'Fitur Import Excel dikhususkan untuk BM / Manager / Admin saat aturan Approval Harga Jual aktif. Silakan ajukan harga per unit.',
+                type: 'warning'
+            );
+            return;
+        }
+
         $this->validate([
             'importFile' => 'required|file|mimes:xlsx,xls,csv|max:10240',
         ], [
@@ -616,13 +669,12 @@ class SecondUnitPricing extends Component
 
         @set_time_limit(180);
 
-        $user = Auth::user();
         $enforceZeroHppBlock = ($user && $this->isCrossWarehouseRole($user))
             ? $this->importBlockZeroHpp
             : true;
 
         $importer = new SecondUnitPricingImport(
-            $this->getEffectiveBusinessUnitId(),
+            $buId,
             $this->getLockedWarehouseId(),
             (int) ($user?->id ?? 0),
             $enforceZeroHppBlock
@@ -770,8 +822,9 @@ class SecondUnitPricing extends Component
         if (!empty($snIds)) {
             $pendingApprovalMap = ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
                 ->whereIn('approvable_id', $snIds)
-                ->where('request_type', 'UNIT_BELOW_HPP_PRICE')
+                ->whereIn('request_type', ['UNIT_BELOW_HPP_PRICE', 'UNIT_SELL_PRICE'])
                 ->where('status', 'PENDING')
+                ->orderBy('id', 'asc')
                 ->get()
                 ->keyBy('approvable_id')
                 ->all();
@@ -815,6 +868,7 @@ class SecondUnitPricing extends Component
             'businessUnits' => $businessUnits,
             'isGlobal' => $isGlobal,
             'isCrossWh' => $isCrossWh,
+            'isFlApprovalActive' => $this->isFlImportBlockedByApproval($user, $buId),
             'activeBuId' => $buId,
             'lockedWarehouseId' => $lockedWhId,
             'userWarehouseId' => $userWarehouseId,
@@ -928,6 +982,24 @@ class SecondUnitPricing extends Component
             'manager_operasional',
             'manager_operasional_gsk',
         ]);
+    }
+
+    protected function getRequiredFlSellPriceApprovalLevel(?User $user, int $buId, float $price, ?int $branchId): int
+    {
+        if (!$user || $this->isCrossWarehouseRole($user)) {
+            return 0;
+        }
+
+        return app(ApprovalService::class)->getRequiredLevel('UNIT_SELL_PRICE', $buId, $price, $branchId);
+    }
+
+    protected function isFlImportBlockedByApproval(?User $user, int $buId): bool
+    {
+        if (!$user || $this->isCrossWarehouseRole($user)) {
+            return false;
+        }
+
+        return app(ApprovalService::class)->hasActiveRulesForModule('UNIT_SELL_PRICE', $buId, $user->branch_id);
     }
 
     protected function getEffectiveBusinessUnitId(): int

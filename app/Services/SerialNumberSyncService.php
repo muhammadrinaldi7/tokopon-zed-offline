@@ -2,14 +2,18 @@
 
 namespace App\Services;
 
+use App\Models\ApprovalRequest;
 use App\Models\ProductSerialNumber;
+use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\AccurateService;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 
 class SerialNumberSyncService
 {
     protected $accurateService;
+    private array $managerialPricingUserCache = [];
 
     public function __construct(AccurateService $accurateService)
     {
@@ -422,38 +426,52 @@ class SerialNumberSyncService
                     }
 
                     $effectiveHpp = (float) ($updatePayload['hpp'] ?? $existingSn->hpp ?? 0);
+                    $pendingApprovalTarget = null;
                     if ((float) ($existingSn->sell_price ?? 0) <= 0) {
                         $targetInfo = $this->resolveTargetSellPriceForImei($sn, $bu->id, $effectiveHpp);
                         if ($targetInfo !== null) {
-                            $updatePayload['sell_price'] = $targetInfo['sell_price'];
-                            $updatePayload['sell_price_updated_by'] = $targetInfo['updated_by'];
-                            $updatePayload['sell_price_updated_at'] = now();
+                            if (empty($targetInfo['requires_approval'])) {
+                                $updatePayload['sell_price'] = $targetInfo['sell_price'];
+                                $updatePayload['sell_price_updated_by'] = $targetInfo['updated_by'];
+                                $updatePayload['sell_price_updated_at'] = now();
+                            } else {
+                                $pendingApprovalTarget = $targetInfo;
+                            }
                         }
                     }
 
                     $existingSn->update($updatePayload);
+                    if ($pendingApprovalTarget !== null) {
+                        $this->ensurePendingUnitSellPriceApproval($existingSn, $effectiveHpp, $pendingApprovalTarget);
+                    }
                     $updatedCount++;
                 } else {
                     $isAlreadySold = \App\Models\OrderItemSerialNumber::where('serial_number', $sn)->exists();
                     $finalStatus = $isAlreadySold ? 'Unavailable' : 'Available';
 
                     $targetInfo = $this->resolveTargetSellPriceForImei($sn, $bu->id, (float) $hpp);
+                    $directSellPrice = ($targetInfo !== null && empty($targetInfo['requires_approval'])) ? ($targetInfo['sell_price'] ?? null) : null;
+                    $directUpdatedBy = ($targetInfo !== null && empty($targetInfo['requires_approval'])) ? ($targetInfo['updated_by'] ?? null) : null;
 
-                    ProductSerialNumber::create([
+                    $createdSn = ProductSerialNumber::create([
                         'serial_number' => $sn,
                         'item_no' => $sku,
                         'warehouse_id' => $localWarehouseId,
                         'business_unit_id' => $bu->id,
                         'product_accurate_id' => $productAccurateId,
                         'hpp' => $hpp,
-                        'sell_price' => $targetInfo['sell_price'] ?? null,
-                        'sell_price_updated_by' => $targetInfo['updated_by'] ?? null,
-                        'sell_price_updated_at' => $targetInfo !== null ? now() : null,
+                        'sell_price' => $directSellPrice,
+                        'sell_price_updated_by' => $directUpdatedBy,
+                        'sell_price_updated_at' => $directSellPrice !== null ? now() : null,
                         'vendor_id' => $localVendorId,
                         'status' => $finalStatus,
                         'receipt_date' => $receiptDate,
                         'qc_status' => $qcStatus,
                     ]);
+
+                    if ($targetInfo !== null && !empty($targetInfo['requires_approval'])) {
+                        $this->ensurePendingUnitSellPriceApproval($createdSn, (float) $hpp, $targetInfo);
+                    }
                     $updatedCount++;
                 }
             }
@@ -633,11 +651,33 @@ class SerialNumberSyncService
                 $effectiveHpp = $newHpp !== null ? (float) $newHpp : (float) ($sn->hpp ?? 0);
                 $targetPrice = (float) $sellPhone->target_sell_price;
                 if ($effectiveHpp <= 0 || $targetPrice >= $effectiveHpp) {
-                    $sn->update([
-                        'sell_price' => $targetPrice,
-                        'sell_price_updated_by' => $sellPhone->handled_by,
-                        'sell_price_updated_at' => now(),
-                    ]);
+                    $buIdForRule = (int) ($sn->business_unit_id ?: ($bu?->id ?: ($sellPhone->business_unit_id ?: 0)));
+                    $handlerUserId = $sellPhone->handled_by ? (int) $sellPhone->handled_by : null;
+                    $branchIdForRule = $sellPhone->branch_id
+                        ? (int) $sellPhone->branch_id
+                        : ($sn->warehouse?->branch_id ? (int) $sn->warehouse->branch_id : null);
+                    $requiredApprovalLevel = $this->getRequiredFlSellPriceApprovalLevel(
+                        $buIdForRule,
+                        $targetPrice,
+                        $handlerUserId,
+                        $branchIdForRule
+                    );
+
+                    if ($requiredApprovalLevel > 0) {
+                        $this->ensurePendingUnitSellPriceApproval($sn, $effectiveHpp, [
+                            'business_unit_id'    => $buIdForRule,
+                            'proposed_sell_price' => $targetPrice,
+                            'requested_by'        => $sellPhone->handled_by ?: $sellPhone->sales_by,
+                            'branch_id'           => $branchIdForRule,
+                            'required_level'      => $requiredApprovalLevel,
+                        ]);
+                    } else {
+                        $sn->update([
+                            'sell_price' => $targetPrice,
+                            'sell_price_updated_by' => $sellPhone->handled_by,
+                            'sell_price_updated_at' => now(),
+                        ]);
+                    }
                 }
             }
 
@@ -1180,10 +1220,121 @@ class SerialNumberSyncService
             return null;
         }
 
+        $handlerUserId = $sellPhone->handled_by ? (int) $sellPhone->handled_by : null;
+        $branchId = $sellPhone->branch_id ? (int) $sellPhone->branch_id : null;
+        $requiredApprovalLevel = $this->getRequiredFlSellPriceApprovalLevel(
+            (int) $buId,
+            $targetPrice,
+            $handlerUserId,
+            $branchId
+        );
+
+        if ($requiredApprovalLevel > 0) {
+            return [
+                'sell_price'          => null,
+                'updated_by'          => null,
+                'requires_approval'   => true,
+                'business_unit_id'    => (int) $buId,
+                'proposed_sell_price' => $targetPrice,
+                'requested_by'        => $sellPhone->handled_by ?: $sellPhone->sales_by,
+                'branch_id'           => $branchId,
+                'required_level'      => $requiredApprovalLevel,
+            ];
+        }
+
         return [
-            'sell_price' => $targetPrice,
-            'updated_by' => $sellPhone->handled_by,
+            'sell_price'        => $targetPrice,
+            'updated_by'        => $sellPhone->handled_by,
+            'requires_approval' => false,
         ];
+    }
+
+    private function isManagerialPricingUser(?int $userId): bool
+    {
+        if (!$userId) {
+            return false;
+        }
+
+        if (array_key_exists($userId, $this->managerialPricingUserCache)) {
+            return $this->managerialPricingUserCache[$userId];
+        }
+
+        $user = User::find($userId);
+        $isManagerial = $user !== null && $user->hasAnyRole([
+            'superadmin',
+            'admin',
+            'director',
+            'bm',
+            'bm_gsk',
+            'manager_operasional',
+            'manager_operasional_gsk',
+        ]);
+
+        return $this->managerialPricingUserCache[$userId] = $isManagerial;
+    }
+
+    private function getRequiredFlSellPriceApprovalLevel(int $buId, float $targetPrice, ?int $handlerUserId, ?int $branchId): int
+    {
+        if ($buId <= 0 || $this->isManagerialPricingUser($handlerUserId)) {
+            return 0;
+        }
+
+        return app(ApprovalService::class)->getRequiredLevel('UNIT_SELL_PRICE', $buId, $targetPrice, $branchId);
+    }
+
+    private function ensurePendingUnitSellPriceApproval(ProductSerialNumber $sn, float $effectiveHpp, array $targetInfo): void
+    {
+        if ($sn->status !== 'Available' || (float) ($sn->sell_price ?? 0) > 0) {
+            return;
+        }
+
+        $proposedPrice = (float) ($targetInfo['proposed_sell_price'] ?? 0);
+        if ($proposedPrice <= 0) {
+            return;
+        }
+
+        $latest = ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+            ->where('approvable_id', $sn->id)
+            ->whereIn('request_type', ['UNIT_SELL_PRICE', 'UNIT_BELOW_HPP_PRICE'])
+            ->latest('id')
+            ->first();
+
+        if ($latest) {
+            if ($latest->status === 'PENDING') {
+                return;
+            }
+            if (
+                $latest->status === 'REJECTED'
+                && abs((float) ($latest->payload['proposed_sell_price'] ?? 0) - $proposedPrice) < 0.01
+            ) {
+                return;
+            }
+        }
+
+        $buId = (int) ($targetInfo['business_unit_id'] ?? $sn->business_unit_id);
+        $requestedBy = $targetInfo['requested_by']
+            ?: (Auth::id()
+                ?: (User::where('business_unit_id', $buId)->orderBy('id')->value('id')
+                    ?: User::orderBy('id')->value('id')));
+
+        if (!$requestedBy) {
+            return;
+        }
+
+        $sn->loadMissing(['productAccurate', 'warehouse']);
+        $branchId = $targetInfo['branch_id'] ?? $sn->warehouse?->branch_id;
+
+        app(ApprovalService::class)->createUnitSellPriceRequest(
+            $sn,
+            $proposedPrice,
+            $effectiveHpp,
+            $sn->price_notes ?: null,
+            (int) $requestedBy,
+            $buId,
+            $branchId ? (int) $branchId : null,
+            (int) ($targetInfo['required_level'] ?? 1),
+            false
+        );
     }
 }
 

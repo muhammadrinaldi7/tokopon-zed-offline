@@ -413,7 +413,7 @@ class SecondUnitPricingImport implements ToCollection, WithHeadingRow, WithChunk
             foreach (array_chunk($cancelApprovalResetSnIds, 500) as $idBatch) {
                 ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
                     ->whereIn('approvable_id', $idBatch)
-                    ->where('request_type', 'UNIT_BELOW_HPP_PRICE')
+                    ->whereIn('request_type', ['UNIT_BELOW_HPP_PRICE', 'UNIT_SELL_PRICE'])
                     ->where('status', 'PENDING')
                     ->update([
                         'status' => 'REJECTED',
@@ -424,7 +424,7 @@ class SecondUnitPricingImport implements ToCollection, WithHeadingRow, WithChunk
             foreach (array_chunk($cancelApprovalPricedSnIds, 500) as $idBatch) {
                 ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
                     ->whereIn('approvable_id', $idBatch)
-                    ->where('request_type', 'UNIT_BELOW_HPP_PRICE')
+                    ->whereIn('request_type', ['UNIT_BELOW_HPP_PRICE', 'UNIT_SELL_PRICE'])
                     ->where('status', 'PENDING')
                     ->update([
                         'status' => 'REJECTED',

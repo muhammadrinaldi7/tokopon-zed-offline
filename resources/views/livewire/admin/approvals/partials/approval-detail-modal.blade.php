@@ -536,6 +536,51 @@
                                                 </div>
                                             @endif
                                         @endif
+                                    @elseif(in_array($detailRequest->request_type, ['UNIT_SELL_PRICE', 'UNIT_BELOW_HPP_PRICE'], true))
+                                        @php
+                                            $uHpp = (float) ($detailRequest->payload['hpp'] ?? 0);
+                                            $uProposed = (float) ($detailRequest->payload['proposed_sell_price'] ?? 0);
+                                            $uMargin = $uHpp > 0 ? ($uProposed - $uHpp) : null;
+                                        @endphp
+                                        <div class="col-span-1 sm:col-span-2">
+                                            <span class="text-gray-400 block text-[10px]">Produk &amp; SKU</span>
+                                            <span class="font-bold text-gray-900">{{ $detailRequest->payload['product_name'] ?? '-' }}</span>
+                                            <span class="text-gray-500 font-mono text-[11px]">({{ $detailRequest->payload['item_no'] ?? '-' }})</span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">IMEI / Serial Number</span>
+                                            <span class="font-mono font-bold text-indigo-700">{{ $detailRequest->payload['serial_number'] ?? '-' }}</span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">Gudang</span>
+                                            <span class="font-semibold text-gray-800">{{ $detailRequest->payload['warehouse_name'] ?? '-' }}</span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">HPP (Modal Unit)</span>
+                                            <span class="font-bold text-gray-800">
+                                                {{ $uHpp > 0 ? 'Rp ' . number_format($uHpp, 0, ',', '.') : 'Belum ada HPP' }}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">Harga Jual Diajukan</span>
+                                            <span class="font-black {{ $detailRequest->request_type === 'UNIT_BELOW_HPP_PRICE' ? 'text-rose-600' : 'text-emerald-600' }}">
+                                                Rp {{ number_format($uProposed, 0, ',', '.') }}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">Estimasi Margin / Selisih</span>
+                                            @if($uMargin !== null)
+                                                <span class="font-bold {{ $uMargin >= 0 ? 'text-emerald-700' : 'text-rose-600' }}">
+                                                    {{ $uMargin >= 0 ? '+' : '-' }}Rp {{ number_format(abs($uMargin), 0, ',', '.') }}
+                                                </span>
+                                            @else
+                                                <span class="text-gray-400">-</span>
+                                            @endif
+                                        </div>
+                                        <div>
+                                            <span class="text-gray-400 block text-[10px]">Catatan Harga</span>
+                                            <span class="font-medium text-gray-700">{{ !empty($detailRequest->payload['price_notes']) ? $detailRequest->payload['price_notes'] : '-' }}</span>
+                                        </div>
                                     @else
                                         @foreach($detailRequest->payload as $key => $val)
                                             <div>

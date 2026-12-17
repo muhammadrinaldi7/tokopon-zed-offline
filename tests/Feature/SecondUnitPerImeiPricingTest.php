@@ -866,4 +866,201 @@ class SecondUnitPerImeiPricingTest extends TestCase
 
         $this->assertEquals(10500000.0, (float) $snZeroHpp->fresh()->sell_price);
     }
+
+    public function test_unit_sell_price_approval_rule_enforces_approval_for_fl_above_hpp_locks_fl_import_and_bypasses_for_bm(): void
+    {
+        $bmRole = Role::where('name', 'bm_gsk')->firstOrFail();
+
+        ApprovalRule::create([
+            'business_unit_id' => $this->secondBu->id,
+            'module' => 'UNIT_SELL_PRICE',
+            'level' => 1,
+            'role_id' => $bmRole->id,
+            'min_amount' => 0,
+            'max_amount' => null,
+        ]);
+
+        $flUser = User::create([
+            'name' => 'FL Approval Rule',
+            'email' => 'fl.unitprice.rule@tokopon.internal',
+            'password' => bcrypt('secret123'),
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+        ]);
+        $flUser->assignRole('fl_gsk');
+
+        $bmUser = User::create([
+            'name' => 'BM Approval Bypass',
+            'email' => 'bm.unitprice.rule@tokopon.internal',
+            'password' => bcrypt('secret123'),
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+        ]);
+        $bmUser->assignRole('bm_gsk');
+
+        // Unit 1: FL setting harga via SecondUnitPricing (>= HPP) -> wajib ApprovalRule UNIT_SELL_PRICE
+        $sn = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '357777777777771',
+            'status' => 'Available',
+            'hpp' => 10000000,
+            'sell_price' => null,
+        ]);
+
+        $sellPhone1 = SellPhone::create([
+            'user_id' => $this->customer->id,
+            'handled_by' => $flUser->id,
+            'business_unit_id' => $this->secondBu->id,
+            'phone_brand' => 'Apple',
+            'phone_model' => 'iPhone 15 128GB',
+            'imei' => $sn->serial_number,
+            'status' => 'COMPLETED',
+            'appraised_value' => 10000000,
+            'target_sell_price' => null,
+        ]);
+
+        Livewire::actingAs($flUser)
+            ->test(SecondUnitPricing::class)
+            ->call('openPriceModal', $sn->id)
+            ->set('editSellPrice', '11500000')
+            ->set('editPriceNotes', 'Mulus BH 96%')
+            ->call('saveUnitPrice')
+            ->assertHasNoErrors();
+
+        $this->assertNull($sn->fresh()->sell_price);
+
+        $approval = ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+            ->where('approvable_id', $sn->id)
+            ->where('request_type', 'UNIT_SELL_PRICE')
+            ->latest('id')
+            ->first();
+
+        $this->assertNotNull($approval);
+        $this->assertSame('PENDING', $approval->status);
+        $this->assertEquals(11500000.0, (float) $approval->total_amount);
+
+        // Simulasikan approve -> sell_price aktif dan target_sell_price SellPhone ikut tersinkron
+        $approval->update(['status' => 'APPROVED', 'current_level' => 1]);
+        $approval->executeAction();
+
+        $this->assertEquals(11500000.0, (float) $sn->fresh()->sell_price);
+        $this->assertSame('Mulus BH 96%', $sn->fresh()->price_notes);
+        $this->assertEquals(11500000, (int) $sellPhone1->fresh()->target_sell_price);
+
+        // Unit 2: FL setting harga via SellPhone\History (>= HPP) -> tetap melalui approval, tidak langsung aktif
+        $sn2 = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '357777777777772',
+            'status' => 'Available',
+            'hpp' => 10000000,
+            'sell_price' => null,
+        ]);
+
+        $sellPhone2 = SellPhone::create([
+            'user_id' => $this->customer->id,
+            'handled_by' => $flUser->id,
+            'business_unit_id' => $this->secondBu->id,
+            'phone_brand' => 'Apple',
+            'phone_model' => 'iPhone 15 128GB',
+            'imei' => $sn2->serial_number,
+            'status' => 'COMPLETED',
+            'appraised_value' => 10000000,
+            'target_sell_price' => null,
+        ]);
+
+        Livewire::actingAs($flUser)
+            ->test(History::class)
+            ->call('openTargetPriceModal', $sellPhone2->id)
+            ->set('editingTargetSellPrice', '11800000')
+            ->call('saveTargetSellPrice')
+            ->assertHasNoErrors();
+
+        $this->assertEquals(11800000, (int) $sellPhone2->fresh()->target_sell_price);
+        $this->assertNull($sn2->fresh()->sell_price);
+
+        $pendingFromHistory = ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+            ->where('approvable_id', $sn2->id)
+            ->where('request_type', 'UNIT_SELL_PRICE')
+            ->where('status', 'PENDING')
+            ->latest('id')
+            ->first();
+        $this->assertNotNull($pendingFromHistory);
+
+        // FL diblokir membuka/menjalankan Import Excel saat aturan UNIT_SELL_PRICE aktif
+        $csvContent = implode("\n", [
+            'ID SN,IMEI / SN,Harga Jual IMEI,Catatan Harga',
+            "{$sn2->id},{$sn2->serial_number},11900000,Bypass FL",
+        ]);
+
+        Livewire::actingAs($flUser)
+            ->test(SecondUnitPricing::class)
+            ->call('openImportModal')
+            ->assertSet('showImportModal', false)
+            ->set('importFile', UploadedFile::fake()->createWithContent('fl_locked.csv', $csvContent))
+            ->call('importExcel')
+            ->assertSet('importSummary', null);
+
+        $this->assertNull($sn2->fresh()->sell_price);
+
+        // BM bypass approval saat menetapkan harga >= HPP & otomatis membatalkan pending lama
+        Livewire::actingAs($bmUser)
+            ->test(SecondUnitPricing::class)
+            ->call('openPriceModal', $sn2->id)
+            ->set('editSellPrice', '12000000')
+            ->call('saveUnitPrice')
+            ->assertHasNoErrors();
+
+        $this->assertEquals(12000000.0, (float) $sn2->fresh()->sell_price);
+        $this->assertSame('REJECTED', $pendingFromHistory->fresh()->status);
+
+        // Unit 3: SerialNumberSyncService tidak langsung mengaktifkan target_sell_price FL saat aturan aktif
+        Vendor::create([
+            'vendor_no' => 'GSK_CUST_UMUM_RULE',
+            'vendor_name' => 'CUSTOMER UMUM RULE',
+            'database_source' => 'second',
+        ]);
+
+        $sellPhone3 = SellPhone::create([
+            'user_id' => $this->customer->id,
+            'handled_by' => $flUser->id,
+            'business_unit_id' => $this->secondBu->id,
+            'phone_brand' => 'Apple',
+            'phone_model' => 'iPhone 15 128GB',
+            'imei' => '357777777777773',
+            'status' => 'COMPLETED',
+            'appraised_value' => 10000000,
+            'target_sell_price' => 11600000,
+        ]);
+
+        $sn3 = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => $sellPhone3->imei,
+            'status' => 'Available',
+            'hpp' => 0,
+            'sell_price' => null,
+        ]);
+
+        $syncService = app(SerialNumberSyncService::class);
+        $syncService->syncSingleSerialNumber($sn3->id);
+        $syncService->syncSingleSerialNumber($sn3->id);
+
+        $this->assertEquals(10000000.0, (float) $sn3->fresh()->hpp);
+        $this->assertNull($sn3->fresh()->sell_price);
+
+        $pendingFromSyncCount = ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+            ->where('approvable_id', $sn3->id)
+            ->where('request_type', 'UNIT_SELL_PRICE')
+            ->where('status', 'PENDING')
+            ->count();
+        $this->assertEquals(1, $pendingFromSyncCount);
+    }
 }

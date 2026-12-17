@@ -15,9 +15,11 @@ use App\Approvals\Handlers\WarrantyReplacementPriceCorrectionHandler;
 use App\Approvals\Handlers\WarrantyExtraClaimHandler;
 use App\Approvals\Handlers\SwitchWarrantyApprovalHandler;
 use App\Approvals\Handlers\UnitBelowHppPriceHandler;
+use App\Approvals\Handlers\UnitSellPriceApprovalHandler;
 use App\Http\Controllers\ApprovalController;
 use App\Models\ApprovalRequest;
 use App\Models\ApprovalRule;
+use App\Models\ProductSerialNumber;
 use App\Models\User;
 use Exception;
 use Illuminate\Database\Eloquent\Collection;
@@ -44,6 +46,7 @@ class ApprovalService
         'STOCK_ADJUSTMENT'     => StockAdjustmentApprovalHandler::class,
         'SWITCH_WARRANTY'      => SwitchWarrantyApprovalHandler::class,
         'UNIT_BELOW_HPP_PRICE' => UnitBelowHppPriceHandler::class,
+        'UNIT_SELL_PRICE'      => UnitSellPriceApprovalHandler::class,
     ];
 
     /**
@@ -118,6 +121,14 @@ class ApprovalService
     {
         $rules = $this->resolveRules($module, $businessUnitId, $amount, $branchId);
         return (int) ($rules->max('level') ?? 0);
+    }
+
+    /**
+     * Mengecek apakah modul memiliki aturan approval aktif (BU spesifik atau Global fallback) tanpa memandang nominal.
+     */
+    public function hasActiveRulesForModule(string $module, ?int $businessUnitId = null, ?int $branchId = null): bool
+    {
+        return $this->resolveRules($module, $businessUnitId, null, $branchId)->isNotEmpty();
     }
 
     /**
@@ -212,6 +223,68 @@ class ApprovalService
         }
 
         return $request;
+    }
+
+    /**
+     * Membuat pengajuan approval penetapan harga jual unit (UNIT_SELL_PRICE) secara konsisten.
+     */
+    public function createUnitSellPriceRequest(
+        ProductSerialNumber $sn,
+        float $proposedPrice,
+        float $effectiveHpp,
+        ?string $notes,
+        ?int $requestedBy,
+        int $businessUnitId,
+        ?int $branchId,
+        int $requiredLevel,
+        bool $cancelPending = true
+    ): ApprovalRequest {
+        if ($cancelPending) {
+            ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+                ->where('approvable_id', $sn->id)
+                ->whereIn('request_type', ['UNIT_BELOW_HPP_PRICE', 'UNIT_SELL_PRICE'])
+                ->where('status', 'PENDING')
+                ->update([
+                    'status' => 'REJECTED',
+                    'reason' => 'Digantikan oleh pengajuan harga baru.',
+                ]);
+        }
+
+        $sn->loadMissing(['productAccurate', 'warehouse']);
+        $productName = (string) ($sn->productAccurate?->name ?? $sn->product_name ?? $sn->item_no ?? 'Unit Second');
+        $margin = $effectiveHpp > 0 ? ($proposedPrice - $effectiveHpp) : 0.0;
+        $marginText = $effectiveHpp > 0
+            ? ' (Margin ' . ($margin >= 0 ? '+' : '-') . 'Rp ' . number_format(abs($margin), 0, ',', '.') . ')'
+            : '';
+
+        $cleanNotes = $notes !== null && trim($notes) !== '' ? trim($notes) : null;
+        $reasonSummary = "Pengajuan Penetapan Harga Jual Unit (IMEI)\n"
+            . "Produk: {$productName} ({$sn->item_no})\n"
+            . "IMEI: {$sn->serial_number}\n"
+            . "HPP: " . ($effectiveHpp > 0 ? ('Rp ' . number_format($effectiveHpp, 0, ',', '.')) : 'Belum ada HPP') . "\n"
+            . "Harga Jual Diajukan: Rp " . number_format($proposedPrice, 0, ',', '.') . $marginText
+            . ($cleanNotes ? "\nCatatan: {$cleanNotes}" : '');
+
+        return $this->createRequest([
+            'approvable'       => $sn,
+            'request_type'     => 'UNIT_SELL_PRICE',
+            'requested_by'     => $requestedBy,
+            'business_unit_id' => $businessUnitId,
+            'branch_id'        => $branchId,
+            'total_amount'     => $proposedPrice,
+            'required_level'   => $requiredLevel,
+            'reason'           => $reasonSummary,
+            'payload'          => [
+                'product_serial_number_id' => $sn->id,
+                'serial_number'            => $sn->serial_number,
+                'item_no'                  => $sn->item_no,
+                'product_name'             => $productName,
+                'warehouse_name'           => $sn->warehouse?->name,
+                'hpp'                      => $effectiveHpp,
+                'proposed_sell_price'      => $proposedPrice,
+                'price_notes'              => $cleanNotes,
+            ],
+        ]);
     }
 
     /**

@@ -143,11 +143,15 @@
                                     @if($req->approvable?->appraised_value)
                                         <br><span class="text-gray-600 font-bold">Rp {{ number_format($req->approvable->appraised_value, 0, ',', '.') }}</span>
                                     @endif
-                                @elseif($req->request_type === 'UNIT_BELOW_HPP_PRICE')
+                                @elseif($req->request_type === 'UNIT_BELOW_HPP_PRICE' || $req->request_type === 'UNIT_SELL_PRICE')
                                     {{ $req->payload['product_name'] ?? ($req->approvable->product_name ?? '-') }}<br>
                                     IMEI: <span class="font-bold text-gray-800">{{ $req->payload['serial_number'] ?? ($req->approvable->serial_number ?? '-') }}</span><br>
-                                    HPP: Rp {{ number_format($req->payload['hpp'] ?? 0, 0, ',', '.') }} &rarr;
-                                    <span class="font-bold text-rose-600">Rp {{ number_format($req->payload['proposed_sell_price'] ?? 0, 0, ',', '.') }}</span>
+                                    @if(($req->payload['hpp'] ?? 0) > 0)
+                                        HPP: Rp {{ number_format($req->payload['hpp'], 0, ',', '.') }} &rarr;
+                                    @else
+                                        Harga Diajukan:
+                                    @endif
+                                    <span class="font-bold {{ $req->request_type === 'UNIT_BELOW_HPP_PRICE' ? 'text-rose-600' : 'text-emerald-600' }}">Rp {{ number_format($req->payload['proposed_sell_price'] ?? 0, 0, ',', '.') }}</span>
                                 @else
                                     ID: {{ $req->approvable_id }}
                                 @endif
@@ -389,6 +393,17 @@
                 <p class="text-sm text-gray-500 mb-6 font-medium leading-relaxed">
                     Jika disetujui, harga jual unit IMEI tersebut akan langsung diperbarui sesuai nominal pengajuan dan langsung aktif untuk POS maupun E-Commerce.
                 </p>
+                @elseif($confirmingRequestType === 'UNIT_SELL_PRICE')
+                <div class="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-4 border-4 border-emerald-50">
+                    <svg class="w-8 h-8 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                    </svg>
+                </div>
+
+                <h3 class="mb-2 text-xl font-bold text-gray-900">Persetujuan Harga Jual Unit (IMEI)</h3>
+                <p class="text-sm text-gray-500 mb-6 font-medium leading-relaxed">
+                    Jika disetujui, harga jual unit IMEI tersebut akan langsung aktif dan siap tayang di POS maupun E-Commerce.
+                </p>
                 @else
                 <div class="w-16 h-16 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4 border-4 border-red-50">
                     <svg class="w-8 h-8 text-red-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -446,6 +461,10 @@
                     @elseif($confirmingRequestType === 'UNIT_BELOW_HPP_PRICE')
                     <button wire:click="executeApprove" type="button" class="px-5 py-2.5 text-sm font-bold text-white bg-amber-600 rounded-xl hover:bg-amber-700 focus:ring-4 focus:ring-amber-300 transition-colors shadow-md shadow-amber-500/20 cursor-pointer">
                         Setujui Harga Jual
+                    </button>
+                    @elseif($confirmingRequestType === 'UNIT_SELL_PRICE')
+                    <button wire:click="executeApprove" type="button" class="px-5 py-2.5 text-sm font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 focus:ring-4 focus:ring-emerald-300 transition-colors shadow-md shadow-emerald-500/20 cursor-pointer">
+                        Setujui &amp; Aktifkan Harga
                     </button>
                     @else
                     <button wire:click="executeApprove" type="button" class="px-5 py-2.5 text-sm font-bold text-white bg-red-600 rounded-xl hover:bg-red-700 focus:ring-4 focus:ring-red-300 transition-colors shadow-md shadow-red-500/20 cursor-pointer">

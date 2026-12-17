@@ -2,8 +2,12 @@
 
 namespace App\Livewire\Zoffline\SellPhone;
 
+use App\Models\ApprovalRequest;
 use App\Models\Branch;
+use App\Models\ProductSerialNumber;
 use App\Models\SellPhone;
+use App\Models\User;
+use App\Services\ApprovalService;
 use Livewire\Component;
 use Livewire\WithPagination;
 use Illuminate\Support\Facades\Auth;
@@ -217,7 +221,56 @@ class History extends Component
         $notes = trim($this->editingPriceNotes) ?: null;
         $sell->update(['target_sell_price' => $price]);
 
+        $sn?->loadMissing(['productAccurate', 'warehouse']);
+        $branchId = $sn?->warehouse?->branch_id ?? $sell->branch_id ?? $user?->branch_id;
+        $requiredApprovalLevel = !$this->isManagerialPricingRole($user)
+            ? app(ApprovalService::class)->getRequiredLevel('UNIT_SELL_PRICE', (int) $sell->business_unit_id, $price, $branchId)
+            : 0;
+
+        if ($requiredApprovalLevel > 0) {
+            if ($sn) {
+                $notesForApproval = $notes ?? ($sn->price_notes ?: null);
+                app(ApprovalService::class)->createUnitSellPriceRequest(
+                    $sn,
+                    $price,
+                    $effectiveHpp,
+                    $notesForApproval,
+                    $user?->id,
+                    (int) $sell->business_unit_id,
+                    $branchId,
+                    $requiredApprovalLevel
+                );
+
+                $this->closeTargetPriceModal();
+                $this->dispatch(
+                    'toast',
+                    title: 'Pengajuan Harga Terkirim',
+                    message: "Pengajuan harga jual Rp " . number_format($price, 0, ',', '.') . " untuk IMEI {$sell->imei} menunggu persetujuan atasan.",
+                    type: 'info'
+                );
+                return;
+            }
+
+            $this->closeTargetPriceModal();
+            $this->dispatch(
+                'toast',
+                title: 'Rencana Harga Tersimpan',
+                message: "Rencana harga Rp " . number_format($price, 0, ',', '.') . " dicatat dan akan otomatis diajukan untuk approval setelah SN terbentuk dari Accurate.",
+                type: 'info'
+            );
+            return;
+        }
+
         if ($sn) {
+            ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+                ->where('approvable_id', $sn->id)
+                ->whereIn('request_type', ['UNIT_BELOW_HPP_PRICE', 'UNIT_SELL_PRICE'])
+                ->where('status', 'PENDING')
+                ->update([
+                    'status' => 'REJECTED',
+                    'reason' => 'Dibatalkan otomatis (harga jual >= HPP telah disimpan langsung)',
+                ]);
+
             $sn->update([
                 'sell_price' => $price,
                 'price_notes' => $notes ?? $sn->price_notes,
@@ -231,6 +284,19 @@ class History extends Component
 
         $this->closeTargetPriceModal();
         $this->dispatch('toast', title: 'Harga Jual Disimpan', message: $msg, type: 'success');
+    }
+
+    protected function isManagerialPricingRole(?User $user): bool
+    {
+        return $user !== null && $user->hasAnyRole([
+            'superadmin',
+            'admin',
+            'director',
+            'bm',
+            'bm_gsk',
+            'manager_operasional',
+            'manager_operasional_gsk',
+        ]);
     }
 
     public function clearTargetSellPrice(): void
@@ -262,6 +328,15 @@ class History extends Component
             : null;
 
         if ($sn) {
+            ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+                ->where('approvable_id', $sn->id)
+                ->whereIn('request_type', ['UNIT_BELOW_HPP_PRICE', 'UNIT_SELL_PRICE'])
+                ->where('status', 'PENDING')
+                ->update([
+                    'status' => 'REJECTED',
+                    'reason' => 'Dibatalkan otomatis (harga jual unit dikosongkan / ditahan)',
+                ]);
+
             $sn->update([
                 'sell_price' => null,
                 'price_notes' => null,

@@ -313,6 +313,7 @@ class Index extends Component
                     'WARRANTY_EXTRA_CLAIM' => 'Persetujuan berhasil. Kuota toleransi ganti unit ulang telah ditambahkan.',
                     'WARRANTY_EXTENSION'   => 'Persetujuan berhasil dan masa garansi telah diperpanjang.',
                     'UNIT_BELOW_HPP_PRICE' => 'Persetujuan berhasil dan harga jual unit di bawah HPP telah diterapkan.',
+                    'UNIT_SELL_PRICE'      => 'Persetujuan berhasil dan harga jual unit telah diaktifkan.',
                     default                => 'Persetujuan berhasil dieksekusi.',
                 };
 

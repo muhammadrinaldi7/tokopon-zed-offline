@@ -49,13 +49,24 @@
                 <span wire:loading.remove wire:target="exportExcel">Export Excel</span>
                 <span wire:loading wire:target="exportExcel">Menyiapkan...</span>
             </button>
-            <button type="button" wire:click="openImportModal"
-                class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer inline-flex items-center gap-1.5">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                </svg>
-                <span>Import Harga</span>
-            </button>
+            @if (!$isFlApprovalActive)
+                <button type="button" wire:click="openImportModal"
+                    class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer inline-flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                    <span>Import Harga</span>
+                </button>
+            @else
+                <button type="button" disabled
+                    title="Import massal dikhususkan untuk BM / Manager / Admin saat aturan Approval Harga Jual aktif."
+                    class="px-3.5 py-2 bg-gray-100 text-gray-400 border border-gray-200 rounded-xl text-xs font-bold cursor-not-allowed inline-flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                    </svg>
+                    <span>Import Harga (Dikunci)</span>
+                </button>
+            @endif
             <a href="{{ route('zoffline') }}" wire:navigate
                 class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition">
                 &larr; Kembali ke Menu
@@ -358,6 +369,15 @@
                             class="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:ring-2 focus:ring-indigo-500 outline-none">
                     </div> --}}
 
+                    @if ($isFlApprovalActive && !$showBelowHppApprovalBox)
+                        <div class="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900">
+                            <p class="font-black">Memerlukan Persetujuan Atasan</p>
+                            <p class="text-[11px] text-indigo-700 mt-0.5 leading-relaxed">
+                                Sesuai aturan approval aktif, harga jual yang Anda ajukan akan dikirim untuk persetujuan sebelum tayang di POS maupun katalog online.
+                            </p>
+                        </div>
+                    @endif
+
                     @if ($showBelowHppApprovalBox)
                         <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">
                             <div>
@@ -399,7 +419,7 @@
                             </button>
                             <button type="button" wire:click="saveUnitPrice"
                                 class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer">
-                                Simpan Harga Jual
+                                {{ $isFlApprovalActive ? 'Simpan / Ajukan Harga' : 'Simpan Harga Jual' }}
                             </button>
                         </div>
                     </div>

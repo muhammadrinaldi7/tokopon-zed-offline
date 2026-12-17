@@ -27,6 +27,7 @@ class Index extends Component
         'STOCK_OPNAME_REPORT'  => 'Laporan Stock Opname',
         'SWITCH_WARRANTY'      => 'Alihkan / Migrasi Garansi ke Order Baru',
         'UNIT_BELOW_HPP_PRICE' => 'Penetapan Harga Jual Unit di Bawah HPP',
+        'UNIT_SELL_PRICE'      => 'Penetapan Harga Jual Unit (IMEI)',
     ];
 
     public function getIsFinancialProperty(): bool
@@ -37,6 +38,7 @@ class Index extends Component
             'CUSTOM_CASHBACK',
             'purchase_order',
             'UNIT_BELOW_HPP_PRICE',
+            'UNIT_SELL_PRICE',
         ]);
     }
 
