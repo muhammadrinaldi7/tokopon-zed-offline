@@ -176,7 +176,9 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/banners/{banner}/toggle-active', [\App\Http\Controllers\Crm\BannerController::class, 'toggleActive'])->name('banners.toggle-active');
         Route::delete('/banners/{banner}', [\App\Http\Controllers\Crm\BannerController::class, 'destroy'])->name('banners.destroy');
         Route::post('/banners/reorder', [\App\Http\Controllers\Crm\BannerController::class, 'reorder'])->name('banners.reorder');
-
+        Route::post('/banners/placements', [\App\Http\Controllers\Crm\BannerController::class, 'storePlacement'])->name('banners.placements.store');
+        Route::put('/banners/placements/{key}', [\App\Http\Controllers\Crm\BannerController::class, 'updatePlacement'])->name('banners.placements.update');
+        Route::delete('/banners/placements/{key}', [\App\Http\Controllers\Crm\BannerController::class, 'destroyPlacement'])->name('banners.placements.destroy');
         // ─── Sub-Modul: Kurasi Produk Mobile ───
         Route::get('/products', [\App\Http\Controllers\Crm\ProductCurationController::class, 'index'])->name('products');
         Route::get('/products/spec-sources', [\App\Http\Controllers\Crm\ProductCurationController::class, 'specSources'])->name('products.spec-sources');

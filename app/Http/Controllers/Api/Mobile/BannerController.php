@@ -38,10 +38,14 @@ class BannerController extends Controller
         }
 
         if ($hasPlacementCol) {
+            $strictPlacement = $request->boolean('strict', false);
+
             if ($rawPlacement === 'any') {
                 // Tidak memfilter placement
             } elseif ($rawPlacement === EcommerceBanner::PLACEMENT_ALL) {
                 $query->where('placement', EcommerceBanner::PLACEMENT_ALL);
+            } elseif ($strictPlacement) {
+                $query->where('placement', $rawPlacement);
             } elseif ($rawPlacement === EcommerceBanner::PLACEMENT_HOME) {
                 $query->where(function ($q) {
                     $q->whereNull('placement')

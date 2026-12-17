@@ -89,7 +89,7 @@ class BannerManager extends Component
             'imageFile' => $this->bannerId
                 ? 'nullable|image|mimes:jpg,jpeg,png,webp,gif|max:10240'
                 : 'required|image|mimes:jpg,jpeg,png,webp,gif|max:10240',
-            'placement' => 'required|in:' . implode(',', EcommerceBanner::ALLOWED_PLACEMENTS),
+            'placement' => 'required|in:' . implode(',', EcommerceBanner::allowedPlacementKeys()),
             'target_type' => 'required|in:none,category,brand,product,url',
             'sort_order' => 'integer|min:0',
         ]);

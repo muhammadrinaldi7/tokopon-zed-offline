@@ -128,7 +128,7 @@ class SharedProductMediaTest extends TestCase
 
         $index512 = $this->getJson('/api/v1/catalog/products?search=512GB%20ORANGE');
         $index512->assertStatus(200)
-            ->assertJsonFragment(['id' => $sku512Orange->id, 'thumbnail' => $expectedCover]);
+            ->assertJsonFragment(['id' => $sku512Orange->id, 'image_url' => $expectedCover]);
 
         $detail512 = $this->getJson("/api/v1/catalog/products/{$sku512Orange->id}");
         $detail512->assertStatus(200)

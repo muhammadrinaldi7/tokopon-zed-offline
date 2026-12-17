@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Head, router, usePage } from '@inertiajs/react';
 import EcommerceLayout from '@/Layouts/EcommerceLayout';
+import PlacementManagerModal from './Components/PlacementManagerModal';
 import {
     Image as ImageIcon,
     Plus,
@@ -18,7 +19,8 @@ import {
     Loader2,
     Upload,
     Sparkles,
-    Eye
+    Eye,
+    MapPin
 } from 'lucide-react';
 import axios from 'axios';
 
@@ -28,14 +30,6 @@ const DEFAULT_PLACEMENT_OPTIONS = [
     { value: 'catalog', label: 'Banner Halaman Katalog (/katalog)' },
     { value: 'credit_sim', label: 'Banner Simulasi Kredit (/simulasi-kredit)' },
     { value: 'all', label: 'Semua Halaman (Utama & Tukar Tambah)' },
-];
-
-const PLACEMENT_FILTER_TABS = [
-    { key: 'all_items', label: 'Semua' },
-    { key: 'home', label: 'Halaman Utama' },
-    { key: 'trade_in', label: 'Tukar Tambah' },
-    { key: 'catalog', label: 'Katalog' },
-    { key: 'credit_sim', label: 'Simulasi Kredit' },
 ];
 
 const BANNER_MAX_WIDTH = 1920;
@@ -158,9 +152,19 @@ export default function BannersIndex({
     const resolvedPlacementOptions =
         placementOptions.length > 0 ? placementOptions : DEFAULT_PLACEMENT_OPTIONS;
 
+    const filterTabs = [
+        { key: 'all_items', label: 'Semua', count: bannerList?.length ?? banners.length },
+        ...resolvedPlacementOptions.map((opt) => ({
+            key: opt.value,
+            label: opt.label,
+            count: opt.banners_count,
+        })),
+    ];
+
     const [bannerList, setBannerList] = useState(banners);
     const [placementFilter, setPlacementFilter] = useState('all_items');
     const [previewIndex, setPreviewIndex] = useState(0);
+    const [isPlacementManagerOpen, setIsPlacementManagerOpen] = useState(false);
 
     // Modal Form State (Create / Edit)
     const [isFormOpen, setIsFormOpen] = useState(false);
@@ -189,6 +193,8 @@ export default function BannersIndex({
     const filteredBanners =
         placementFilter === 'all_items'
             ? bannerList
+            : placementFilter === 'all'
+            ? bannerList.filter((b) => (b.placement || 'home').toLowerCase() === 'all')
             : bannerList.filter((b) => {
                   const p = (b.placement || 'home').toLowerCase();
                   return p === placementFilter || p === 'all';
@@ -379,13 +385,24 @@ export default function BannersIndex({
                         </p>
                     </div>
 
-                    <button
-                        onClick={handleOpenCreate}
-                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-md shadow-blue-500/20 hover:shadow-lg transition-all active:scale-95"
-                    >
-                        <Plus className="w-4 h-4" />
-                        Unggah Banner Baru
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                            type="button"
+                            onClick={() => setIsPlacementManagerOpen(true)}
+                            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-700 text-slate-700 font-bold text-sm shadow-2xs transition-all"
+                        >
+                            <MapPin className="w-4 h-4 text-blue-600" />
+                            Kelola Lokasi ({resolvedPlacementOptions.length})
+                        </button>
+
+                        <button
+                            onClick={handleOpenCreate}
+                            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-md shadow-blue-500/20 hover:shadow-lg transition-all active:scale-95"
+                        >
+                            <Plus className="w-4 h-4" />
+                            Unggah Banner Baru
+                        </button>
+                    </div>
                 </div>
 
                 {/* 2. KPI Summary Cards */}
@@ -429,9 +446,9 @@ export default function BannersIndex({
                     </div>
                 </div>
 
-                {/* Filter Penempatan Halaman */}
+                {/* Filter Penempatan Halaman (Dinamis) */}
                 <div className="flex flex-wrap items-center gap-2">
-                    {PLACEMENT_FILTER_TABS.map((tab) => {
+                    {filterTabs.map((tab) => {
                         const isActive = placementFilter === tab.key;
                         return (
                             <button
@@ -441,13 +458,22 @@ export default function BannersIndex({
                                     setPlacementFilter(tab.key);
                                     setPreviewIndex(0);
                                 }}
-                                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border ${
+                                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border inline-flex items-center gap-1.5 ${
                                     isActive
                                         ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
                                         : 'bg-white text-slate-600 border-slate-200 hover:border-blue-400 hover:text-blue-600'
                                 }`}
                             >
-                                {tab.label}
+                                <span>{tab.label}</span>
+                                {typeof tab.count === 'number' && (
+                                    <span
+                                        className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                                            isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                                        }`}
+                                    >
+                                        {tab.count}
+                                    </span>
+                                )}
                             </button>
                         );
                     })}
@@ -785,7 +811,17 @@ export default function BannersIndex({
                             </div>
 
                             <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1">Lokasi Penempatan (Halaman)</label>
+                                <div className="flex items-center justify-between mb-1">
+                                    <label className="block text-xs font-bold text-slate-700">Lokasi Penempatan (Halaman)</label>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsPlacementManagerOpen(true)}
+                                        className="text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:underline inline-flex items-center gap-1"
+                                    >
+                                        <Plus className="w-3 h-3" />
+                                        Tambah / Kelola Lokasi
+                                    </button>
+                                </div>
                                 <select
                                     value={formData.placement}
                                     onChange={(e) => setFormData({ ...formData, placement: e.target.value })}
@@ -793,10 +829,19 @@ export default function BannersIndex({
                                 >
                                     {resolvedPlacementOptions.map((opt) => (
                                         <option key={opt.value} value={opt.value}>
-                                            {opt.label}
+                                            {opt.label} ({opt.value})
                                         </option>
                                     ))}
                                 </select>
+                                {(() => {
+                                    const activeOpt = resolvedPlacementOptions.find((o) => o.value === formData.placement);
+                                    return (
+                                        <p className="text-[10.5px] text-slate-500 mt-1">
+                                            API key: <code className="px-1 py-0.5 rounded bg-slate-100 text-slate-700 font-mono">?placement={formData.placement}</code>
+                                            {activeOpt?.size_hint ? ` • Ukuran ideal: ${activeOpt.size_hint}` : ''}
+                                        </p>
+                                    );
+                                })()}
                                 {formErrors.placement && <p className="text-rose-500 text-[11px] mt-1">{formErrors.placement}</p>}
                             </div>
 
@@ -897,6 +942,12 @@ export default function BannersIndex({
                     </div>
                 </div>
             )}
+
+            <PlacementManagerModal
+                isOpen={isPlacementManagerOpen}
+                placementOptions={resolvedPlacementOptions}
+                onClose={() => setIsPlacementManagerOpen(false)}
+            />
         </EcommerceLayout>
     );
 }

@@ -9,6 +9,7 @@ use App\Services\BannerImageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -50,10 +51,16 @@ class BannerController extends Controller
             'inactive_banners' => $banners->where('is_active', false)->count(),
         ];
 
+        $countsByPlacement = [];
+        foreach ($banners as $b) {
+            $pKey = $b['placement'] ?: EcommerceBanner::PLACEMENT_HOME;
+            $countsByPlacement[$pKey] = ($countsByPlacement[$pKey] ?? 0) + 1;
+        }
+
         return Inertia::render('Banners/Index', [
             'banners' => $banners,
             'stats' => $stats,
-            'placementOptions' => EcommerceBanner::placementOptionsForSelect(),
+            'placementOptions' => EcommerceBanner::placementOptionsForSelect($countsByPlacement),
             'targetTypes' => [
                 ['value' => 'none', 'label' => 'Tanpa Aksi (Hanya Visual)'],
                 ['value' => 'category', 'label' => 'Buka Kategori Produk'],
@@ -72,7 +79,7 @@ class BannerController extends Controller
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'imageFile' => 'required|image|mimes:jpg,jpeg,png,webp,gif|max:10240', // Max 10MB (dikompres otomatis)
-            'placement' => 'nullable|string|in:' . implode(',', EcommerceBanner::ALLOWED_PLACEMENTS),
+            'placement' => ['nullable', 'string', Rule::in(EcommerceBanner::allowedPlacementKeys())],
             'target_type' => 'required|in:none,category,brand,product,url',
             'target_value' => 'nullable|string|max:500',
             'business_unit_id' => 'nullable|exists:business_units,id',
@@ -104,7 +111,7 @@ class BannerController extends Controller
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'imageFile' => 'nullable|image|mimes:jpg,jpeg,png,webp,gif|max:10240',
-            'placement' => 'nullable|string|in:' . implode(',', EcommerceBanner::ALLOWED_PLACEMENTS),
+            'placement' => ['nullable', 'string', Rule::in(EcommerceBanner::allowedPlacementKeys())],
             'target_type' => 'required|in:none,category,brand,product,url',
             'target_value' => 'nullable|string|max:500',
             'business_unit_id' => 'nullable|exists:business_units,id',
@@ -171,5 +178,90 @@ class BannerController extends Controller
         }
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * Tambahkan lokasi penempatan (section) banner baru secara dinamis.
+     */
+    public function storePlacement(Request $request): RedirectResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'key' => 'required|string|max:40',
+            'label' => 'required|string|max:120',
+            'size_hint' => 'nullable|string|max:120',
+        ]);
+
+        try {
+            $created = EcommerceBanner::createCustomPlacement(
+                $validated['key'],
+                $validated['label'],
+                $validated['size_hint'] ?? null
+            );
+        } catch (\InvalidArgumentException $e) {
+            if ($request->wantsJson() && !$request->header('X-Inertia')) {
+                return response()->json(['message' => $e->getMessage(), 'errors' => ['key' => [$e->getMessage()]]], 422);
+            }
+            return redirect()->back()->withErrors(['key' => $e->getMessage()])->withInput();
+        }
+
+        $msg = "Lokasi penempatan '{$created['label']}' ({$created['key']}) berhasil ditambahkan.";
+        if ($request->wantsJson() && !$request->header('X-Inertia')) {
+            return response()->json(['success' => true, 'message' => $msg, 'placement' => $created]);
+        }
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    /**
+     * Perbarui nama/label atau catatan ukuran dari lokasi penempatan yang ada.
+     */
+    public function updatePlacement(Request $request, string $key): RedirectResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'label' => 'required|string|max:120',
+            'size_hint' => 'nullable|string|max:120',
+        ]);
+
+        try {
+            $updated = EcommerceBanner::updatePlacementMeta(
+                $key,
+                $validated['label'],
+                $validated['size_hint'] ?? null
+            );
+        } catch (\InvalidArgumentException $e) {
+            if ($request->wantsJson() && !$request->header('X-Inertia')) {
+                return response()->json(['message' => $e->getMessage(), 'errors' => ['label' => [$e->getMessage()]]], 422);
+            }
+            return redirect()->back()->withErrors(['label' => $e->getMessage()]);
+        }
+
+        $msg = "Lokasi penempatan '{$updated['label']}' berhasil diperbarui.";
+        if ($request->wantsJson() && !$request->header('X-Inertia')) {
+            return response()->json(['success' => true, 'message' => $msg, 'placement' => $updated]);
+        }
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    /**
+     * Hapus lokasi penempatan custom (bila tidak dipakai banner mana pun).
+     */
+    public function destroyPlacement(Request $request, string $key): RedirectResponse|JsonResponse
+    {
+        try {
+            EcommerceBanner::deleteCustomPlacement($key);
+        } catch (\InvalidArgumentException $e) {
+            if ($request->wantsJson() && !$request->header('X-Inertia')) {
+                return response()->json(['message' => $e->getMessage(), 'errors' => ['placement' => [$e->getMessage()]]], 422);
+            }
+            return redirect()->back()->withErrors(['placement' => $e->getMessage()]);
+        }
+
+        $msg = "Lokasi penempatan '{$key}' berhasil dihapus.";
+        if ($request->wantsJson() && !$request->header('X-Inertia')) {
+            return response()->json(['success' => true, 'message' => $msg]);
+        }
+
+        return redirect()->back()->with('success', $msg);
     }
 }
