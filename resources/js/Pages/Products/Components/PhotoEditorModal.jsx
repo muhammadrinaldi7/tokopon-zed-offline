@@ -175,6 +175,25 @@ export default function PhotoEditorModal({ isOpen, product, onClose }) {
         );
     };
 
+    const handleUnlinkTargetRow = async (e, targetId) => {
+        e.stopPropagation();
+        try {
+            await axios.post(`/crm/products/${targetId}/link-photo-source`, {
+                source_product_id: null,
+            });
+            setTargetOptions((prev) =>
+                prev.map((opt) =>
+                    opt.id === targetId
+                        ? { ...opt, photo_status: 'empty', has_any_media: false, borrowed_from_name: null }
+                        : opt
+                )
+            );
+            router.reload({ only: ['products'], preserveScroll: true });
+        } catch {
+            setErrorMsg('Gagal melepas tautan foto pada SKU varian.');
+        }
+    };
+
     const selectTargets = (onlyWithoutAnyMedia) => {
         const ids = targetOptions
             .filter((opt) => (onlyWithoutAnyMedia ? !opt.has_any_media : true))
@@ -515,9 +534,19 @@ export default function PhotoEditorModal({ isOpen, product, onClose }) {
                                                 </div>
                                             </div>
                                             {opt.photo_status === 'linked_here' ? (
-                                                <span className="shrink-0 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                                                    Sudah Tertaut
-                                                </span>
+                                                <div className="shrink-0 flex items-center gap-1.5">
+                                                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                                                        Sudah Tertaut
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => handleUnlinkTargetRow(e, opt.id)}
+                                                        title="Lepas tautan foto dari SKU ini"
+                                                        className="px-1.5 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold transition-colors"
+                                                    >
+                                                        Lepas
+                                                    </button>
+                                                </div>
                                             ) : opt.photo_status === 'own' ? (
                                                 <span className="shrink-0 px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-bold">
                                                     Foto Sendiri

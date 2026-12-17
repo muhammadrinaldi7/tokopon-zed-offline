@@ -213,6 +213,25 @@ class SharedProductMediaTest extends TestCase
             ]);
     }
 
+    public function test_photo_targets_does_not_leak_unrelated_item_no_digits_or_different_model_tiers(): void
+    {
+        $sku18Pro256 = $this->createSku('100440', 'HP IPHONE 18 PRO - 256GB - SILVER', 21999000);
+        $sku18Pro512 = $this->createSku('100441', 'HP IPHONE 18 PRO - 512GB - SILVER', 24999000);
+        $sku18ProMax512 = $this->createSku('100444', 'HP IPHONE 18 PRO MAX - 512GB - SILVER', 27999000);
+        // item_no mengandung angka '18', nama produknya IPHONE 11 PRO -> tidak boleh bocor masuk!
+        $sku11ProBeacukai = $this->createSku('1782741896850', 'HP 2ND IPHONE 11 PRO - 256GB - SILVER - BEACUKAI', 7500000);
+
+        $resp = $this->actingAs($this->adminUser)
+            ->getJson("/crm/products/{$sku18Pro256->id}/photo-targets?auto=1");
+
+        $resp->assertStatus(200);
+        $ids = collect($resp->json('targets'))->pluck('id')->all();
+
+        $this->assertContains($sku18Pro512->id, $ids);
+        $this->assertNotContains($sku11ProBeacukai->id, $ids);
+        $this->assertNotContains($sku18ProMax512->id, $ids);
+    }
+
     protected function createSku(string $itemNo, string $name, float $price): ProductAccurate
     {
         $sku = ProductAccurate::create([

@@ -109,22 +109,11 @@ class ProductMediaHelper
             'mediaSource.media',
         ])->where('id', '!=', $excludeProductId);
 
-        $tokens = array_slice(array_values(array_filter(preg_split('/\s+/', $trimmed) ?: [])), 0, 6);
-        foreach ($tokens as $tok) {
-            $like = '%' . mb_strtolower($tok) . '%';
-            $query->where(function ($q) use ($like) {
-                $q->whereRaw('LOWER(name) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(item_no) LIKE ?', [$like]);
-            });
-        }
-
         if ($preferredBuId) {
             $query->orderByRaw('CASE WHEN business_unit_id = ? THEN 0 ELSE 1 END ASC', [$preferredBuId]);
         }
 
-        return $query->orderBy('name')
-            ->take($limit)
-            ->get()
+        return ProductSpecificationHelper::filterTargetProducts($query, $trimmed, $limit)
             ->map(function (ProductAccurate $p) use ($excludeProductId) {
                 $hasOwnMedia = $p->hasMedia('cover') || $p->hasMedia('gallery');
                 $borrowedFromCurrent = !$hasOwnMedia && (int) $p->media_source_product_id === $excludeProductId;

@@ -123,6 +123,80 @@ class ProductSpecificationHelper
             ->all();
     }
 
+    public const MODEL_TIER_TOKENS = [
+        'PRO',
+        'MAX',
+        'ULTRA',
+        'PLUS',
+        'MINI',
+        'AIR',
+        'FE',
+        'SE',
+        'LITE',
+        'FOLD',
+        'FLIP',
+    ];
+
+    /**
+     * Filter query pencarian SKU target secara ketat pada nama produk (bukan substring kode item_no),
+     * memvalidasi batas kata/angka utuh, serta mencegah varian tingkat berbeda (misal PRO vs PRO MAX) ikut terpilih.
+     *
+     * @return \Illuminate\Support\Collection<int, ProductAccurate>
+     */
+    public static function filterTargetProducts($query, string $search, int $limit = 40)
+    {
+        $trimmed = trim($search);
+        if ($trimmed === '') {
+            return collect();
+        }
+
+        $tokens = array_slice(array_values(array_filter(preg_split('/\s+/', $trimmed) ?: [])), 0, 6);
+        $isSkuCodeQuery = count($tokens) === 1
+            && preg_match('/^[a-z0-9\-_]{5,}$/i', $trimmed) === 1
+            && preg_match('/\d/', $trimmed) === 1;
+
+        foreach ($tokens as $tok) {
+            $like = '%' . mb_strtolower($tok) . '%';
+            if ($isSkuCodeQuery) {
+                $query->where(function ($q) use ($like) {
+                    $q->whereRaw('LOWER(name) LIKE ?', [$like])
+                        ->orWhereRaw('LOWER(item_no) LIKE ?', [$like]);
+                });
+            } else {
+                $query->whereRaw('LOWER(name) LIKE ?', [$like]);
+            }
+        }
+
+        $upperTokens = array_map(fn(string $t) => strtoupper($t), $tokens);
+        $forbiddenTiers = array_values(array_diff(self::MODEL_TIER_TOKENS, $upperTokens));
+
+        return $query->orderBy('name')
+            ->take(max($limit * 3, 120))
+            ->get()
+            ->filter(function (ProductAccurate $p) use ($isSkuCodeQuery, $tokens, $forbiddenTiers) {
+                if ($isSkuCodeQuery) {
+                    return true;
+                }
+
+                $name = (string) $p->name;
+                foreach ($tokens as $tok) {
+                    if (!preg_match('/(?<![a-z0-9])' . preg_quote($tok, '/') . '(?![a-z0-9])/i', $name)) {
+                        return false;
+                    }
+                }
+
+                foreach ($forbiddenTiers as $tier) {
+                    if (preg_match('/(?<![a-z0-9])' . preg_quote($tier, '/') . '(?![a-z0-9])/i', $name)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            })
+            ->take($limit)
+            ->values();
+    }
+
     /**
      * Cari daftar SKU varian sejenis sebagai target penyalinan spesifikasi massal.
      */
@@ -140,22 +214,11 @@ class ProductSpecificationHelper
         $query = ProductAccurate::with('businessUnit:id,name,code')
             ->where('id', '!=', $excludeProductId);
 
-        $tokens = array_slice(array_values(array_filter(preg_split('/\s+/', $trimmed) ?: [])), 0, 6);
-        foreach ($tokens as $tok) {
-            $like = '%' . mb_strtolower($tok) . '%';
-            $query->where(function ($q) use ($like) {
-                $q->whereRaw('LOWER(name) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(item_no) LIKE ?', [$like]);
-            });
-        }
-
         if ($preferredBuId) {
             $query->orderByRaw('CASE WHEN business_unit_id = ? THEN 0 ELSE 1 END ASC', [$preferredBuId]);
         }
 
-        return $query->orderBy('name')
-            ->take($limit)
-            ->get()
+        return self::filterTargetProducts($query, $trimmed, $limit)
             ->map(function (ProductAccurate $p) {
                 $specCount = count($p->getEffectiveSpecifications());
                 return [
