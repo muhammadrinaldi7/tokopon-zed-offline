@@ -222,6 +222,27 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/settings/trade-in', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveTradeInSettings'])->name('settings.trade-in');
     });
 
+    // ─── Modern React Inertia Buyback & Trade-In Suite ───
+    Route::prefix('crm/buyback')->name('crm.buyback.')->middleware('can:manage-buyback')->group(function () {
+        Route::get('/devices', [\App\Http\Controllers\Crm\BuybackController::class, 'devices'])->name('devices');
+        Route::get('/devices/export', [\App\Http\Controllers\Crm\BuybackController::class, 'exportDevices'])->name('devices.export');
+        Route::post('/devices/import', [\App\Http\Controllers\Crm\BuybackController::class, 'importDevices'])->name('devices.import');
+        Route::put('/devices/{product}', [\App\Http\Controllers\Crm\BuybackController::class, 'updateDevice'])->whereNumber('product')->name('devices.update');
+
+        Route::get('/tiers', [\App\Http\Controllers\Crm\BuybackController::class, 'tiers'])->name('tiers');
+        Route::post('/tiers', [\App\Http\Controllers\Crm\BuybackController::class, 'storeTier'])->name('tiers.store');
+        Route::put('/tiers/{tier}', [\App\Http\Controllers\Crm\BuybackController::class, 'updateTier'])->whereNumber('tier')->name('tiers.update');
+        Route::post('/tiers/{tier}/duplicate', [\App\Http\Controllers\Crm\BuybackController::class, 'duplicateTier'])->whereNumber('tier')->name('tiers.duplicate');
+        Route::delete('/tiers/{tier}', [\App\Http\Controllers\Crm\BuybackController::class, 'destroyTier'])->whereNumber('tier')->name('tiers.destroy');
+        Route::get('/search-products', [\App\Http\Controllers\Crm\BuybackController::class, 'searchProducts'])->name('search-products');
+
+        Route::get('/mapped-devices', [\App\Http\Controllers\Crm\BuybackController::class, 'mappedDevices'])->name('mapped-devices');
+        Route::post('/mapped-devices/assign', [\App\Http\Controllers\Crm\BuybackController::class, 'assignMappedDevices'])->name('mapped-devices.assign');
+        Route::get('/mapped-devices/export', [\App\Http\Controllers\Crm\BuybackController::class, 'exportMappedDevices'])->name('mapped-devices.export');
+        Route::post('/mapped-devices/import', [\App\Http\Controllers\Crm\BuybackController::class, 'importMappedDevices'])->name('mapped-devices.import');
+        Route::delete('/mapped-devices/{buybackDevice}', [\App\Http\Controllers\Crm\BuybackController::class, 'destroyMappedDevice'])->whereNumber('buybackDevice')->name('mapped-devices.destroy');
+    });
+
     // Reporting
     Route::prefix('reporting')->name('reporting.')->middleware('can:view-reporting')->group(function () {
         Route::get('/sales', \App\Livewire\Zoffline\Reporting\SalesReport::class)->name('sales');

@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Crm;
 
 use App\Http\Controllers\Controller;
 use App\Models\BusinessUnit;
+use App\Models\BuybackDevice;
+use App\Models\BuybackTier;
 use App\Models\Conversation;
 use App\Models\CrmLead;
 use App\Models\EcommerceBanner;
@@ -11,6 +13,7 @@ use App\Models\EcommerceCoupon;
 use App\Models\EcommerceFlashSale;
 use App\Models\Message;
 use App\Models\Order;
+use App\Models\ProductAccurate;
 use App\Models\ProductSerialNumber;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -93,6 +96,9 @@ class CrmHubController extends Controller
             'pending_withdrawals' => $this->safeCount('referral_withdrawals', fn () => DB::table('referral_withdrawals')
                 ->where('status', 'PENDING')
                 ->count()),
+            'buyback_priced_devices' => $this->safeCount('product_accurates', fn () => ProductAccurate::where('buy_price', '>', 0)->count()),
+            'buyback_tiers_count' => $this->safeCount('buyback_tiers', fn () => BuybackTier::count()),
+            'buyback_mapped_count' => $this->safeCount('buyback_devices', fn () => BuybackDevice::where('is_active', true)->count()),
         ];
 
         $recentQueues = [];
