@@ -18,7 +18,7 @@ use Inertia\Response;
 class ProductCurationController extends Controller
 {
     /**
-     * Tampilan utama Kurasi Produk Mobile & Upload Foto (Inertia React)
+     * Tampilan utama Katalog Produk Mobile & Upload Foto (Inertia React)
      */
     public function index(Request $request): Response
     {

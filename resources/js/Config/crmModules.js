@@ -199,7 +199,7 @@ export const CRM_CATEGORIES = [
         items: [
             {
                 id: 'products',
-                label: 'Kurasi Produk & Foto',
+                label: 'Katalog Produk & Foto',
                 href: '/crm/products',
                 isInertia: true,
                 icon: PackageCheck,

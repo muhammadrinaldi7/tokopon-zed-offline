@@ -88,8 +88,8 @@ export default function ProductCurationIndex({
     };
 
     return (
-        <EcommerceLayout title="Kurasi Produk Mobile">
-            <Head title="Kurasi Produk & Foto Mobile" />
+        <EcommerceLayout title="Katalog Produk Mobile">
+            <Head title="Katalog Produk & Foto Mobile" />
 
             <div className="p-5 md:p-6 max-w-7xl mx-auto space-y-6">
                 {/* 1. Header Toolbar */}
@@ -99,7 +99,7 @@ export default function ProductCurationIndex({
                             <span className="p-2 rounded-xl bg-purple-500/10 text-purple-600">
                                 <PackageCheck className="w-6 h-6" />
                             </span>
-                            Kurasi Produk Mobile
+                            Katalog Produk Mobile
                         </h1>
                         <p className="text-sm text-slate-500 mt-1">
                             Atur foto sampul, galeri Cloudflare R2, dan ketersediaan stok online untuk aplikasi mobile.

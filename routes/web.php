@@ -179,7 +179,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/banners/placements', [\App\Http\Controllers\Crm\BannerController::class, 'storePlacement'])->name('banners.placements.store');
         Route::put('/banners/placements/{key}', [\App\Http\Controllers\Crm\BannerController::class, 'updatePlacement'])->name('banners.placements.update');
         Route::delete('/banners/placements/{key}', [\App\Http\Controllers\Crm\BannerController::class, 'destroyPlacement'])->name('banners.placements.destroy');
-        // ─── Sub-Modul: Kurasi Produk Mobile ───
+        // ─── Sub-Modul: Katalog Produk Mobile ───
         Route::get('/products', [\App\Http\Controllers\Crm\ProductCurationController::class, 'index'])->name('products');
         Route::get('/products/spec-sources', [\App\Http\Controllers\Crm\ProductCurationController::class, 'specSources'])->name('products.spec-sources');
         Route::get('/products/{product}/spec-targets', [\App\Http\Controllers\Crm\ProductCurationController::class, 'specTargets'])->name('products.spec-targets');
