@@ -730,4 +730,140 @@ class SecondUnitPerImeiPricingTest extends TestCase
         $this->assertNull($snHistory->fresh()->sell_price);
         $this->assertNull($sellHistory->fresh()->target_sell_price);
     }
+
+    public function test_second_unit_pricing_import_skips_unchanged_rows_blocks_zero_hpp_and_parses_prices_safely(): void
+    {
+        $flUser = User::create([
+            'name' => 'FL Guardrail Tester',
+            'email' => 'fl.guard@tokopon.internal',
+            'password' => bcrypt('secret123'),
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+        ]);
+        $flUser->assignRole('fl_gsk');
+
+        $bmUser = User::create([
+            'name' => 'BM Guardrail Tester',
+            'email' => 'bm.guard@tokopon.internal',
+            'password' => bcrypt('secret123'),
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+        ]);
+        $bmUser->assignRole('bm_gsk');
+
+        $oldTimestamp = now()->subDays(2)->startOfMinute();
+
+        $snUnchanged = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '356666666666661',
+            'status' => 'Available',
+            'hpp' => 10000000,
+            'sell_price' => 11200000,
+            'price_notes' => 'Catatan sama',
+            'sell_price_updated_by' => $bmUser->id,
+            'sell_price_updated_at' => $oldTimestamp,
+        ]);
+
+        $snZeroHpp = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '356666666666662',
+            'status' => 'Available',
+            'hpp' => 0,
+            'sell_price' => null,
+        ]);
+
+        $snDecimalPrice = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '356666666666663',
+            'status' => 'Available',
+            'hpp' => 10000000,
+            'sell_price' => null,
+        ]);
+
+        $snInvalidNegative = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '356666666666664',
+            'status' => 'Available',
+            'hpp' => 10000000,
+            'sell_price' => null,
+        ]);
+
+        $snInvalidText = ProductSerialNumber::create([
+            'item_no' => $this->product->item_no,
+            'product_accurate_id' => $this->product->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->warehouseA->id,
+            'serial_number' => '356666666666665',
+            'status' => 'Available',
+            'hpp' => 10000000,
+            'sell_price' => null,
+        ]);
+
+        $csvContent = implode("\n", [
+            'ID SN,IMEI / SN,Harga Jual IMEI,Catatan Harga',
+            "{$snUnchanged->id},{$snUnchanged->serial_number},11200000,Catatan sama",
+            "{$snZeroHpp->id},{$snZeroHpp->serial_number},10500000,HPP belum sinkron",
+            "{$snDecimalPrice->id},{$snDecimalPrice->serial_number},11450000.50,Harga desimal",
+            "{$snInvalidNegative->id},{$snInvalidNegative->serial_number},-10500000,Negatif",
+            "{$snInvalidText->id},{$snInvalidText->serial_number},11jt,Salah format",
+        ]);
+
+        // 1. Frontliner mencoba mematikan importBlockZeroHpp -> tetap diblokir untuk unit ber-HPP 0
+        Livewire::actingAs($flUser)
+            ->test(SecondUnitPricing::class)
+            ->call('openImportModal')
+            ->set('importBlockZeroHpp', false)
+            ->set('importFile', UploadedFile::fake()->createWithContent('guardrails.csv', $csvContent))
+            ->call('importExcel')
+            ->assertHasNoErrors()
+            ->assertSet('importSummary.updated', 1)
+            ->assertSet('importSummary.skipped', 1)
+            ->assertSet('importSummary.unchanged', 1)
+            ->assertSet('importSummary.below_hpp', 1)
+            ->assertSet('importSummary.missing_hpp', 1)
+            ->assertSet('importSummary.errors', 2);
+
+        // Baris unchanged tidak mengubah histori user maupun timestamp sebelumnya
+        $freshUnchanged = $snUnchanged->fresh();
+        $this->assertEquals($bmUser->id, (int) $freshUnchanged->sell_price_updated_by);
+        $this->assertTrue($oldTimestamp->equalTo($freshUnchanged->sell_price_updated_at));
+
+        // Desimal 11450000.50 ter-parse bulat menjadi 11450001 (bukan 1145000050)
+        $this->assertEquals(11450001.0, (float) $snDecimalPrice->fresh()->sell_price);
+
+        // Unit HPP 0 dan harga invalid tetap null
+        $this->assertNull($snZeroHpp->fresh()->sell_price);
+        $this->assertNull($snInvalidNegative->fresh()->sell_price);
+        $this->assertNull($snInvalidText->fresh()->sell_price);
+
+        // 2. Role cross-warehouse (BM) dapat secara eksplisit mengizinkan unit HPP 0 saat checkbox dimatikan
+        $zeroHppCsv = implode("\n", [
+            'ID SN,IMEI / SN,Harga Jual IMEI,Catatan Harga',
+            "{$snZeroHpp->id},{$snZeroHpp->serial_number},10500000,Diizinkan BM",
+        ]);
+
+        Livewire::actingAs($bmUser)
+            ->test(SecondUnitPricing::class)
+            ->call('openImportModal')
+            ->set('importBlockZeroHpp', false)
+            ->set('importFile', UploadedFile::fake()->createWithContent('bm_zero_hpp.csv', $zeroHppCsv))
+            ->call('importExcel')
+            ->assertHasNoErrors()
+            ->assertSet('importSummary.updated', 1)
+            ->assertSet('importSummary.missing_hpp', 0);
+
+        $this->assertEquals(10500000.0, (float) $snZeroHpp->fresh()->sell_price);
+    }
 }

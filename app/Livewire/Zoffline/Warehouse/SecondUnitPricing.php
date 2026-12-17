@@ -62,6 +62,7 @@ class SecondUnitPricing extends Component
     // Modal Import Excel Harga Per-IMEI
     public bool $showImportModal = false;
     public $importFile = null;
+    public bool $importBlockZeroHpp = true;
     public ?array $importSummary = null;
 
     public function mount(): void
@@ -590,6 +591,7 @@ class SecondUnitPricing extends Component
     public function openImportModal(): void
     {
         $this->importFile = null;
+        $this->importBlockZeroHpp = true;
         $this->importSummary = null;
         $this->resetValidation();
         $this->showImportModal = true;
@@ -612,11 +614,18 @@ class SecondUnitPricing extends Component
             'importFile.max' => 'Ukuran file maksimal 10MB.',
         ]);
 
+        @set_time_limit(180);
+
         $user = Auth::user();
+        $enforceZeroHppBlock = ($user && $this->isCrossWarehouseRole($user))
+            ? $this->importBlockZeroHpp
+            : true;
+
         $importer = new SecondUnitPricingImport(
             $this->getEffectiveBusinessUnitId(),
             $this->getLockedWarehouseId(),
-            (int) ($user?->id ?? 0)
+            (int) ($user?->id ?? 0),
+            $enforceZeroHppBlock
         );
 
         try {
@@ -636,10 +645,14 @@ class SecondUnitPricing extends Component
             ? 'success'
             : ($hasChanges ? 'info' : 'warning');
 
+        $unchangedInfo = ($summary['unchanged'] ?? 0) > 0
+            ? " (termasuk {$summary['unchanged']} harga sama)"
+            : '';
+
         $this->dispatch(
             'toast',
             title: 'Import Selesai',
-            message: "{$summary['updated']} diupdate, {$summary['reset']} dikosongkan, {$summary['skipped']} dilewati, {$summary['below_hpp']} ditolak (< HPP), {$summary['errors']} gagal.",
+            message: "{$summary['updated']} diupdate, {$summary['reset']} dikosongkan, {$summary['skipped']} dilewati{$unchangedInfo}, {$summary['below_hpp']} ditolak (< HPP), {$summary['errors']} gagal.",
             type: $toastType
         );
     }

@@ -69,6 +69,10 @@ class ProductSerialNumber extends Model
      */
     public function supportsPerImeiPricing(): bool
     {
+        if ($this->relationLoaded('businessUnit') && $this->businessUnit) {
+            return $this->businessUnit->isSecondUnitBu();
+        }
+
         $buId = $this->business_unit_id ?: $this->productAccurate?->business_unit_id;
         return $buId ? BusinessUnit::isSecondUnitBuId((int) $buId) : false;
     }

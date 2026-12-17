@@ -495,11 +495,22 @@
                         <ul class="list-disc list-inside space-y-0.5 text-[11px] text-indigo-900/90">
                             <li>Klik <strong>Download Template Data</strong> untuk mengunduh stok sesuai filter toko saat ini.</li>
                             <li>Isi kolom <strong>Harga Jual IMEI</strong> (angka tanpa/dengan titik) dan opsional <strong>Catatan Harga</strong>.</li>
-                            <li>Baris dengan kolom <strong>Harga Jual IMEI</strong> kosong otomatis dilewati (harga lama aman).</li>
+                            <li>Baris dengan kolom <strong>Harga Jual IMEI</strong> kosong (atau nominal &amp; catatan tidak berubah) otomatis dilewati agar proses cepat &amp; histori harga lama aman.</li>
                             <li>Isi kata <strong>RESET</strong> (atau <strong>KOSONG</strong> / <strong>CLEAR</strong>) di kolom <strong>Harga Jual IMEI</strong> jika ingin mengembalikan unit menjadi belum diset / ditahan.</li>
-                            <li>Harga di bawah HPP tetap ditolak saat import dan harus diajukan Approval via tombol Ubah Harga.</li>
+                            <li>Harga di bawah HPP tetap ditolak saat import dan harus diajukan Approval via tombol Ubah Harga. Unit tanpa data HPP (<strong>Rp 0</strong>) juga otomatis ditahan agar tidak terjadi jual rugi tanpa sengaja.</li>
                         </ul>
                     </div>
+
+                    @if ($isCrossWh)
+                        <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-amber-50/80 border border-amber-200 cursor-pointer">
+                            <input type="checkbox" wire:model="importBlockZeroHpp"
+                                class="mt-0.5 rounded border-amber-300 text-indigo-600 focus:ring-indigo-500">
+                            <span class="text-[11px] text-amber-950 leading-snug">
+                                <strong class="block">Tolak otomatis unit yang belum memiliki data HPP / Modal (Rp 0)</strong>
+                                Mencegah unit yang HPP Accurate-nya belum tersinkron terpasang harga di bawah modal tanpa sengaja.
+                            </span>
+                        </label>
+                    @endif
 
                     <div>
                         <label class="block font-bold text-gray-700 mb-1.5">Pilih File Excel / CSV (.xlsx, .xls, .csv)</label>
@@ -537,6 +548,20 @@
                                     <span class="text-sm font-black text-rose-700">{{ $importSummary['errors'] }}</span>
                                 </div>
                             </div>
+                            @if (($importSummary['unchanged'] ?? 0) > 0 || ($importSummary['missing_hpp'] ?? 0) > 0)
+                                <div class="flex flex-wrap gap-2 text-[11px]">
+                                    @if (($importSummary['unchanged'] ?? 0) > 0)
+                                        <span class="px-2 py-0.5 rounded-md bg-white border border-gray-200 text-gray-700 font-semibold">
+                                            {{ $importSummary['unchanged'] }} baris dilewati karena harga &amp; catatan tidak berubah
+                                        </span>
+                                    @endif
+                                    @if (($importSummary['missing_hpp'] ?? 0) > 0)
+                                        <span class="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-amber-800 font-semibold">
+                                            {{ $importSummary['missing_hpp'] }} unit ditolak karena HPP masih Rp 0
+                                        </span>
+                                    @endif
+                                </div>
+                            @endif
                             @if (!empty($importSummary['messages']))
                                 <ul class="max-h-36 overflow-y-auto list-disc list-inside space-y-0.5 text-[11px] text-gray-700 bg-white/80 p-2.5 rounded-xl border border-gray-200/60">
                                     @foreach ($importSummary['messages'] as $msg)
