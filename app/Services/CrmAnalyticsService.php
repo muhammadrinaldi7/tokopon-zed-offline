@@ -161,8 +161,8 @@ class CrmAnalyticsService
         }
 
         $avgArt = count($artList) > 0 ? round(array_sum($artList) / count($artList), 1) : 0;
-        $under5m = count(array_filter($frtList, fn ($m) => $m <= 5.0));
-        $under15m = count(array_filter($frtList, fn ($m) => $m <= 15.0));
+        $under5m = count(array_filter($frtList, fn($m) => $m <= 5.0));
+        $under15m = count(array_filter($frtList, fn($m) => $m <= 15.0));
 
         $perAgentSummary = [];
         foreach ($perAgentFrt as $uid => $info) {
@@ -487,7 +487,7 @@ class CrmAnalyticsService
             ];
         }
 
-        usort($result, fn ($a, $b) => $b['revenue'] <=> $a['revenue'] ?: $b['chats_count'] <=> $a['chats_count']);
+        usort($result, fn($a, $b) => $b['revenue'] <=> $a['revenue'] ?: $b['chats_count'] <=> $a['chats_count']);
 
         return $result;
     }
@@ -498,11 +498,11 @@ class CrmAnalyticsService
     public function computeRetentionAndChannels(Collection $conversations, Collection $allLeads): array
     {
         $totalChats = $conversations->count();
-        $memberChats = $conversations->filter(fn ($c) => !is_null($c->user_id))->count();
+        $memberChats = $conversations->filter(fn($c) => !is_null($c->user_id))->count();
         $guestChats = $totalChats - $memberChats;
 
         // Hitung Repeat Buyer dari leads yang WON (dikelompokkan berdasarkan conversation_id / user_id / customer_phone)
-        $wonLeads = $allLeads->filter(fn ($l) => $l->stage?->stage_type === CrmPipelineStage::TYPE_WON);
+        $wonLeads = $allLeads->filter(fn($l) => $l->stage?->stage_type === CrmPipelineStage::TYPE_WON);
         $buyerWinCounts = [];
         foreach ($wonLeads as $wl) {
             $key = $wl->user_id
@@ -511,7 +511,7 @@ class CrmAnalyticsService
             $buyerWinCounts[$key] = ($buyerWinCounts[$key] ?? 0) + 1;
         }
         $uniqueBuyers = count($buyerWinCounts);
-        $repeatBuyers = count(array_filter($buyerWinCounts, fn ($cnt) => $cnt >= 2));
+        $repeatBuyers = count(array_filter($buyerWinCounts, fn($cnt) => $cnt >= 2));
 
         // Breakdown Channel / Source dari CRM Leads
         $channelMap = [];
@@ -696,7 +696,7 @@ class CrmAnalyticsService
         })->sortByDesc('revenue')->sortByDesc('leads_count')->values()->all();
 
         // Urutkan ulang utmSources: omset tertinggi dulu, lalu jumlah leads
-        usort($utmSources, fn ($a, $b) => $b['revenue'] <=> $a['revenue'] ?: $b['leads_count'] <=> $a['leads_count']);
+        usort($utmSources, fn($a, $b) => $b['revenue'] <=> $a['revenue'] ?: $b['leads_count'] <=> $a['leads_count']);
 
         $campaigns = collect($campaignBuckets)->map(function ($row) {
             $row['conversion_rate'] = $row['leads_count'] > 0
@@ -705,7 +705,7 @@ class CrmAnalyticsService
             $row['formatted_revenue'] = 'Rp ' . number_format($row['revenue'], 0, ',', '.');
             return $row;
         })->values()->all();
-        usort($campaigns, fn ($a, $b) => $b['revenue'] <=> $a['revenue'] ?: $b['leads_count'] <=> $a['leads_count']);
+        usort($campaigns, fn($a, $b) => $b['revenue'] <=> $a['revenue'] ?: $b['leads_count'] <=> $a['leads_count']);
         $campaigns = array_slice($campaigns, 0, 10);
 
         $totalDevChats = max(1, (int) collect($deviceBuckets)->sum('chats_count'));
@@ -716,7 +716,7 @@ class CrmAnalyticsService
             $row['formatted_revenue'] = 'Rp ' . number_format($row['revenue'], 0, ',', '.');
             return $row;
         })->values()->all();
-        usort($devices, fn ($a, $b) => $b['chats_count'] <=> $a['chats_count']);
+        usort($devices, fn($a, $b) => $b['chats_count'] <=> $a['chats_count']);
 
         return [
             'utm_sources' => $utmSources,
@@ -738,20 +738,20 @@ class CrmAnalyticsService
 
         $convs = Conversation::whereBetween('created_at', [$start, $end])
             ->get(['id', 'user_id', 'business_unit_id', 'utm_source', 'utm_campaign', 'device_type']);
-        $convIds = $convs->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $convIds = $convs->pluck('id')->map(fn($id) => (int) $id)->all();
 
         $leads = Schema::hasTable('crm_leads')
             ? CrmLead::with(['stage', 'wonBy:id,name', 'assignedTo:id,name', 'businessUnit:id,name'])
-                ->whereBetween('created_at', [$start, $end])
-                ->get()
+            ->whereBetween('created_at', [$start, $end])
+            ->get()
             : collect();
 
         // Hitung juga transaksi WON yang di-closing hari ini (meskipun lead dibuat kemarin)
         $wonTodayLeads = Schema::hasTable('crm_leads')
             ? CrmLead::with(['stage', 'wonBy:id,name', 'assignedTo:id,name', 'businessUnit:id,name'])
-                ->whereHas('stage', fn ($q) => $q->where('stage_type', CrmPipelineStage::TYPE_WON))
-                ->whereBetween('won_at', [$start, $end])
-                ->get()
+            ->whereHas('stage', fn($q) => $q->where('stage_type', CrmPipelineStage::TYPE_WON))
+            ->whereBetween('won_at', [$start, $end])
+            ->get()
             : collect();
 
         $sla = $this->computeSlaMetrics($convIds)['summary'];
@@ -759,13 +759,13 @@ class CrmAnalyticsService
         $attr = $this->computeAttributionMetrics($convs, $leads);
 
         $totalWon = $wonTodayLeads->count();
-        $totalRevenue = (float) $wonTodayLeads->sum(fn ($l) => (float) ($l->won_amount ?? $l->estimated_value ?? 0));
+        $totalRevenue = (float) $wonTodayLeads->sum(fn($l) => (float) ($l->won_amount ?? $l->estimated_value ?? 0));
 
         // Breakdown omset hari ini per Unit Bisnis
         $buLines = [];
-        $byBu = $wonTodayLeads->groupBy(fn ($l) => $l->businessUnit?->name ?: 'Umum');
+        $byBu = $wonTodayLeads->groupBy(fn($l) => $l->businessUnit?->name ?: 'Umum');
         foreach ($byBu as $buName => $group) {
-            $rev = (float) $group->sum(fn ($l) => (float) ($l->won_amount ?? $l->estimated_value ?? 0));
+            $rev = (float) $group->sum(fn($l) => (float) ($l->won_amount ?? $l->estimated_value ?? 0));
             $buLines[] = [
                 'name' => $buName,
                 'won_count' => $group->count(),
@@ -773,7 +773,7 @@ class CrmAnalyticsService
                 'formatted_revenue' => 'Rp ' . number_format($rev, 0, ',', '.'),
             ];
         }
-        usort($buLines, fn ($a, $b) => $b['revenue'] <=> $a['revenue']);
+        usort($buLines, fn($a, $b) => $b['revenue'] <=> $a['revenue']);
 
         // Top 3 CS hari ini
         $csMap = [];
@@ -786,14 +786,14 @@ class CrmAnalyticsService
             $csMap[$name]['won_count']++;
             $csMap[$name]['revenue'] += (float) ($wl->won_amount ?? $wl->estimated_value ?? 0);
         }
-        usort($csMap, fn ($a, $b) => $b['revenue'] <=> $a['revenue']);
+        usort($csMap, fn($a, $b) => $b['revenue'] <=> $a['revenue']);
         $topCs = array_slice(array_values($csMap), 0, 3);
 
         $topSource = $attr['utm_sources'][0] ?? null;
         $topCampaign = $attr['campaigns'][0] ?? null;
         $topProduct = $demand[0] ?? null;
 
-        $webCount = $convs->filter(fn ($c) => in_array($c->device_type, ['mobile_web', 'desktop_web'], true))->count();
+        $webCount = $convs->filter(fn($c) => in_array($c->device_type, ['mobile_web', 'desktop_web'], true))->count();
         $appCount = max(0, $convs->count() - $webCount);
 
         $dateLabel = $targetDate->locale('id')->translatedFormat('l, d M Y');
@@ -985,7 +985,7 @@ class CrmAnalyticsService
             'away_autoreply_enabled' => $awayEnabled,
             'away_autoreply_message' => $awayMessage,
             'status_text' => $isOnline
-                ? "Online • Biasanya membalas < 5 menit"
+                ? "Online Jam kerja"
                 : "Di Luar Jam Kerja (Buka {$openTime} - {$closeTime} {$tzLabel})",
             'checked_at' => $now->toIso8601String(),
         ];

@@ -23,7 +23,7 @@ class ConfigController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
-                'app_name' => 'Tokopon Online Store',
+                'app_name' => 'Syihab Online Store',
                 'app_version' => '1.0.0',
                 'features' => [
                     // Toggle Logistik: false = Free/Pickup, true = Hitung Kurir Ekspedisi Otomatis

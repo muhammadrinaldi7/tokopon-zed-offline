@@ -43,7 +43,7 @@ class MobileCouponCheckoutTest extends TestCase
         ]);
 
         $bu = BusinessUnit::create([
-            'name' => 'Tokopon Online Store',
+            'name' => 'Syihab Online Store',
             'code' => 'TOS',
         ]);
 
@@ -74,7 +74,7 @@ class MobileCouponCheckoutTest extends TestCase
             'name' => 'BCA Virtual Account',
             'bank_name' => 'BCA',
             'account_number' => '1234567890',
-            'account_owner' => 'Tokopon Online',
+            'account_owner' => 'Syihab Online',
             'is_active' => true,
         ]);
     }

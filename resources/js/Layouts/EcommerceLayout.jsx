@@ -288,7 +288,7 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
             });
         } else if (Notification.permission === 'granted') {
             triggerDesktopNotification(
-                'Tokopon Live Chat (Tes)',
+                'Syihab Store',
                 'Bunyi dan notifikasi desktop aktif! Popup ini akan muncul walau Anda membuka tab lain.',
                 null
             );
@@ -297,7 +297,7 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
         }
     };
 
-    const originalTitle = `${title} - Tokopon CRM`;
+    const originalTitle = `${title} - Syihab Store`;
     const startFlashingTitle = (sender) => {
         if (typeof document === 'undefined' || !document.hidden) return;
         let isAlert = true;
@@ -644,7 +644,7 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                         </svg>
                         <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#5B8A72] border-2 border-[#F0EFEA]" />
                         <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-[#2C333F] text-[#FAF9F6] text-[11px] font-semibold rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-md z-50">
-                            TOKOPON CRM Hub
+                            Syihab Store
                         </div>
                     </Link>
 
@@ -883,7 +883,7 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                         ) : isHubPage ? (
                             <div className="flex items-center gap-2.5 min-w-0">
                                 <span className="font-editorial text-base sm:text-lg font-medium text-[#1F242D] tracking-tight truncate">
-                                    Tokopon CRM &amp; Online Store
+                                    Syihab &amp; Online Store
                                 </span>
                                 <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#F0EFEA] text-[#555B66] border border-[#E2DFD5]">
                                     Command Center

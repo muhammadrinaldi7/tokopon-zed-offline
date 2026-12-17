@@ -107,7 +107,7 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                             <div className="flex flex-wrap items-center gap-2">
                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#F3F1EB] text-[#4B515C] border border-[#E2DFD5]">
                                     <Sparkles className="w-3 h-3 text-[#8E6930]" />
-                                    Tokopon Online &amp; CRM Suite
+                                    Syihab Online &amp; CRM Suite
                                 </span>
                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#ECEFF5] text-[#455A7C] border border-[#DCE2EC] capitalize">
                                     {roleLabel}
@@ -359,7 +359,7 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                 )}
 
                 {/* ─── 4. Search & Category Filter Bar ─── */}
-                <div className="bg-white/95 rounded-2xl border border-[#E6E3DA] p-3.5 shadow-[0_2px_10px_-6px_rgba(31,36,45,0.05)] flex flex-col md:flex-row md:items-center justify-between gap-3">
+                {/* <div className="bg-white/95 rounded-2xl border border-[#E6E3DA] p-3.5 shadow-[0_2px_10px_-6px_rgba(31,36,45,0.05)] flex flex-col md:flex-row md:items-center justify-between gap-3">
                     <div className="relative flex-1 max-w-md">
                         <Search className="w-4 h-4 text-[#8C9099] absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
@@ -407,10 +407,10 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                             </button>
                         ))}
                     </div>
-                </div>
+                </div> */}
 
                 {/* ─── 5. Categorized Module Directory ─── */}
-                <div className="space-y-7 pb-8">
+                {/* <div className="space-y-7 pb-8">
                     {visibleCategories.map((category) => (
                         <section key={category.id} className="space-y-3">
                             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1 px-1">
@@ -517,7 +517,7 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                             </button>
                         </div>
                     )}
-                </div>
+                </div> */}
             </div>
         </EcommerceLayout>
     );
