@@ -341,9 +341,11 @@
 
                     <div>
                         <label class="block text-xs font-bold text-gray-700 mb-1.5">Harga Jual Unit (Rp)</label>
-                        <input type="text" inputmode="numeric" wire:model="editSellPrice"
-                            placeholder="Contoh: 11500000"
-                            class="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-base font-black text-gray-900 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none">
+                        <x-rupiah-input
+                            model="editSellPrice"
+                            :wire-key="'su-price-' . ($editingSnId ?? 'new')"
+                            placeholder="Contoh: 11.500.000"
+                        />
                         @error('editSellPrice')
                             <p class="text-xs text-rose-600 font-semibold mt-1.5">{{ $message }}</p>
                         @enderror

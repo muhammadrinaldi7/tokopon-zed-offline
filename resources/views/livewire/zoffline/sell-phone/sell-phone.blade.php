@@ -1868,13 +1868,14 @@
                                     </p>
                                 </div>
                                 <div class="w-full md:w-64 shrink-0">
-                                    <div class="relative">
-                                        <span class="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-bold text-neutral-400">Rp</span>
-                                        <input id="target_sell_price" type="text" inputmode="numeric"
-                                            wire:model.live.debounce.300ms="target_sell_price"
-                                            placeholder="Contoh: 11500000"
-                                            class="w-full pl-10 pr-4 py-3 bg-white border border-neutral-200 rounded-2xl text-sm font-bold text-neutral-900 focus:ring-2 focus:ring-[#A28153]/30 focus:border-[#A28153] outline-none">
-                                    </div>
+                                    <x-rupiah-input
+                                        id="target_sell_price"
+                                        model="target_sell_price"
+                                        :live="true"
+                                        wire-key="sellphone-target-sell-price"
+                                        placeholder="Contoh: 11.500.000"
+                                        input-class="w-full pl-10 pr-4 py-3 bg-white border border-neutral-200 rounded-2xl text-sm font-bold text-neutral-900 focus:ring-2 focus:ring-[#A28153]/30 focus:border-[#A28153] outline-none tabular-nums"
+                                    />
                                     @error('target_sell_price')
                                         <p class="text-[11px] text-rose-600 font-semibold mt-1">{{ $message }}</p>
                                     @enderror

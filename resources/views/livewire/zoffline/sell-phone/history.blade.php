@@ -695,9 +695,12 @@
 
                     <div>
                         <label class="block text-xs font-bold text-gray-700 mb-1.5">Harga Jual Toko (Rp)</label>
-                        <input type="text" inputmode="numeric" wire:model="editingTargetSellPrice"
-                            placeholder="Contoh: 11500000"
-                            class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-gray-900 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none">
+                        <x-rupiah-input
+                            model="editingTargetSellPrice"
+                            :wire-key="'history-target-price-' . ($editingPriceSellId ?? 'new')"
+                            placeholder="Contoh: 11.500.000"
+                            input-class="w-full pl-11 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-gray-900 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none tabular-nums"
+                        />
                         @error('editingTargetSellPrice')
                             <p class="text-xs text-rose-600 font-semibold mt-1">{{ $message }}</p>
                         @enderror
