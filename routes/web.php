@@ -324,3 +324,6 @@ Route::middleware(['auth', 'admin'])->group(function () {
 Route::get('/media-r2/{path}', [\App\Http\Controllers\R2MediaProxyController::class, 'show'])
     ->where('path', '.*')
     ->name('r2.media');
+Route::get('/media-r2-legacy/{path}', [\App\Http\Controllers\R2MediaProxyController::class, 'showLegacy'])
+    ->where('path', '.*')
+    ->name('r2.media.legacy');

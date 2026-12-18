@@ -13,7 +13,20 @@ class R2MediaProxyController extends Controller
      */
     public function show(string $path)
     {
-        $disk = Storage::disk('r2');
+        return $this->streamFromDisk('r2', $path);
+    }
+
+    /**
+     * Stream file media arsip dari bucket R2 lama (read-only) jika LEGACY_R2_URL tidak diset.
+     */
+    public function showLegacy(string $path)
+    {
+        return $this->streamFromDisk('r2_legacy', $path);
+    }
+
+    protected function streamFromDisk(string $diskName, string $path): StreamedResponse
+    {
+        $disk = Storage::disk($diskName);
 
         if (!$disk->exists($path)) {
             abort(404, 'File media tidak ditemukan di Cloudflare R2.');

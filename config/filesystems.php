@@ -83,6 +83,19 @@ return [
             'report' => false,
         ],
 
+        'r2_legacy' => [
+            'driver' => 's3',
+            'key' => env('LEGACY_R2_ACCESS_KEY_ID', env('CLOUDFLARE_R2_ACCESS_KEY_ID')),
+            'secret' => env('LEGACY_R2_SECRET_ACCESS_KEY', env('CLOUDFLARE_R2_SECRET_ACCESS_KEY')),
+            'region' => env('LEGACY_R2_DEFAULT_REGION', 'auto'),
+            'bucket' => env('LEGACY_R2_BUCKET', env('CLOUDFLARE_R2_BUCKET')),
+            'url' => env('LEGACY_R2_URL') ?: (rtrim(env('APP_URL', 'http://127.0.0.1:8000'), '/') . '/media-r2-legacy'),
+            'endpoint' => env('LEGACY_R2_ENDPOINT', env('CLOUDFLARE_R2_ENDPOINT')),
+            'use_path_style_endpoint' => env('LEGACY_R2_USE_PATH_STYLE_ENDPOINT', false),
+            'throw' => false,
+            'report' => false,
+        ],
+
     ],
 
     /*
