@@ -213,18 +213,17 @@ class OnlineStockService
 
         $pickupList = $pickupWarehouses->map(function (Warehouse $wh) use ($perWh) {
             $stock = (int) ($perWh[$wh->id] ?? 0);
-            return [
-                'warehouse_id' => $wh->id,
-                'warehouse_name' => $wh->name,
-                'city' => $wh->city,
-                'address' => $wh->address,
-                'phone' => $wh->phone,
-                'operating_hours' => $wh->operating_hours,
-                'latitude' => $wh->latitude,
-                'longitude' => $wh->longitude,
-                'stock' => $stock,
-                'is_ready_today' => $stock > 0,
-            ];
+            return array_merge(
+                [
+                    'warehouse_id' => $wh->id,
+                    'warehouse_name' => $wh->name,
+                ],
+                $wh->toStorefrontMetadata(),
+                [
+                    'stock' => $stock,
+                    'is_ready_today' => $stock > 0,
+                ]
+            );
         })->values()->all();
 
         $deliveryList = $deliveryWarehouses->map(function (Warehouse $wh) use ($perWh) {

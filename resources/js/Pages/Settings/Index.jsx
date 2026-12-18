@@ -28,7 +28,10 @@ import {
     ArrowUpRight,
     Repeat,
     Clock,
-    Send
+    Send,
+    MapPin,
+    ChevronDown,
+    ChevronUp
 } from 'lucide-react';
 
 export default function EcommerceSettingsIndex({
@@ -138,14 +141,23 @@ export default function EcommerceSettingsIndex({
         (Array.isArray(list) ? list : []).map((wh) => ({
             id: wh.id,
             name: wh.name,
+            slug: wh.slug || '',
+            display_name: wh.display_name || '',
             allow_online_delivery: Boolean(wh.allow_online_delivery ?? wh.is_online_store),
             allow_store_pickup: Boolean(wh.allow_store_pickup),
             fulfillment_priority: Number(wh.fulfillment_priority ?? 100),
             city: wh.city || '',
             address: wh.address || '',
             phone: wh.phone || '',
+            whatsapp: wh.whatsapp || '',
+            latitude: wh.latitude ?? '',
+            longitude: wh.longitude ?? '',
             operating_hours: wh.operating_hours || '',
+            maps_url: wh.maps_url || '',
+            embed_map_url: wh.embed_map_url || '',
         }));
+
+    const [expandedWhIds, setExpandedWhIds] = useState({});
 
     const [buForm, setBuForm] = useState({
         business_unit_id: activeBuId,
@@ -278,11 +290,26 @@ export default function EcommerceSettingsIndex({
     }, [buSettings, warehouses, activeBuId]);
 
     const handleUpdateWarehouseRow = (whId, field, value) => {
+        let nextValue = value;
+        if (field === 'embed_map_url' && typeof value === 'string') {
+            const iframeMatch = value.match(/<iframe\b[^>]*\bsrc=["']([^"']+)["']/i);
+            if (iframeMatch && iframeMatch[1]) {
+                nextValue = iframeMatch[1].trim();
+            }
+        }
+
         setBuForm((prev) => ({
             ...prev,
             online_warehouses: (prev.online_warehouses || []).map((row) =>
-                row.id === whId ? { ...row, [field]: value } : row
+                row.id === whId ? { ...row, [field]: nextValue } : row
             ),
+        }));
+    };
+
+    const toggleExpandWarehouse = (whId) => {
+        setExpandedWhIds((prev) => ({
+            ...prev,
+            [whId]: !prev[whId],
         }));
     };
 
@@ -639,75 +666,205 @@ export default function EcommerceSettingsIndex({
                                                 <th className="px-3 py-2.5 text-center">Prioritas</th>
                                                 <th className="px-3 py-2.5 text-left">Kota</th>
                                                 <th className="px-3 py-2.5 text-left">Jam Buka &amp; Alamat Cabang</th>
+                                                <th className="px-3 py-2.5 text-right">Info Web &amp; Maps</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-100 bg-white">
                                             {(buForm.online_warehouses || []).map((wh) => {
                                                 const isActive = wh.allow_online_delivery || wh.allow_store_pickup;
+                                                const isExpanded = Boolean(expandedWhIds[wh.id]);
+                                                const hasWebMetadata = Boolean(wh.phone || wh.whatsapp || wh.maps_url || wh.embed_map_url || wh.display_name || wh.slug);
                                                 return (
-                                                    <tr key={wh.id} className={isActive ? 'bg-purple-50/30' : ''}>
-                                                        <td className="px-3.5 py-2.5 font-bold text-slate-800 whitespace-nowrap">
-                                                            {wh.name}
-                                                            {isActive && (
-                                                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9.5px] font-black">
-                                                                    AKTIF
-                                                                </span>
-                                                            )}
-                                                        </td>
-                                                        <td className="px-3 py-2.5 text-center">
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={Boolean(wh.allow_online_delivery)}
-                                                                onChange={(e) => handleUpdateWarehouseRow(wh.id, 'allow_online_delivery', e.target.checked)}
-                                                                className="w-4 h-4 rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
-                                                            />
-                                                        </td>
-                                                        <td className="px-3 py-2.5 text-center">
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={Boolean(wh.allow_store_pickup)}
-                                                                onChange={(e) => handleUpdateWarehouseRow(wh.id, 'allow_store_pickup', e.target.checked)}
-                                                                className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                                                            />
-                                                        </td>
-                                                        <td className="px-3 py-2.5 text-center">
-                                                            <input
-                                                                type="number"
-                                                                min="1"
-                                                                max="999"
-                                                                value={wh.fulfillment_priority}
-                                                                onChange={(e) => handleUpdateWarehouseRow(wh.id, 'fulfillment_priority', Number(e.target.value || 100))}
-                                                                className="w-16 text-center px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
-                                                            />
-                                                        </td>
-                                                        <td className="px-3 py-2.5">
-                                                            <input
-                                                                type="text"
-                                                                value={wh.city}
-                                                                onChange={(e) => handleUpdateWarehouseRow(wh.id, 'city', e.target.value)}
-                                                                placeholder="Banjarbaru"
-                                                                className="w-28 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                                                            />
-                                                        </td>
-                                                        <td className="px-3 py-2.5">
-                                                            <div className="flex flex-col sm:flex-row gap-1.5">
+                                                    <React.Fragment key={wh.id}>
+                                                        <tr className={isActive ? 'bg-purple-50/30' : ''}>
+                                                            <td className="px-3.5 py-2.5 font-bold text-slate-800 whitespace-nowrap">
+                                                                {wh.name}
+                                                                {isActive && (
+                                                                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9.5px] font-black">
+                                                                        AKTIF
+                                                                    </span>
+                                                                )}
+                                                            </td>
+                                                            <td className="px-3 py-2.5 text-center">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={Boolean(wh.allow_online_delivery)}
+                                                                    onChange={(e) => handleUpdateWarehouseRow(wh.id, 'allow_online_delivery', e.target.checked)}
+                                                                    className="w-4 h-4 rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
+                                                                />
+                                                            </td>
+                                                            <td className="px-3 py-2.5 text-center">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={Boolean(wh.allow_store_pickup)}
+                                                                    onChange={(e) => handleUpdateWarehouseRow(wh.id, 'allow_store_pickup', e.target.checked)}
+                                                                    className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                                                                />
+                                                            </td>
+                                                            <td className="px-3 py-2.5 text-center">
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    max="999"
+                                                                    value={wh.fulfillment_priority}
+                                                                    onChange={(e) => handleUpdateWarehouseRow(wh.id, 'fulfillment_priority', Number(e.target.value || 100))}
+                                                                    className="w-16 text-center px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
+                                                                />
+                                                            </td>
+                                                            <td className="px-3 py-2.5">
                                                                 <input
                                                                     type="text"
-                                                                    value={wh.operating_hours}
-                                                                    onChange={(e) => handleUpdateWarehouseRow(wh.id, 'operating_hours', e.target.value)}
-                                                                    placeholder="09:00-21:00"
-                                                                    className="w-28 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                                                                    value={wh.city}
+                                                                    onChange={(e) => handleUpdateWarehouseRow(wh.id, 'city', e.target.value)}
+                                                                    placeholder="Banjarbaru, Kalimantan Selatan"
+                                                                    className="w-36 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                                                                 />
-                                                                <input
-                                                                    type="text"
-                                                                    value={wh.address}
-                                                                    onChange={(e) => handleUpdateWarehouseRow(wh.id, 'address', e.target.value)}
-                                                                    placeholder="Alamat lengkap cabang..."
-                                                                    className="flex-1 min-w-[160px] px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                                                                />
-                                                            </div>
-                                                        </td>
-                                                    </tr>
+                                                            </td>
+                                                            <td className="px-3 py-2.5">
+                                                                <div className="flex flex-col sm:flex-row gap-1.5">
+                                                                    <input
+                                                                        type="text"
+                                                                        value={wh.operating_hours}
+                                                                        onChange={(e) => handleUpdateWarehouseRow(wh.id, 'operating_hours', e.target.value)}
+                                                                        placeholder="Setiap Hari: 09.00 - 22.00 WITA"
+                                                                        className="w-44 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                                                                    />
+                                                                    <input
+                                                                        type="text"
+                                                                        value={wh.address}
+                                                                        onChange={(e) => handleUpdateWarehouseRow(wh.id, 'address', e.target.value)}
+                                                                        placeholder="Alamat lengkap cabang..."
+                                                                        className="flex-1 min-w-[160px] px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                                                                    />
+                                                                </div>
+                                                            </td>
+                                                            <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => toggleExpandWarehouse(wh.id)}
+                                                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                                                                        isExpanded
+                                                                            ? 'bg-purple-600 text-white border-purple-600'
+                                                                            : hasWebMetadata
+                                                                                ? 'bg-white text-purple-700 border-purple-200 hover:bg-purple-50'
+                                                                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                                                    }`}
+                                                                >
+                                                                    <MapPin className="w-3 h-3" />
+                                                                    <span>{isExpanded ? 'Tutup' : 'Kontak & Maps'}</span>
+                                                                    {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                        {isExpanded && (
+                                                            <tr className="bg-slate-50/80">
+                                                                <td colSpan={7} className="px-4 py-3.5">
+                                                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                                                        <div>
+                                                                            <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                                                                Nama Tampil Web / Storefront
+                                                                            </label>
+                                                                            <input
+                                                                                type="text"
+                                                                                value={wh.display_name}
+                                                                                onChange={(e) => handleUpdateWarehouseRow(wh.id, 'display_name', e.target.value)}
+                                                                                placeholder={wh.name || 'GSK Store Banjarbaru'}
+                                                                                className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                                                                            />
+                                                                        </div>
+                                                                        <div>
+                                                                            <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                                                                Slug Cabang (Identifier Web)
+                                                                            </label>
+                                                                            <input
+                                                                                type="text"
+                                                                                value={wh.slug}
+                                                                                onChange={(e) => handleUpdateWarehouseRow(wh.id, 'slug', e.target.value)}
+                                                                                placeholder="banjarbaru (kosong = otomatis)"
+                                                                                className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono"
+                                                                            />
+                                                                        </div>
+                                                                        <div>
+                                                                            <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                                                                No. Telepon Cabang
+                                                                            </label>
+                                                                            <input
+                                                                                type="text"
+                                                                                value={wh.phone}
+                                                                                onChange={(e) => handleUpdateWarehouseRow(wh.id, 'phone', e.target.value)}
+                                                                                placeholder="0811-5600-6464"
+                                                                                className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                                                                            />
+                                                                        </div>
+                                                                        <div>
+                                                                            <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                                                                No. WhatsApp Cabang
+                                                                            </label>
+                                                                            <input
+                                                                                type="text"
+                                                                                value={wh.whatsapp}
+                                                                                onChange={(e) => handleUpdateWarehouseRow(wh.id, 'whatsapp', e.target.value)}
+                                                                                placeholder="081156006464 (kosong = pakai telepon)"
+                                                                                className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                                                                            />
+                                                                        </div>
+                                                                        <div>
+                                                                            <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                                                                Link Google Maps (`maps_url`)
+                                                                            </label>
+                                                                            <input
+                                                                                type="url"
+                                                                                value={wh.maps_url}
+                                                                                onChange={(e) => handleUpdateWarehouseRow(wh.id, 'maps_url', e.target.value)}
+                                                                                placeholder="https://maps.app.goo.gl/..."
+                                                                                className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                                                                            />
+                                                                        </div>
+                                                                        <div className="grid grid-cols-2 gap-2">
+                                                                            <div>
+                                                                                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                                                                    Latitude
+                                                                                </label>
+                                                                                <input
+                                                                                    type="number"
+                                                                                    step="any"
+                                                                                    value={wh.latitude}
+                                                                                    onChange={(e) => handleUpdateWarehouseRow(wh.id, 'latitude', e.target.value)}
+                                                                                    placeholder="-3.447920"
+                                                                                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                                                                                />
+                                                                            </div>
+                                                                            <div>
+                                                                                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                                                                    Longitude
+                                                                                </label>
+                                                                                <input
+                                                                                    type="number"
+                                                                                    step="any"
+                                                                                    value={wh.longitude}
+                                                                                    onChange={(e) => handleUpdateWarehouseRow(wh.id, 'longitude', e.target.value)}
+                                                                                    placeholder="114.455146"
+                                                                                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                                                                                />
+                                                                            </div>
+                                                                        </div>
+                                                                        <div className="sm:col-span-2 lg:col-span-3">
+                                                                            <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                                                                                URL Embed Google Maps (`embed_map_url`)
+                                                                            </label>
+                                                                            <input
+                                                                                type="text"
+                                                                                value={wh.embed_map_url}
+                                                                                onChange={(e) => handleUpdateWarehouseRow(wh.id, 'embed_map_url', e.target.value)}
+                                                                                placeholder="https://www.google.com/maps/embed?pb=... (atau paste kode <iframe> langsung)"
+                                                                                className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono"
+                                                                            />
+                                                                        </div>
+                                                                    </div>
+                                                                </td>
+                                                            </tr>
+                                                        )}
+                                                    </React.Fragment>
                                                 );
                                             })}
                                         </tbody>

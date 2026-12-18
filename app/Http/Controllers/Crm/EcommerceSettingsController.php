@@ -14,6 +14,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -185,6 +186,7 @@ class EcommerceSettingsController extends Controller
             // 2. Data Gudang & Master Cabang BU
             $hasOnlineStoreCol = Schema::hasTable('warehouses') && Schema::hasColumn('warehouses', 'is_online_store');
             $hasMultiWhCols = Schema::hasTable('warehouses') && Schema::hasColumn('warehouses', 'allow_online_delivery');
+            $hasStorefrontCols = Schema::hasTable('warehouses') && Schema::hasColumn('warehouses', 'maps_url');
             $hasBuCol = Schema::hasTable('warehouses') && Schema::hasColumn('warehouses', 'business_unit_id');
 
             $whCols = ['id', 'name'];
@@ -199,7 +201,18 @@ class EcommerceSettingsController extends Controller
                     'city',
                     'address',
                     'phone',
+                    'latitude',
+                    'longitude',
                     'operating_hours',
+                ]);
+            }
+            if ($hasStorefrontCols) {
+                $whCols = array_merge($whCols, [
+                    'slug',
+                    'display_name',
+                    'whatsapp',
+                    'maps_url',
+                    'embed_map_url',
                 ]);
             }
 
@@ -219,10 +232,12 @@ class EcommerceSettingsController extends Controller
                         $whQuery->orderBy('name');
                     }
                     $whRecords = $whQuery->limit(100)->get($whCols);
-                    $warehouses = $whRecords->map(function ($wh) use ($hasOnlineStoreCol, $hasMultiWhCols, $cleanUtf8) {
+                    $warehouses = $whRecords->map(function ($wh) use ($hasOnlineStoreCol, $hasMultiWhCols, $hasStorefrontCols, $cleanUtf8) {
                         return [
                             'id' => (int) $wh->id,
                             'name' => $cleanUtf8($wh->name ?? ('Gudang #' . $wh->id)),
+                            'slug' => $hasStorefrontCols ? $cleanUtf8($wh->slug ?? '') : '',
+                            'display_name' => $hasStorefrontCols ? $cleanUtf8($wh->display_name ?? '') : '',
                             'is_online_store' => $hasOnlineStoreCol ? (bool) ($wh->is_online_store ?? false) : false,
                             'allow_online_delivery' => $hasMultiWhCols ? (bool) ($wh->allow_online_delivery ?? false) : ($hasOnlineStoreCol ? (bool) ($wh->is_online_store ?? false) : false),
                             'allow_store_pickup' => $hasMultiWhCols ? (bool) ($wh->allow_store_pickup ?? false) : false,
@@ -230,7 +245,12 @@ class EcommerceSettingsController extends Controller
                             'city' => $hasMultiWhCols ? $cleanUtf8($wh->city ?? '') : '',
                             'address' => $hasMultiWhCols ? $cleanUtf8($wh->address ?? '') : '',
                             'phone' => $hasMultiWhCols ? $cleanUtf8($wh->phone ?? '') : '',
+                            'whatsapp' => $hasStorefrontCols ? $cleanUtf8($wh->whatsapp ?? '') : '',
+                            'latitude' => ($hasMultiWhCols && $wh->latitude !== null) ? (string) $wh->latitude : '',
+                            'longitude' => ($hasMultiWhCols && $wh->longitude !== null) ? (string) $wh->longitude : '',
                             'operating_hours' => $hasMultiWhCols ? $cleanUtf8($wh->operating_hours ?? '') : '',
+                            'maps_url' => $hasStorefrontCols ? $cleanUtf8($wh->maps_url ?? '') : '',
+                            'embed_map_url' => $hasStorefrontCols ? $cleanUtf8($wh->embed_map_url ?? '') : '',
                         ];
                     });
 
@@ -680,6 +700,22 @@ class EcommerceSettingsController extends Controller
      */
     public function saveBusinessUnitSettings(Request $request, SettingService $settingService): RedirectResponse
     {
+        if (is_array($request->input('online_warehouses'))) {
+            $normalizedWarehouses = array_map(function ($row) {
+                if (!is_array($row)) {
+                    return $row;
+                }
+                if (array_key_exists('embed_map_url', $row)) {
+                    $row['embed_map_url'] = Warehouse::normalizeEmbedMapUrl(
+                        $row['embed_map_url'] !== null ? (string) $row['embed_map_url'] : null
+                    );
+                }
+                return $row;
+            }, $request->input('online_warehouses'));
+
+            $request->merge(['online_warehouses' => $normalizedWarehouses]);
+        }
+
         $validated = $request->validate([
             'business_unit_id' => 'required|exists:business_units,id',
             'online_warehouse_id' => 'nullable|exists:warehouses,id',
@@ -688,10 +724,17 @@ class EcommerceSettingsController extends Controller
             'online_warehouses.*.allow_online_delivery' => 'boolean',
             'online_warehouses.*.allow_store_pickup' => 'boolean',
             'online_warehouses.*.fulfillment_priority' => 'nullable|integer|min:1|max:999',
+            'online_warehouses.*.slug' => 'nullable|string|max:80',
+            'online_warehouses.*.display_name' => 'nullable|string|max:150',
             'online_warehouses.*.city' => 'nullable|string|max:100',
             'online_warehouses.*.address' => 'nullable|string|max:500',
             'online_warehouses.*.phone' => 'nullable|string|max:30',
+            'online_warehouses.*.whatsapp' => 'nullable|string|max:30',
+            'online_warehouses.*.latitude' => 'nullable|numeric|between:-90,90',
+            'online_warehouses.*.longitude' => 'nullable|numeric|between:-180,180',
             'online_warehouses.*.operating_hours' => 'nullable|string|max:100',
+            'online_warehouses.*.maps_url' => 'nullable|url|max:500',
+            'online_warehouses.*.embed_map_url' => 'nullable|url|max:2000',
             'default_branch_name' => 'nullable|string|max:100',
             'default_sales_id' => 'nullable|exists:employes,id',
             'default_handled_by_id' => 'nullable|exists:users,id',
@@ -703,23 +746,41 @@ class EcommerceSettingsController extends Controller
 
         // Atur multi-warehouse online store (Delivery & Pick Up)
         if (!empty($validated['online_warehouses']) && Schema::hasColumn('warehouses', 'allow_online_delivery')) {
+            $hasStorefrontCols = Schema::hasColumn('warehouses', 'maps_url');
+
             foreach ($validated['online_warehouses'] as $whCfg) {
                 $allowDelivery = !empty($whCfg['allow_online_delivery']);
                 $allowPickup = !empty($whCfg['allow_store_pickup']);
+
+                $updateData = [
+                    'is_online_store' => $allowDelivery || $allowPickup,
+                    'allow_online_delivery' => $allowDelivery,
+                    'allow_store_pickup' => $allowPickup,
+                    'fulfillment_priority' => max(1, (int) ($whCfg['fulfillment_priority'] ?? 100)),
+                    'city' => isset($whCfg['city']) ? (trim((string) $whCfg['city']) ?: null) : null,
+                    'address' => isset($whCfg['address']) ? (trim((string) $whCfg['address']) ?: null) : null,
+                    'phone' => isset($whCfg['phone']) ? (trim((string) $whCfg['phone']) ?: null) : null,
+                    'latitude' => isset($whCfg['latitude']) && is_numeric($whCfg['latitude']) ? (float) $whCfg['latitude'] : null,
+                    'longitude' => isset($whCfg['longitude']) && is_numeric($whCfg['longitude']) ? (float) $whCfg['longitude'] : null,
+                    'operating_hours' => isset($whCfg['operating_hours']) ? (trim((string) $whCfg['operating_hours']) ?: null) : null,
+                ];
+
+                if ($hasStorefrontCols) {
+                    $rawSlug = isset($whCfg['slug']) ? trim((string) $whCfg['slug']) : '';
+                    $updateData['slug'] = $rawSlug !== '' ? Str::slug($rawSlug) : null;
+                    $updateData['display_name'] = isset($whCfg['display_name']) ? (trim((string) $whCfg['display_name']) ?: null) : null;
+                    $updateData['whatsapp'] = isset($whCfg['whatsapp']) ? (trim((string) $whCfg['whatsapp']) ?: null) : null;
+                    $updateData['maps_url'] = isset($whCfg['maps_url']) ? (trim((string) $whCfg['maps_url']) ?: null) : null;
+                    $updateData['embed_map_url'] = isset($whCfg['embed_map_url'])
+                        ? Warehouse::normalizeEmbedMapUrl((string) $whCfg['embed_map_url'])
+                        : null;
+                }
+
                 Warehouse::where('id', (int) $whCfg['id'])
                     ->where(function ($q) use ($buId) {
                         $q->where('business_unit_id', $buId)->orWhereNull('business_unit_id');
                     })
-                    ->update([
-                        'is_online_store' => $allowDelivery || $allowPickup,
-                        'allow_online_delivery' => $allowDelivery,
-                        'allow_store_pickup' => $allowPickup,
-                        'fulfillment_priority' => max(1, (int) ($whCfg['fulfillment_priority'] ?? 100)),
-                        'city' => isset($whCfg['city']) ? (trim((string) $whCfg['city']) ?: null) : null,
-                        'address' => isset($whCfg['address']) ? (trim((string) $whCfg['address']) ?: null) : null,
-                        'phone' => isset($whCfg['phone']) ? (trim((string) $whCfg['phone']) ?: null) : null,
-                        'operating_hours' => isset($whCfg['operating_hours']) ? (trim((string) $whCfg['operating_hours']) ?: null) : null,
-                    ]);
+                    ->update($updateData);
             }
         } elseif (Schema::hasColumn('warehouses', 'is_online_store') && !empty($validated['online_warehouse_id'])) {
             // Backward compatibility untuk payload legacy single warehouse

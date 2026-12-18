@@ -39,6 +39,8 @@ class WarehouseController extends Controller
         $lat = is_numeric($request->query('lat')) ? (float) $request->query('lat') : null;
         $lng = is_numeric($request->query('lng')) ? (float) $request->query('lng') : null;
         $withProductCount = filter_var($request->query('with_product_count', false), FILTER_VALIDATE_BOOLEAN);
+        $waText = $request->query('wa_text');
+        $waMessage = is_string($waText) && trim($waText) !== '' ? trim($waText) : null;
 
         $warehouses = $this->onlineStockService->getOnlineWarehouses(
             !empty($buIds) ? $buIds : null,
@@ -73,26 +75,25 @@ class WarehouseController extends Controller
             }
         }
 
-        $data = $warehouses->map(function ($wh) use ($lat, $lng, $withProductCount, $productCounts) {
+        $data = $warehouses->map(function ($wh) use ($lat, $lng, $withProductCount, $productCounts, $waMessage) {
             $distanceKm = null;
             if ($lat !== null && $lng !== null && is_numeric($wh->latitude) && is_numeric($wh->longitude)) {
                 $distanceKm = round($this->haversineKm($lat, $lng, (float) $wh->latitude, (float) $wh->longitude), 2);
             }
 
-            $item = [
-                'id' => $wh->id,
-                'business_unit_id' => $wh->business_unit_id,
-                'name' => $wh->name,
-                'city' => $wh->city,
-                'address' => $wh->address,
-                'phone' => $wh->phone,
-                'operating_hours' => $wh->operating_hours,
-                'latitude' => $wh->latitude !== null ? (float) $wh->latitude : null,
-                'longitude' => $wh->longitude !== null ? (float) $wh->longitude : null,
-                'allow_online_delivery' => (bool) $wh->allow_online_delivery,
-                'allow_store_pickup' => (bool) $wh->allow_store_pickup,
-                'fulfillment_priority' => (int) ($wh->fulfillment_priority ?? 100),
-            ];
+            $item = array_merge(
+                [
+                    'id' => $wh->id,
+                    'business_unit_id' => $wh->business_unit_id,
+                    'name' => $wh->name,
+                ],
+                $wh->toStorefrontMetadata($waMessage),
+                [
+                    'allow_online_delivery' => (bool) $wh->allow_online_delivery,
+                    'allow_store_pickup' => (bool) $wh->allow_store_pickup,
+                    'fulfillment_priority' => (int) ($wh->fulfillment_priority ?? 100),
+                ]
+            );
 
             if ($distanceKm !== null) {
                 $item['distance_km'] = $distanceKm;
