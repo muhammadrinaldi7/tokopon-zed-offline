@@ -19,6 +19,7 @@ import {
     Sliders,
     Layers,
     Award,
+    HelpCircle,
 } from 'lucide-react';
 
 export const CRM_CATEGORIES = [
@@ -233,6 +234,17 @@ export const CRM_CATEGORIES = [
                 metricLabel: 'banner tayang',
                 permissions: ['access-cs-chat'],
                 description: 'Kelola slider banner beranda Web, Mobile App & halaman Trade-In',
+            },
+            {
+                id: 'faqs',
+                label: 'FAQ & Pusat Bantuan',
+                href: '/crm/faqs',
+                isInertia: true,
+                icon: HelpCircle,
+                metricKey: 'active_faqs',
+                metricLabel: 'FAQ aktif',
+                permissions: ['access-cs-chat'],
+                description: 'Kelola tanya jawab dinamis Web Syihab, GSK Store & aplikasi mobile',
             },
         ],
     },

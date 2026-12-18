@@ -54,6 +54,8 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    'storefront_url' => rtrim((string) env('STOREFRONT_URL', 'https://syihabstore.id'), '/'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

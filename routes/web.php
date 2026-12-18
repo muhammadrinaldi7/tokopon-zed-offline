@@ -179,6 +179,16 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/banners/placements', [\App\Http\Controllers\Crm\BannerController::class, 'storePlacement'])->name('banners.placements.store');
         Route::put('/banners/placements/{key}', [\App\Http\Controllers\Crm\BannerController::class, 'updatePlacement'])->name('banners.placements.update');
         Route::delete('/banners/placements/{key}', [\App\Http\Controllers\Crm\BannerController::class, 'destroyPlacement'])->name('banners.placements.destroy');
+
+        // ─── Sub-Modul: FAQ Dinamis Web & Mobile ───
+        Route::get('/faqs', [\App\Http\Controllers\Crm\FaqController::class, 'index'])->name('faqs');
+        Route::post('/faqs', [\App\Http\Controllers\Crm\FaqController::class, 'store'])->name('faqs.store');
+        Route::post('/faqs/seed-defaults', [\App\Http\Controllers\Crm\FaqController::class, 'seedDefaults'])->name('faqs.seed-defaults');
+        Route::post('/faqs/reorder', [\App\Http\Controllers\Crm\FaqController::class, 'reorder'])->name('faqs.reorder');
+        Route::put('/faqs/{faq}', [\App\Http\Controllers\Crm\FaqController::class, 'update'])->whereNumber('faq')->name('faqs.update');
+        Route::post('/faqs/{faq}/toggle-active', [\App\Http\Controllers\Crm\FaqController::class, 'toggleActive'])->whereNumber('faq')->name('faqs.toggle-active');
+        Route::post('/faqs/{faq}/toggle-featured', [\App\Http\Controllers\Crm\FaqController::class, 'toggleFeatured'])->whereNumber('faq')->name('faqs.toggle-featured');
+        Route::delete('/faqs/{faq}', [\App\Http\Controllers\Crm\FaqController::class, 'destroy'])->whereNumber('faq')->name('faqs.destroy');
         // ─── Sub-Modul: Katalog Produk Mobile ───
         Route::get('/products', [\App\Http\Controllers\Crm\ProductCurationController::class, 'index'])->name('products');
         Route::get('/products/spec-sources', [\App\Http\Controllers\Crm\ProductCurationController::class, 'specSources'])->name('products.spec-sources');

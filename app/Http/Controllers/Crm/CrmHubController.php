@@ -10,6 +10,7 @@ use App\Models\Conversation;
 use App\Models\CrmLead;
 use App\Models\EcommerceBanner;
 use App\Models\EcommerceCoupon;
+use App\Models\EcommerceFaq;
 use App\Models\EcommerceFlashSale;
 use App\Models\GoogleReviewLocation;
 use App\Models\Message;
@@ -94,6 +95,7 @@ class CrmHubController extends Controller
                 })
                 ->count()),
             'active_banners' => $this->safeCount('ecommerce_banners', fn () => EcommerceBanner::where('is_active', true)->count()),
+            'active_faqs' => $this->safeCount('ecommerce_faqs', fn () => EcommerceFaq::where('is_active', true)->count()),
             'pending_withdrawals' => $this->safeCount('referral_withdrawals', fn () => DB::table('referral_withdrawals')
                 ->where('status', 'PENDING')
                 ->count()),

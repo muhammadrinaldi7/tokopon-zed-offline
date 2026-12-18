@@ -27,6 +27,11 @@ Route::get('/v1/public/google-reviews', [\App\Http\Controllers\Api\PublicGoogleR
     ->middleware(['api.client.key', 'throttle:60,1'])
     ->name('api.public.google-reviews');
 
+// Dynamic Sitemap XML (Publik bebas X-Client-Key — untuk Search Engine Crawler & Nginx Proxy)
+Route::get('/v1/public/sitemap.xml', [\App\Http\Controllers\Api\PublicSitemapController::class, 'index'])
+    ->middleware('throttle:60,1')
+    ->name('api.public.sitemap');
+
 // Xendit Webhooks
 Route::post('/webhooks/xendit/invoice', [\App\Http\Controllers\Api\XenditWebhookController::class, 'handleInvoiceCallback'])
     ->name('api.webhooks.xendit.invoice');
@@ -221,6 +226,8 @@ Route::prefix('v1/mobile')->middleware(['api.client.key', 'throttle:120,1'])->gr
     // 1.1 Promo Banners & Flash Sales
     Route::get('/banners', [\App\Http\Controllers\Api\Mobile\BannerController::class, 'index'])
         ->name('api.mobile.banners.index');
+    Route::get('/faqs', [\App\Http\Controllers\Api\Mobile\FaqController::class, 'index'])
+        ->name('api.mobile.faqs.index');
     Route::get('/flash-sales', [\App\Http\Controllers\Api\Mobile\FlashSaleController::class, 'index'])
         ->name('api.mobile.flash-sales.index');
     Route::get('/google-reviews', [\App\Http\Controllers\Api\PublicGoogleReviewController::class, 'index'])
@@ -323,6 +330,8 @@ Route::prefix('v1/catalog')->middleware(['api.client.key', 'throttle:120,1'])->n
         ->name('warehouses.index');
     Route::get('/banners', [\App\Http\Controllers\Api\Mobile\BannerController::class, 'index'])
         ->name('banners.index');
+    Route::get('/faqs', [\App\Http\Controllers\Api\Mobile\FaqController::class, 'index'])
+        ->name('faqs.index');
     Route::get('/flash-sales', [\App\Http\Controllers\Api\Mobile\FlashSaleController::class, 'index'])
         ->name('flash-sales.index');
 
