@@ -89,4 +89,13 @@ return [
         'media_url' => env('ZEDPOS_PUBLIC_MEDIA_URL'),
     ],
 
+    'google_places' => [
+        'api_key' => env('GOOGLE_PLACES_API_KEY'),
+        'base_url' => env('GOOGLE_PLACES_BASE_URL', 'https://places.googleapis.com/v1'),
+        'language' => env('GOOGLE_PLACES_LANGUAGE', 'id'),
+        'cache_ttl_hours' => (int) env('GOOGLE_PLACES_CACHE_TTL_HOURS', 12),
+        'timeout' => (int) env('GOOGLE_PLACES_TIMEOUT', 15),
+        'default_place_ids' => env('GOOGLE_PLACES_IDS', ''),
+    ],
+
 ];

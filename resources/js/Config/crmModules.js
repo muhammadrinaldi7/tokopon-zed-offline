@@ -18,6 +18,7 @@ import {
     Repeat,
     Sliders,
     Layers,
+    Award,
 } from 'lucide-react';
 
 export const CRM_CATEGORIES = [
@@ -303,6 +304,17 @@ export const CRM_CATEGORIES = [
                 icon: Settings,
                 permissions: ['access-cs-chat'],
                 description: 'Konfigurasi jam operasional CS, kontak WA, pengiriman & toko online',
+            },
+            {
+                id: 'google_reviews',
+                label: 'Google Reviews Cabang',
+                href: '/crm/google-reviews',
+                isInertia: true,
+                icon: Award,
+                metricKey: 'google_review_locations_count',
+                metricLabel: 'cabang aktif',
+                permissions: ['access-cs-chat'],
+                description: 'Kelola Place ID cabang, sinkronisasi harian Google Places API & kurasi ulasan web',
             },
         ],
     },

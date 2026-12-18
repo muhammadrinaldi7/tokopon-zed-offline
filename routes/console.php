@@ -89,6 +89,11 @@ Artisan::command('mail:test-mailtrap {email=test@example.com}', function (string
     ->everyFiveMinutes()
     ->withoutOverlapping();
 
+// Sinkronisasi berkala Google Reviews multi-cabang (menghormati batas cache TTL dinamis, default 12 jam)
+\Illuminate\Support\Facades\Schedule::command('google-reviews:sync')
+    ->hourly()
+    ->withoutOverlapping();
+
 // Otomatisasi retry transaksi penjualan POS yang tertunda (pending/gagal sync) ke Accurate
 // Frekuensi dinamis dapat diatur melalui menu Admin > Log & Antrean Sinkronisasi Accurate
 \Illuminate\Support\Facades\Schedule::command('accurate:retry-pending-sales')

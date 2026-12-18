@@ -11,6 +11,7 @@ use App\Models\CrmLead;
 use App\Models\EcommerceBanner;
 use App\Models\EcommerceCoupon;
 use App\Models\EcommerceFlashSale;
+use App\Models\GoogleReviewLocation;
 use App\Models\Message;
 use App\Models\Order;
 use App\Models\ProductAccurate;
@@ -99,6 +100,7 @@ class CrmHubController extends Controller
             'buyback_priced_devices' => $this->safeCount('product_accurates', fn () => ProductAccurate::where('buy_price', '>', 0)->count()),
             'buyback_tiers_count' => $this->safeCount('buyback_tiers', fn () => BuybackTier::count()),
             'buyback_mapped_count' => $this->safeCount('buyback_devices', fn () => BuybackDevice::where('is_active', true)->count()),
+            'google_review_locations_count' => $this->safeCount('google_review_locations', fn () => GoogleReviewLocation::where('is_active', true)->count()),
         ];
 
         $recentQueues = [];

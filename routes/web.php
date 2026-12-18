@@ -220,6 +220,17 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/settings/business-unit', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveBusinessUnitSettings'])->name('settings.business-unit');
         Route::post('/settings/referral', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveReferralSettings'])->name('settings.referral');
         Route::post('/settings/trade-in', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveTradeInSettings'])->name('settings.trade-in');
+
+        // ─── Sub-Modul: Google Reviews Multi-Cabang (Places API New) ───
+        Route::get('/google-reviews', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'index'])->name('google-reviews');
+        Route::post('/google-reviews/settings', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'saveSettings'])->name('google-reviews.settings');
+        Route::post('/google-reviews/sync-all', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'syncAll'])->name('google-reviews.sync-all');
+        Route::post('/google-reviews/locations', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'storeLocation'])->name('google-reviews.locations.store');
+        Route::put('/google-reviews/locations/{location}', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'updateLocation'])->whereNumber('location')->name('google-reviews.locations.update');
+        Route::delete('/google-reviews/locations/{location}', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'destroyLocation'])->whereNumber('location')->name('google-reviews.locations.destroy');
+        Route::post('/google-reviews/locations/{location}/sync', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'syncLocation'])->whereNumber('location')->name('google-reviews.locations.sync');
+        Route::post('/google-reviews/reviews/{review}/toggle-visibility', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'toggleReviewVisibility'])->whereNumber('review')->name('google-reviews.reviews.toggle-visibility');
+        Route::post('/google-reviews/reviews/{review}/toggle-featured', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'toggleReviewFeatured'])->whereNumber('review')->name('google-reviews.reviews.toggle-featured');
     });
 
     // ─── Modern React Inertia Buyback & Trade-In Suite ───

@@ -22,6 +22,11 @@ Route::get('/v1/public/chat/status', [\App\Http\Controllers\Api\Mobile\ChatContr
     ->middleware('throttle:60,1')
     ->name('api.public.chat.status');
 
+// Rating & Ulasan Google Multi-Cabang Ter-cache (Publik — untuk Web Syihab, Web GSK & Mobile App)
+Route::get('/v1/public/google-reviews', [\App\Http\Controllers\Api\PublicGoogleReviewController::class, 'index'])
+    ->middleware('throttle:60,1')
+    ->name('api.public.google-reviews');
+
 // Xendit Webhooks
 Route::post('/webhooks/xendit/invoice', [\App\Http\Controllers\Api\XenditWebhookController::class, 'handleInvoiceCallback'])
     ->name('api.webhooks.xendit.invoice');
@@ -218,6 +223,8 @@ Route::prefix('v1/mobile')->middleware('throttle:120,1')->group(function () {
         ->name('api.mobile.banners.index');
     Route::get('/flash-sales', [\App\Http\Controllers\Api\Mobile\FlashSaleController::class, 'index'])
         ->name('api.mobile.flash-sales.index');
+    Route::get('/google-reviews', [\App\Http\Controllers\Api\PublicGoogleReviewController::class, 'index'])
+        ->name('api.mobile.google-reviews');
 
     // 2. Katalog Produk Toko Online
     Route::get('/products', [\App\Http\Controllers\Api\Mobile\ProductController::class, 'index'])
