@@ -20,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'role_or_permission' => \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,
             'admin' => \App\Http\Middleware\EnsureIsAdmin::class,
             'customer' => \App\Http\Middleware\EnsureIsCustomer::class,
+            'api.client.key' => \App\Http\Middleware\VerifyApiClientKey::class,
         ]);
 
         $middleware->web(append: [

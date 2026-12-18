@@ -14,17 +14,17 @@ Route::post('/user/push-token', [\App\Http\Controllers\Api\Mobile\AuthController
 
 // Chat Init root alias (rate-limited)
 Route::post('/chat/init', [\App\Http\Controllers\Api\Mobile\ChatController::class, 'initConversation'])
-    ->middleware('throttle:20,1,mobile_chat_init')
+    ->middleware(['api.client.key', 'throttle:20,1,mobile_chat_init'])
     ->name('api.chat.init');
 
 // Status Jam Operasional Live Chat CS (Publik — untuk Web Syihab, Web GSK & Mobile App)
 Route::get('/v1/public/chat/status', [\App\Http\Controllers\Api\Mobile\ChatController::class, 'publicStatus'])
-    ->middleware('throttle:60,1')
+    ->middleware(['api.client.key', 'throttle:60,1'])
     ->name('api.public.chat.status');
 
 // Rating & Ulasan Google Multi-Cabang Ter-cache (Publik — untuk Web Syihab, Web GSK & Mobile App)
 Route::get('/v1/public/google-reviews', [\App\Http\Controllers\Api\PublicGoogleReviewController::class, 'index'])
-    ->middleware('throttle:60,1')
+    ->middleware(['api.client.key', 'throttle:60,1'])
     ->name('api.public.google-reviews');
 
 // Xendit Webhooks
@@ -67,7 +67,7 @@ Route::post('/sign-qz', function (Request $request) {
 // ============================================
 // PUBLIC READ-ONLY TRADE-IN & PRICING API
 // ============================================
-Route::prefix('v1/public/trade-in')->middleware('throttle:60,1')->group(function () {
+Route::prefix('v1/public/trade-in')->middleware(['api.client.key', 'throttle:60,1'])->group(function () {
     Route::get('/brands', [\App\Http\Controllers\Api\PublicTradeInController::class, 'getBrands'])
         ->name('api.public.trade-in.brands');
     Route::get('/old-devices', [\App\Http\Controllers\Api\PublicTradeInController::class, 'getOldDevices'])
@@ -85,7 +85,7 @@ Route::prefix('v1/public/trade-in')->middleware('throttle:60,1')->group(function
 // ============================================
 // PUBLIC KREDIVO INSTALLMENT SIMULATION API
 // ============================================
-Route::prefix('v1/public/kredivo')->middleware('throttle:60,1')->group(function () {
+Route::prefix('v1/public/kredivo')->middleware(['api.client.key', 'throttle:60,1'])->group(function () {
     Route::get('/simulate', [\App\Http\Controllers\Api\PublicKredivoController::class, 'simulate'])
         ->name('api.public.kredivo.simulate');
 });
@@ -93,7 +93,7 @@ Route::prefix('v1/public/kredivo')->middleware('throttle:60,1')->group(function 
 // ============================================
 // PUBLIC PAYLATER INSTALLMENT SIMULATION API (KREDIVO, AKULAKU, INDODANA)
 // ============================================
-Route::prefix('v1/public/paylater')->middleware('throttle:60,1')->group(function () {
+Route::prefix('v1/public/paylater')->middleware(['api.client.key', 'throttle:60,1'])->group(function () {
     Route::get('/channels', [\App\Http\Controllers\Api\PublicPaylaterController::class, 'channels'])
         ->name('api.public.paylater.channels');
     Route::get('/simulate', [\App\Http\Controllers\Api\PublicPaylaterController::class, 'simulate'])
@@ -188,7 +188,7 @@ Route::prefix('v1/executive')->group(function () {
 // ============================================
 // MOBILE APP E-COMMERCE & REALTIME CHAT API
 // ============================================
-Route::prefix('v1/mobile')->middleware('throttle:120,1')->group(function () {
+Route::prefix('v1/mobile')->middleware(['api.client.key', 'throttle:120,1'])->group(function () {
     // 0. Remote Config & Feature Flags
     Route::get('/config', [\App\Http\Controllers\Api\Mobile\ConfigController::class, 'index'])
         ->name('api.mobile.config');
@@ -316,7 +316,7 @@ Route::prefix('v1/mobile')->middleware('throttle:120,1')->group(function () {
 // ============================================
 // UNIFIED CATALOG & STORE API (WEB E-COMMERCE & MOBILE ALIAS)
 // ============================================
-Route::prefix('v1/catalog')->middleware('throttle:120,1')->name('api.catalog.')->group(function () {
+Route::prefix('v1/catalog')->middleware(['api.client.key', 'throttle:120,1'])->name('api.catalog.')->group(function () {
     Route::get('/business-units', [\App\Http\Controllers\Api\Mobile\BusinessUnitController::class, 'index'])
         ->name('business-units.index');
     Route::get('/warehouses', [\App\Http\Controllers\Api\Mobile\WarehouseController::class, 'index'])

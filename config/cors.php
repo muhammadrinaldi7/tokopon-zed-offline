@@ -1,5 +1,15 @@
 <?php
 
+$rawCorsOrigins = (string) env('CORS_ALLOWED_ORIGINS', '*');
+$parsedCorsOrigins = array_values(array_unique(array_filter(array_map(
+    static fn(string $origin) => rtrim(trim($origin), '/'),
+    explode(',', $rawCorsOrigins)
+), static fn(string $origin) => $origin !== '')));
+
+if (empty($parsedCorsOrigins)) {
+    $parsedCorsOrigins = ['*'];
+}
+
 return [
 
     /*
@@ -19,7 +29,7 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => ['*'],
+    'allowed_origins' => $parsedCorsOrigins,
 
     'allowed_origins_patterns' => [],
 
