@@ -196,12 +196,50 @@ class BrandCapitalSeeder extends Seeder
                     'sort_order' => $groupData['sort_order'],
                     'rules' => $groupData['rules'],
                     'target_amount' => 0,
+                    'margin_split_percentage' => 6.00,
+                    'margin_split_mode' => BrandCapitalGroup::MARGIN_MODE_PERCENTAGE_SALES,
                     'is_active' => true,
                 ]);
             }
         }
 
+        // Seed default SAB group (1 baris gabungan, margin aktual = Penjualan Bersih - HPP)
+        $sabRules = [
+            'match_all' => true,
+            'brands' => [],
+            'categories' => [],
+            'excluded_brands' => [],
+            'excluded_categories' => [],
+            'ldu_keywords' => [],
+        ];
+
+        $existingSab = BrandCapitalGroup::where('business_unit_id', $syihab->id)
+            ->where('proyek', 'SAB')
+            ->where('name', 'SAB')
+            ->first();
+
+        if ($existingSab) {
+            $existingSab->update([
+                'sort_order' => 1,
+                'rules' => $sabRules,
+                'margin_split_mode' => BrandCapitalGroup::MARGIN_MODE_GROSS_MARGIN,
+                'is_active' => true,
+            ]);
+        } else {
+            BrandCapitalGroup::create([
+                'business_unit_id' => $syihab->id,
+                'proyek' => 'SAB',
+                'name' => 'SAB',
+                'sort_order' => 1,
+                'rules' => $sabRules,
+                'target_amount' => 0,
+                'margin_split_percentage' => 0,
+                'margin_split_mode' => BrandCapitalGroup::MARGIN_MODE_GROSS_MARGIN,
+                'is_active' => true,
+            ]);
+        }
+
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
-        $this->command?->info('BrandCapitalSeeder: permission & 12 grup merek SJU berhasil di-seed.');
+        $this->command?->info('BrandCapitalSeeder: permission, 12 grup SJU, & grup SAB berhasil di-seed.');
     }
 }

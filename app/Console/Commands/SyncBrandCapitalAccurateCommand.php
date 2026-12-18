@@ -37,6 +37,7 @@ class SyncBrandCapitalAccurateCommand extends Command
                     ['Detail Faktur Ditarik', $stats['details_fetched']],
                     ['Faktur Lunas Diperbarui', $stats['settled_updated']],
                     ['Faktur Dilewati (Unchanged)', $stats['skipped_unchanged']],
+                    ['Snapshot Stok Non-SN SAB', $stats['non_sn_stock_skipped'] ? 'Cached' : ($stats['non_sn_stock_synced'] ?? 0) . ' SKU'],
                     ['Jumlah Error', count($stats['errors'])],
                     ['Waktu Sinkronisasi', $stats['synced_at']],
                 ]

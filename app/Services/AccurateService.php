@@ -3413,28 +3413,33 @@ class AccurateService
     }
 
     /**
-     * Tarik Faktur Penjualan dengan transDate <= cutoffDate namun memiliki pembayaran setelah cutoffDate.
+     * Tarik Faktur Penjualan yang memiliki pembayaran setelah cutoffDate.
+     * Mode rangeMode=true menarik seluruh faktur non-tunai (transDate != lastPaymentDate) yang dibayar > cutoffDate.
+     * Mode rangeMode=false (cut-off > 45 hari lalu) hanya menarik faktur bertanggal <= cutoffDate untuk menjaga performa.
      */
-    public function getSalesInvoicesPaidAfter(string $cutoffDateYmd, string $databaseSource = 'syihab'): array
+    public function getSalesInvoicesPaidAfter(string $cutoffDateYmd, string $databaseSource = 'syihab', bool $rangeMode = true): array
     {
         $accDate = \Carbon\Carbon::parse($cutoffDateYmd)->format('d/m/Y');
         $all = [];
         $page = 1;
         $pageSize = 100;
-        $maxPages = 50;
+        $maxPages = $rangeMode ? 120 : 50;
 
         while ($page <= $maxPages) {
             $config = $this->getHeaders($databaseSource);
             $params = [
                 'fields' => 'id,number,transDate,lastPaymentDate,totalAmount,primeOwing,statusName,customer',
-                'filter.transDate.op' => 'LESS_EQUAL_THAN',
-                'filter.transDate.val' => $accDate,
                 'filter.lastPaymentDate.op' => 'GREATER_THAN',
                 'filter.lastPaymentDate.val' => $accDate,
                 'sp.pageSize' => $pageSize,
                 'sp.page' => $page,
                 'sp.sort' => 'id|desc',
             ];
+
+            if (!$rangeMode) {
+                $params['filter.transDate.op'] = 'LESS_EQUAL_THAN';
+                $params['filter.transDate.val'] = $accDate;
+            }
 
             $response = Http::timeout(30)->retry(2, 500)
                 ->withHeaders($config['headers'])
@@ -3455,6 +3460,10 @@ class AccurateService
 
             $chunk = $data['d'] ?? [];
             foreach ($chunk as $row) {
+                // Skip same-day cash POS invoices in range mode (cannot have AR balance at EOD)
+                if ($rangeMode && ($row['transDate'] ?? null) === ($row['lastPaymentDate'] ?? null)) {
+                    continue;
+                }
                 $all[] = $row;
             }
 
@@ -3471,27 +3480,23 @@ class AccurateService
     }
 
     /**
-     * Tarik Faktur Pembelian dengan transDate <= cutoffDate namun memiliki pembayaran setelah cutoffDate.
-     * Catatan: endpoint purchase-invoice/list.do tidak mendukung filter.lastPaymentDate, sehingga difilter di PHP.
+     * Tarik seluruh Faktur Pembelian yang memiliki pembayaran setelah cutoffDate (tanpa filter transDate),
+     * agar semua faktur yang terbit kapan saja dan lunas setelah cutoffDate tetap tertangkap.
      */
     public function getPurchaseInvoicesPaidAfter(string $cutoffDateYmd, string $databaseSource = 'syihab'): array
     {
-        $accDate = \Carbon\Carbon::parse($cutoffDateYmd)->format('d/m/Y');
         $matched = [];
         $page = 1;
         $pageSize = 100;
-        $maxPages = 30;
-        $sortDescendingVerified = null;
+        $maxPages = 200;
 
         while ($page <= $maxPages) {
             $config = $this->getHeaders($databaseSource);
             $params = [
                 'fields' => 'id,number,transDate,lastPaymentDate,totalAmount,primeOwing,statusName,vendor',
-                'filter.transDate.op' => 'LESS_EQUAL_THAN',
-                'filter.transDate.val' => $accDate,
                 'sp.pageSize' => $pageSize,
                 'sp.page' => $page,
-                'sp.sort' => 'lastPaymentDate|desc',
+                'sp.sort' => 'id|desc',
             ];
 
             $response = Http::timeout(30)->retry(2, 500)
@@ -3512,9 +3517,6 @@ class AccurateService
             }
 
             $chunk = $data['d'] ?? [];
-            $sawNonNullOlder = false;
-            $prevDate = null;
-            $isDescending = true;
 
             foreach ($chunk as $row) {
                 $lpdRaw = $row['lastPaymentDate'] ?? null;
@@ -3530,28 +3532,13 @@ class AccurateService
                     continue;
                 }
 
-                if ($prevDate !== null && $lpdYmd > $prevDate) {
-                    $isDescending = false;
-                }
-                $prevDate = $lpdYmd;
-
-                if ($lpdYmd > $cutoffDateYmd) {
+                if ($lpdYmd >= $cutoffDateYmd) {
                     $matched[] = $row;
-                } else {
-                    $sawNonNullOlder = true;
                 }
-            }
-
-            if ($sortDescendingVerified === null && count($chunk) > 1) {
-                $sortDescendingVerified = $isDescending;
             }
 
             $pageCount = (int) ($data['sp']['pageCount'] ?? 1);
             if ($page >= $pageCount || count($chunk) < $pageSize) {
-                break;
-            }
-
-            if ($sortDescendingVerified && $sawNonNullOlder) {
                 break;
             }
 
@@ -3629,5 +3616,103 @@ class AccurateService
         }
 
         return $allInvoices;
+    }
+
+    /**
+     * Tarik daftar qty stok seluruh item di Accurate per tanggal tertentu (/item/list-stock.do?asOfDate=dd/mm/YYYY).
+     * Opsional filter berdasarkan nama gudang (untuk mengecualikan Retur / Rusak).
+     *
+     * @return array<string, float> Map item_no => quantity
+     */
+    public function getItemStockListAsOfDate(
+        string $asOfDateYmd,
+        ?string $warehouseName = null,
+        string $databaseSource = 'syihab'
+    ): array {
+        $asOfDmy = \Carbon\Carbon::parse($asOfDateYmd)->format('d/m/Y');
+        $pageSize = 100;
+        $qtyMap = [];
+
+        $baseParams = [
+            'asOfDate' => $asOfDmy,
+            'sp.pageSize' => $pageSize,
+        ];
+        if ($warehouseName !== null && trim($warehouseName) !== '') {
+            $baseParams['warehouseName'] = trim($warehouseName);
+        }
+
+        $parsePage = function (array $data) use (&$qtyMap) {
+            if (isset($data['s']) && $data['s'] === false) {
+                $errorMsg = isset($data['d']) && is_array($data['d'])
+                    ? implode(', ', $data['d'])
+                    : json_encode($data['d'] ?? $data);
+                throw new \Exception('API Accurate Error (/item/list-stock.do): ' . $errorMsg);
+            }
+            foreach ($data['d'] ?? [] as $row) {
+                $no = isset($row['no']) ? trim((string) $row['no']) : '';
+                if ($no === '') {
+                    continue;
+                }
+                $qtyMap[$no] = (float) ($row['quantity'] ?? 0);
+            }
+        };
+
+        $config = $this->getHeaders($databaseSource);
+        $firstResp = Http::timeout(30)->retry(2, 500)
+            ->withHeaders($config['headers'])
+            ->get($config['host'] . '/item/list-stock.do', array_merge($baseParams, ['sp.page' => 1]));
+
+        if (!$firstResp->successful()) {
+            Log::error("Accurate API /item/list-stock.do HTTP Failed ({$databaseSource}): " . $firstResp->body());
+            throw new \Exception('API Accurate HTTP Error (/item/list-stock.do): ' . $firstResp->status());
+        }
+
+        $firstData = $firstResp->json();
+        $parsePage(is_array($firstData) ? $firstData : []);
+        $pageCount = (int) ($firstData['sp']['pageCount'] ?? 1);
+
+        if ($pageCount <= 1) {
+            return $qtyMap;
+        }
+
+        $remainingPages = range(2, $pageCount);
+        foreach (array_chunk($remainingPages, 5) as $pageBatch) {
+            $batchConfig = $this->getHeaders($databaseSource);
+            $responses = Http::pool(function (\Illuminate\Http\Client\Pool $pool) use ($pageBatch, $batchConfig, $baseParams) {
+                foreach ($pageBatch as $p) {
+                    $pool->as((string) $p)
+                        ->timeout(30)
+                        ->withHeaders($batchConfig['headers'])
+                        ->get($batchConfig['host'] . '/item/list-stock.do', array_merge($baseParams, ['sp.page' => $p]));
+                }
+            });
+
+            foreach ($pageBatch as $p) {
+                $resp = $responses[(string) $p] ?? null;
+                $ok = ($resp instanceof \Illuminate\Http\Client\Response) && $resp->successful();
+                $json = $ok ? $resp->json() : null;
+
+                if (!$ok || !is_array($json) || (isset($json['s']) && $json['s'] === false)) {
+                    usleep(150000);
+                    $retryConfig = $this->getHeaders($databaseSource);
+                    $retryResp = Http::timeout(30)->retry(2, 500)
+                        ->withHeaders($retryConfig['headers'])
+                        ->get($retryConfig['host'] . '/item/list-stock.do', array_merge($baseParams, ['sp.page' => $p]));
+
+                    if (!$retryResp->successful()) {
+                        Log::error("Accurate API /item/list-stock.do page {$p} Failed ({$databaseSource}): " . $retryResp->body());
+                        throw new \Exception("API Accurate HTTP Error (/item/list-stock.do page {$p}): " . $retryResp->status());
+                    }
+
+                    $json = $retryResp->json();
+                }
+
+                $parsePage(is_array($json) ? $json : []);
+            }
+
+            usleep(100000);
+        }
+
+        return $qtyMap;
     }
 }

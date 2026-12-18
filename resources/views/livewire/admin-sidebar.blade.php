@@ -931,6 +931,20 @@
                     x-show="sidebarCollapsed" style="display:none;" x-cloak>AI Assistant</span>
             </a>
         @endcan
+
+        @if (auth()->user()?->hasRole('superadmin'))
+            <a href="{{ route('admin.brand-capital.settings') }}" wire:navigate
+                class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm transition-colors cursor-pointer {{ request()->routeIs('admin.brand-capital.settings') ? $activeClass : $inactiveClass }} group relative">
+                <svg class="w-5 h-5 flex-shrink-0 {{ request()->routeIs('admin.brand-capital.settings') ? $activeIconClass : $inactiveIconClass }}"
+                    fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round"
+                        d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span x-show="!sidebarCollapsed" class="whitespace-nowrap transition-opacity">Margin &amp; Saldo Merek</span>
+                <span class="absolute left-full ml-4 px-3 py-1.5 bg-neutral-800 text-white text-xs font-bold rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 -translate-x-2 group-hover:translate-x-0 transition-all duration-200 whitespace-nowrap shadow-md z-50"
+                    x-show="sidebarCollapsed" style="display:none;" x-cloak>Margin &amp; Saldo Merek</span>
+            </a>
+        @endif
     </nav>
 
     <div class="p-6">

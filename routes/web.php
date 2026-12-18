@@ -262,6 +262,8 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
         Route::get('/device/{imei}', App\Livewire\Admin\Qc\DevicePassport::class)->name('device-passport')->middleware('can:manage-qc-inspections');
         Route::get('/inspect/{secondProductVariant}', App\Livewire\Admin\Qc\InspectionForm::class)->name('inspect')->middleware('can:manage-qc-inspections');
     });
+
+    Route::get('/brand-capital-settings', \App\Livewire\Admin\Finance\BrandCapitalSettings::class)->name('brand-capital.settings');
 });
 
 // Route::get('/qc/device/{imei}', App\Livewire\Pages\PublicDeviceQc::class)->name('public.device-qc');

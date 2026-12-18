@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\BrandCapitalAccurateItem;
 use App\Models\BrandCapitalAccurateSnapshot;
+use App\Models\BrandCapitalNonSnStockSnapshot;
 use App\Models\BusinessUnit;
 use App\Models\ProductAccurate;
 use Carbon\Carbon;
@@ -39,8 +40,10 @@ class BrandCapitalSyncService
         $today = $now->toDateString();
         $effectiveCutoff = $cutoffDate ?: $today;
         $isHistorical = $effectiveCutoff < $today;
+        $daysAgo = Carbon::parse($effectiveCutoff)->diffInDays(Carbon::parse($today), false);
+        $isRangeSync = !$isHistorical || $daysAgo <= 45;
 
-        $groups = $this->mapperService->loadGroups($businessUnitId, $proyek);
+        $groupsByProyek = $this->mapperService->loadGroupsByProyek($businessUnitId);
         $allProducts = ProductAccurate::where('business_unit_id', $businessUnitId)
             ->get(['id', 'item_no', 'name', 'brandName', 'categoryName', 'id_brand_accurate', 'id_category_accurate', 'proyek']);
 
@@ -60,6 +63,8 @@ class BrandCapitalSyncService
             'details_fetched' => 0,
             'skipped_unchanged' => 0,
             'settled_updated' => 0,
+            'non_sn_stock_synced' => 0,
+            'non_sn_stock_skipped' => false,
             'errors' => [],
             'synced_at' => $now->toDateTimeString(),
         ];
@@ -72,7 +77,7 @@ class BrandCapitalSyncService
             }
         }
         if ($isHistorical) {
-            foreach ($this->accurateService->getSalesInvoicesPaidAfter($effectiveCutoff, $databaseSource) as $inv) {
+            foreach ($this->accurateService->getSalesInvoicesPaidAfter($effectiveCutoff, $databaseSource, $isRangeSync) as $inv) {
                 if (!empty($inv['id'])) {
                     $receivableMap[(int) $inv['id']] = $inv;
                 }
@@ -89,25 +94,23 @@ class BrandCapitalSyncService
             $productsByItemNo,
             $brandByAccId,
             $categoryByAccId,
-            $groups,
+            $groupsByProyek,
             $effectiveCutoff,
             $forceRefreshDetails,
             $now,
             $stats
         );
 
-        // 2. Payables (Purchase Invoices)
+        // 2. Payables (Purchase Invoices - always pull payments >= effectiveCutoff including today's supplier payments)
         $payableMap = [];
         foreach ($this->accurateService->getUnpaidPurchaseInvoices($databaseSource) as $inv) {
             if (!empty($inv['id'])) {
                 $payableMap[(int) $inv['id']] = $inv;
             }
         }
-        if ($isHistorical) {
-            foreach ($this->accurateService->getPurchaseInvoicesPaidAfter($effectiveCutoff, $databaseSource) as $inv) {
-                if (!empty($inv['id'])) {
-                    $payableMap[(int) $inv['id']] = $inv;
-                }
+        foreach ($this->accurateService->getPurchaseInvoicesPaidAfter($effectiveCutoff, $databaseSource) as $inv) {
+            if (!empty($inv['id'])) {
+                $payableMap[(int) $inv['id']] = $inv;
             }
         }
         $payableInvoices = array_values($payableMap);
@@ -121,22 +124,173 @@ class BrandCapitalSyncService
             $productsByItemNo,
             $brandByAccId,
             $categoryByAccId,
-            $groups,
+            $groupsByProyek,
             $effectiveCutoff,
             $forceRefreshDetails,
             $now,
             $stats
         );
 
-        // Track earliest cut-off covered for historical warning banner
-        $minKey = "brand_capital_min_cutoff_bu_{$businessUnitId}";
-        $existingMin = $this->settingService->get($minKey);
-        if (!$existingMin || $effectiveCutoff < $existingMin) {
-            $this->settingService->set($minKey, $effectiveCutoff, 'string');
+        // Backfill any unmapped SAB invoice items (e.g. if SAB group was newly added)
+        $hasUnmappedSab = BrandCapitalAccurateItem::where('business_unit_id', $businessUnitId)
+            ->whereRaw('UPPER(proyek) = ?', ['SAB'])
+            ->whereNull('brand_group_id')
+            ->exists();
+        if ($hasUnmappedSab) {
+            $this->mapperService->remapExistingAccurateItems($businessUnitId, 'SAB');
+        }
+
+        // 3. Historical Non-SN Stock Snapshot (Option 5A) for SAB when cut-off is in the past
+        if ($isHistorical) {
+            try {
+                $stockSyncRes = $this->syncNonSnStockSnapshot($businessUnitId, 'SAB', $effectiveCutoff, $forceRefreshDetails);
+                $stats['non_sn_stock_synced'] = $stockSyncRes['synced'];
+                $stats['non_sn_stock_skipped'] = $stockSyncRes['skipped'];
+            } catch (\Throwable $e) {
+                Log::error("BrandCapitalSyncService non-SN stock snapshot error ({$effectiveCutoff}): " . $e->getMessage());
+                $stats['errors'][] = "Snapshot Stok SAB ({$effectiveCutoff}): " . $e->getMessage();
+            }
+        }
+
+        // Track coverage: range syncs (<= 45 days) cover all dates >= min_cutoff;
+        // older exact-date syncs only mark that specific date as covered.
+        if ($isRangeSync) {
+            $minKey = "brand_capital_min_cutoff_bu_{$businessUnitId}";
+            $existingMin = $this->settingService->get($minKey);
+            if (!$existingMin || $effectiveCutoff < $existingMin) {
+                $this->settingService->set($minKey, $effectiveCutoff, 'string');
+            }
+        } else {
+            $exactKey = "brand_capital_exact_cutoffs_bu_{$businessUnitId}";
+            $exactDates = $this->settingService->get($exactKey, []);
+            if (!is_array($exactDates)) {
+                $exactDates = [];
+            }
+            if (!in_array($effectiveCutoff, $exactDates, true)) {
+                $exactDates[] = $effectiveCutoff;
+                $this->settingService->set($exactKey, $exactDates, 'json');
+            }
         }
         $this->settingService->set("brand_capital_last_sync_bu_{$businessUnitId}", $now->toDateTimeString(), 'string');
 
         return $stats;
+    }
+
+    /**
+     * Tarik snapshot stok historis non-SN (mis. SAB) per cutoffDate dari Accurate (/item/list-stock.do),
+     * kurangi gudang Retur & Rusak, kalikan base_cost, dan simpan permanen ke brand_capital_non_sn_stock_snapshots.
+     *
+     * @return array{synced: int, skipped: bool}
+     */
+    public function syncNonSnStockSnapshot(
+        int $businessUnitId,
+        string $proyek,
+        string $cutoffDate,
+        bool $force = false
+    ): array {
+        $proyekUpper = strtoupper(trim($proyek));
+        $settingKey = "brand_capital_non_sn_stock_cutoffs_bu_{$businessUnitId}_{$proyekUpper}";
+        $recordedCutoffs = $this->settingService->get($settingKey, []);
+        if (!is_array($recordedCutoffs)) {
+            $recordedCutoffs = [];
+        }
+
+        if (!$force && in_array($cutoffDate, $recordedCutoffs, true)) {
+            $hasRows = BrandCapitalNonSnStockSnapshot::where('business_unit_id', $businessUnitId)
+                ->where('proyek', $proyekUpper)
+                ->whereDate('snapshot_date', $cutoffDate)
+                ->exists();
+            if ($hasRows) {
+                return ['synced' => 0, 'skipped' => true];
+            }
+        }
+
+        $bu = BusinessUnit::findOrFail($businessUnitId);
+        $databaseSource = $bu->code;
+        $now = now();
+
+        $nonSnProducts = ProductAccurate::where('business_unit_id', $businessUnitId)
+            ->whereRaw('UPPER(proyek) = ?', [$proyekUpper])
+            ->where('has_sn', 0)
+            ->get(['id', 'item_no', 'name', 'base_cost']);
+
+        if ($nonSnProducts->isEmpty()) {
+            return ['synced' => 0, 'skipped' => true];
+        }
+
+        $excludedWarehouseNames = DB::table('warehouses')
+            ->where('business_unit_id', $businessUnitId)
+            ->where(function ($q) {
+                $q->whereRaw('LOWER(name) LIKE ?', ['%retur%'])
+                    ->orWhereRaw('LOWER(name) LIKE ?', ['%return%'])
+                    ->orWhereRaw('LOWER(name) LIKE ?', ['%rusak%']);
+            })
+            ->pluck('name')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $allQtyMap = $this->accurateService->getItemStockListAsOfDate($cutoffDate, null, $databaseSource);
+
+        $excludedQtyMap = [];
+        foreach ($excludedWarehouseNames as $whName) {
+            $whMap = $this->accurateService->getItemStockListAsOfDate($cutoffDate, $whName, $databaseSource);
+            foreach ($whMap as $itemNo => $qty) {
+                $excludedQtyMap[$itemNo] = ($excludedQtyMap[$itemNo] ?? 0.0) + (float) $qty;
+            }
+        }
+
+        $rowsToInsert = [];
+        foreach ($nonSnProducts as $pa) {
+            $itemNo = trim((string) $pa->item_no);
+            if ($itemNo === '') {
+                continue;
+            }
+            $qtyTotal = (float) ($allQtyMap[$itemNo] ?? 0.0);
+            $qtyExcluded = (float) ($excludedQtyMap[$itemNo] ?? 0.0);
+            $qtyActive = max(0.0, $qtyTotal - $qtyExcluded);
+
+            if ($qtyTotal <= 0 && $qtyActive <= 0) {
+                continue;
+            }
+
+            $unitCost = (float) ($pa->base_cost ?? 0.0);
+            $rowsToInsert[] = [
+                'business_unit_id' => $businessUnitId,
+                'proyek' => $proyekUpper,
+                'snapshot_date' => $cutoffDate,
+                'product_accurate_id' => $pa->id,
+                'item_no' => mb_substr($itemNo, 0, 100),
+                'item_name' => $pa->name ? mb_substr((string) $pa->name, 0, 255) : null,
+                'qty_total' => round($qtyTotal, 4),
+                'qty_excluded' => round($qtyExcluded, 4),
+                'qty_active' => round($qtyActive, 4),
+                'unit_cost' => round($unitCost, 2),
+                'total_value' => round($qtyActive * $unitCost, 2),
+                'synced_at' => $now,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        DB::transaction(function () use ($businessUnitId, $proyekUpper, $cutoffDate, $rowsToInsert) {
+            BrandCapitalNonSnStockSnapshot::where('business_unit_id', $businessUnitId)
+                ->where('proyek', $proyekUpper)
+                ->whereDate('snapshot_date', $cutoffDate)
+                ->delete();
+
+            foreach (array_chunk($rowsToInsert, 500) as $chunk) {
+                BrandCapitalNonSnStockSnapshot::insert($chunk);
+            }
+        });
+
+        if (!in_array($cutoffDate, $recordedCutoffs, true)) {
+            $recordedCutoffs[] = $cutoffDate;
+            $this->settingService->set($settingKey, $recordedCutoffs, 'json');
+        }
+
+        return ['synced' => count($rowsToInsert), 'skipped' => false];
     }
 
     protected function syncInvoiceBatch(
@@ -147,7 +301,7 @@ class BrandCapitalSyncService
         Collection $productsByItemNo,
         Collection $brandByAccId,
         Collection $categoryByAccId,
-        Collection $groups,
+        array $groupsByProyek,
         string $effectiveCutoff,
         bool $forceRefreshDetails,
         Carbon $syncedAt,
@@ -243,7 +397,7 @@ class BrandCapitalSyncService
                     $productsByItemNo,
                     $brandByAccId,
                     $categoryByAccId,
-                    $groups
+                    $groupsByProyek
                 );
 
                 DB::transaction(function () use (
@@ -389,7 +543,7 @@ class BrandCapitalSyncService
         Collection $productsByItemNo,
         Collection $brandByAccId,
         Collection $categoryByAccId,
-        Collection $groups
+        array $groupsByProyek
     ): array {
         if (empty($detailItems)) {
             return [];
@@ -415,6 +569,7 @@ class BrandCapitalSyncService
 
             $pa = $itemNo ? $productsByItemNo->get($itemNo) : null;
             $proyek = $pa?->proyek ?? ($line['project']['name'] ?? ($itemObj['charField2'] ?? null));
+            $proyekUpper = $proyek ? strtoupper(trim((string) $proyek)) : null;
             $brandName = $pa?->brandName
                 ?? ($itemObj['itemBrand']['name'] ?? null)
                 ?? (isset($itemObj['itemBrandId']) ? $brandByAccId->get($itemObj['itemBrandId']) : null);
@@ -423,14 +578,15 @@ class BrandCapitalSyncService
                 ?? (isset($itemObj['itemCategoryId']) ? $categoryByAccId->get($itemObj['itemCategoryId']) : null);
             $resolveName = $pa?->name ?? $itemName;
 
-            $resolved = $this->mapperService->resolve($brandName, $categoryName, $resolveName, $groups);
+            $proyekGroups = $proyekUpper ? ($groupsByProyek[$proyekUpper] ?? collect()) : collect();
+            $resolved = $this->mapperService->resolve($brandName, $categoryName, $resolveName, $proyekGroups);
 
             $parsedLines[$idx] = [
                 'business_unit_id' => $businessUnitId,
                 'item_no' => $itemNo,
                 'item_name' => $itemName ? mb_substr((string) $itemName, 0, 255) : null,
                 'product_accurate_id' => $pa?->id,
-                'proyek' => $proyek ? strtoupper(trim((string) $proyek)) : null,
+                'proyek' => $proyekUpper,
                 'brand_group_id' => $resolved['group_id'],
                 'is_ldu' => $resolved['is_ldu'],
                 'quantity' => $qty,

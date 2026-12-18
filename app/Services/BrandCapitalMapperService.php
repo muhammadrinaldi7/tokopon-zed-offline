@@ -14,11 +14,27 @@ class BrandCapitalMapperService
     public function loadGroups(int $businessUnitId, string $proyek = 'SJU'): Collection
     {
         return BrandCapitalGroup::where('business_unit_id', $businessUnitId)
-            ->where('proyek', $proyek)
+            ->whereRaw('UPPER(proyek) = ?', [strtoupper(trim($proyek))])
             ->where('is_active', true)
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get();
+    }
+
+    /**
+     * Load all active brand capital groups for a Business Unit, keyed by uppercase proyek.
+     *
+     * @return array<string, Collection>
+     */
+    public function loadGroupsByProyek(int $businessUnitId): array
+    {
+        return BrandCapitalGroup::where('business_unit_id', $businessUnitId)
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+            ->groupBy(fn ($g) => strtoupper(trim((string) $g->proyek)))
+            ->all();
     }
 
     /**
@@ -38,7 +54,21 @@ class BrandCapitalMapperService
             || str_starts_with($name, 'LDU-');
 
         if ($isLdu) {
-            return $this->matchByKeywords($name, $groups, true);
+            $lduMatch = $this->matchByKeywords($name, $groups, true);
+            if ($lduMatch['group_id'] !== null) {
+                return $lduMatch;
+            }
+
+            $catchAll = $groups->first(fn ($g) => !empty($g->rules['match_all']));
+            if ($catchAll) {
+                return [
+                    'group_id' => $catchAll->id,
+                    'group_name' => $catchAll->name,
+                    'is_ldu' => true,
+                ];
+            }
+
+            return $lduMatch;
         }
 
         // Pass 1: Category-driven groups (e.g. LAPTOP excluding APPLE)
@@ -90,7 +120,20 @@ class BrandCapitalMapperService
                 }
             }
 
-            return $this->matchByKeywords($name, $groups, false);
+            $kwMatch = $this->matchByKeywords($name, $groups, false);
+            if ($kwMatch['group_id'] !== null) {
+                return $kwMatch;
+            }
+        }
+
+        // Pass 4: Catch-all group (e.g. single combined SAB group)
+        $catchAll = $groups->first(fn ($g) => !empty($g->rules['match_all']));
+        if ($catchAll) {
+            return [
+                'group_id' => $catchAll->id,
+                'group_name' => $catchAll->name,
+                'is_ldu' => false,
+            ];
         }
 
         return [
@@ -101,39 +144,56 @@ class BrandCapitalMapperService
     }
 
     /**
-     * Match product name against group ldu_keywords / brands (longest keyword first).
+     * Match product name against group keywords in 3 priority tiers using whole-token matching:
+     * Tier 1: Specific category-prefixed keywords (e.g. "LAPTOP - LENOVO")
+     * Tier 2: Primary brand names (brands + core brand words like IPHONE/IPAD/MACBOOK/AIRPODS/GALAXY)
+     * Tier 3: Remaining model/series keywords (e.g. SPARK, HOT 70, SMART BAND, RENO)
      *
      * @return array{group_id: ?int, group_name: ?string, is_ldu: bool}
      */
     protected function matchByKeywords(string $upperName, Collection $groups, bool $isLdu): array
     {
-        $keywordEntries = [];
+        $coreBrandAliases = ['IPHONE', 'IPAD', 'MACBOOK', 'AIRPODS', 'GALAXY'];
+
+        $tier1 = [];
+        $tier2 = [];
+        $tier3 = [];
+
         foreach ($groups as $group) {
-            $keywords = array_merge(
-                $group->rules['ldu_keywords'] ?? [],
-                $isLdu ? [] : ($group->rules['brands'] ?? [])
-            );
-            foreach ($keywords as $kw) {
-                $cleanKw = strtoupper(trim((string) $kw));
-                if ($cleanKw !== '') {
-                    $keywordEntries[] = [
-                        'keyword' => $cleanKw,
-                        'length' => mb_strlen($cleanKw),
-                        'group' => $group,
-                    ];
+            $brands = array_map(fn ($v) => strtoupper(trim((string) $v)), $group->rules['brands'] ?? []);
+            $lduKeywords = array_map(fn ($v) => strtoupper(trim((string) $v)), $group->rules['ldu_keywords'] ?? []);
+
+            foreach (array_unique(array_merge($brands, $lduKeywords)) as $kw) {
+                if ($kw === '') {
+                    continue;
+                }
+
+                $entry = [
+                    'keyword' => $kw,
+                    'length' => mb_strlen($kw),
+                    'group' => $group,
+                ];
+
+                if (str_contains($kw, '-')) {
+                    $tier1[] = $entry;
+                } elseif (in_array($kw, $brands, true) || in_array($kw, $coreBrandAliases, true)) {
+                    $tier2[] = $entry;
+                } else {
+                    $tier3[] = $entry;
                 }
             }
         }
 
-        usort($keywordEntries, fn ($a, $b) => $b['length'] <=> $a['length']);
-
-        foreach ($keywordEntries as $entry) {
-            if (str_contains($upperName, $entry['keyword'])) {
-                return [
-                    'group_id' => $entry['group']->id,
-                    'group_name' => $entry['group']->name,
-                    'is_ldu' => $isLdu,
-                ];
+        foreach ([$tier1, $tier2, $tier3] as $tier) {
+            usort($tier, fn ($a, $b) => $b['length'] <=> $a['length']);
+            foreach ($tier as $entry) {
+                if ($this->containsWholeKeyword($upperName, $entry['keyword'])) {
+                    return [
+                        'group_id' => $entry['group']->id,
+                        'group_name' => $entry['group']->name,
+                        'is_ldu' => $isLdu,
+                    ];
+                }
             }
         }
 
@@ -144,20 +204,35 @@ class BrandCapitalMapperService
         ];
     }
 
+    protected function containsWholeKeyword(string $haystack, string $keyword): bool
+    {
+        return preg_match('/(?<![A-Z0-9])' . preg_quote($keyword, '/') . '(?![A-Z0-9])/u', $haystack) === 1;
+    }
+
     /**
      * Re-apply mapping rules onto existing Accurate snapshot items in local DB
      * without hitting Accurate API again.
      */
-    public function remapExistingAccurateItems(int $businessUnitId, string $proyek = 'SJU'): int
+    public function remapExistingAccurateItems(int $businessUnitId, ?string $proyek = null): int
     {
-        $groups = $this->loadGroups($businessUnitId, $proyek);
+        $proyekUpper = $proyek !== null ? strtoupper(trim($proyek)) : null;
+        $groupsByProyek = $proyekUpper !== null
+            ? [$proyekUpper => $this->loadGroups($businessUnitId, $proyekUpper)]
+            : $this->loadGroupsByProyek($businessUnitId);
+
         $updated = 0;
 
         BrandCapitalAccurateItem::with('productAccurate')
             ->where('business_unit_id', $businessUnitId)
-            ->where('proyek', $proyek)
-            ->chunkById(500, function ($items) use ($groups, &$updated) {
+            ->when($proyekUpper !== null, fn ($q) => $q->whereRaw('UPPER(proyek) = ?', [$proyekUpper]))
+            ->chunkById(500, function ($items) use ($groupsByProyek, &$updated) {
                 foreach ($items as $item) {
+                    $itemProyek = strtoupper(trim((string) ($item->proyek ?? '')));
+                    $groups = $groupsByProyek[$itemProyek] ?? collect();
+                    if ($groups->isEmpty()) {
+                        continue;
+                    }
+
                     $pa = $item->productAccurate;
                     $resolved = $this->resolve(
                         $pa?->brandName,

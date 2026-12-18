@@ -18,6 +18,7 @@ use Maatwebsite\Excel\Facades\Excel;
 class BrandCapitalReport extends Component
 {
     public string $cutoffDate = '';
+    public string $activeTab = 'capital'; // 'capital' | 'cashflow'
 
     // Target Modal State
     public bool $showTargetModal = false;
@@ -56,6 +57,11 @@ class BrandCapitalReport extends Component
         $this->cutoffDate = Carbon::now()->toDateString();
     }
 
+    public function setTab(string $tab): void
+    {
+        $this->activeTab = in_array($tab, ['capital', 'cashflow'], true) ? $tab : 'capital';
+    }
+
     public function setCutoffOffset(int $daysAgo): void
     {
         $this->cutoffDate = Carbon::now()->subDays(max(0, $daysAgo))->toDateString();
@@ -67,6 +73,11 @@ class BrandCapitalReport extends Component
         if (empty($this->cutoffDate) || $this->cutoffDate > $today) {
             $this->cutoffDate = $today;
         }
+    }
+
+    public function isSuperadmin(): bool
+    {
+        return (bool) Auth::user()?->hasRole('superadmin');
     }
 
     public function canManageTarget(): bool
@@ -81,17 +92,21 @@ class BrandCapitalReport extends Component
     public function syncAccurate(BrandCapitalSyncService $syncService, bool $force = false): void
     {
         try {
-            $stats = $syncService->sync($this->businessUnitId, $this->proyek, $this->cutoffDate, $force);
+            $stats = $syncService->sync($this->businessUnitId, 'SJU', $this->cutoffDate, $force);
             $errCount = count($stats['errors']);
+            $stockSnapMsg = ($stats['non_sn_stock_synced'] ?? 0) > 0
+                ? sprintf(', snapshot stok SAB %d SKU', $stats['non_sn_stock_synced'])
+                : '';
             $this->flashType = $errCount > 0 ? 'warning' : 'success';
             $this->flashMessage = sprintf(
-                'Sinkron Accurate (Cut-Off %s) selesai: %d faktur piutang & %d faktur hutang (%d detail ditarik, %d faktur lunas diperbarui, %d tidak berubah%s).',
+                'Sinkron Accurate (Cut-Off %s) selesai: %d faktur piutang & %d faktur hutang (%d detail ditarik, %d faktur lunas diperbarui, %d tidak berubah%s%s).',
                 Carbon::parse($stats['cutoff_date'])->format('d M Y'),
                 $stats['receivable_count'],
                 $stats['payable_count'],
                 $stats['details_fetched'],
                 $stats['settled_updated'],
                 $stats['skipped_unchanged'],
+                $stockSnapMsg,
                 $errCount > 0 ? ", {$errCount} error" : ''
             );
         } catch (\Throwable $e) {
@@ -116,9 +131,10 @@ class BrandCapitalReport extends Component
             return;
         }
 
+        $amountInt = (int) round((float) $group->target_amount);
         $this->editingGroupId = $group->id;
         $this->editingGroupName = $group->name;
-        $this->editingTargetAmount = (string) ((int) round((float) $group->target_amount));
+        $this->editingTargetAmount = $amountInt > 0 ? number_format($amountInt, 0, ',', '.') : '0';
         $this->showTargetModal = true;
     }
 
@@ -129,7 +145,8 @@ class BrandCapitalReport extends Component
             return;
         }
 
-        $cleanNumeric = (float) preg_replace('/[^0-9.-]/', '', $this->editingTargetAmount);
+        $digitsOnly = preg_replace('/[^0-9]/', '', (string) $this->editingTargetAmount);
+        $cleanNumeric = $digitsOnly !== '' ? (float) $digitsOnly : 0.0;
 
         $group = BrandCapitalGroup::where('business_unit_id', $this->businessUnitId)
             ->where('id', $this->editingGroupId)
@@ -143,7 +160,7 @@ class BrandCapitalReport extends Component
             ]);
 
             $this->flashType = 'success';
-            $this->flashMessage = "Target modal {$group->name} berhasil disimpan: Rp " . number_format($cleanNumeric, 0, ',', ',');
+            $this->flashMessage = "Target modal {$group->name} berhasil disimpan: Rp " . number_format($cleanNumeric, 0, ',', '.');
         }
 
         $this->showTargetModal = false;
@@ -151,9 +168,9 @@ class BrandCapitalReport extends Component
 
     public function openMappingModal(?int $groupId = null): void
     {
-        if (!$this->canManageTarget()) {
+        if (!$this->isSuperadmin()) {
             $this->flashType = 'error';
-            $this->flashMessage = 'Anda tidak memiliki izin untuk mengubah mapping merek.';
+            $this->flashMessage = 'Hanya Superadmin yang diperbolehkan mengubah mapping merek.';
             return;
         }
 
@@ -195,7 +212,7 @@ class BrandCapitalReport extends Component
 
     public function saveMapping(BrandCapitalMapperService $mapperService): void
     {
-        if (!$this->canManageTarget()) {
+        if (!$this->isSuperadmin()) {
             $this->showMappingModal = false;
             return;
         }
@@ -219,6 +236,7 @@ class BrandCapitalReport extends Component
         ];
 
         $name = strtoupper(trim($this->mappingName));
+        $targetProyek = $this->proyek;
 
         if ($this->mappingGroupId) {
             $group = BrandCapitalGroup::where('business_unit_id', $this->businessUnitId)
@@ -226,6 +244,10 @@ class BrandCapitalReport extends Component
                 ->first();
 
             if ($group) {
+                $targetProyek = $group->proyek ?: $this->proyek;
+                if (!empty($group->rules['match_all'])) {
+                    $rules['match_all'] = true;
+                }
                 $group->update([
                     'name' => $name,
                     'sort_order' => $this->mappingSortOrder,
@@ -235,7 +257,7 @@ class BrandCapitalReport extends Component
         } else {
             BrandCapitalGroup::create([
                 'business_unit_id' => $this->businessUnitId,
-                'proyek' => $this->proyek,
+                'proyek' => $targetProyek,
                 'name' => $name,
                 'sort_order' => $this->mappingSortOrder,
                 'rules' => $rules,
@@ -244,7 +266,7 @@ class BrandCapitalReport extends Component
             ]);
         }
 
-        $remapped = $mapperService->remapExistingAccurateItems($this->businessUnitId, $this->proyek);
+        $remapped = $mapperService->remapExistingAccurateItems($this->businessUnitId, $targetProyek);
 
         $this->showMappingModal = false;
         $this->flashType = 'success';
@@ -262,19 +284,28 @@ class BrandCapitalReport extends Component
         }
 
         $cutoffLabel = Carbon::parse($this->cutoffDate)->format('d M Y');
+        $marginLabel = $group->isGrossMarginMode()
+            ? "Penyisih Margin Aktual (Penjualan − HPP) ({$cutoffLabel})"
+            : "Penyisih Margin dari Penjualan Bersih ({$cutoffLabel})";
+
         $metricLabels = [
             'stock' => "STOCK per {$cutoffLabel}",
             'ldu' => "LDU per {$cutoffLabel}",
-            'saldo' => "SALDO Penjualan Bersih ({$cutoffLabel})",
+            'saldo' => "Penjualan Tunai Non-Piutang Setelah MDR ({$cutoffLabel})",
+            'penjualan_tunai' => "Penjualan Tunai Non-Piutang Setelah MDR ({$cutoffLabel})",
+            'pencairan_piutang' => "Pencairan Piutang Accurate ({$cutoffLabel})",
+            'pembayaran_utang' => "Pembayaran Utang Accurate ({$cutoffLabel})",
+            'pemisahan_margin' => $marginLabel,
             'piutang' => "PIUTANG Accurate per {$cutoffLabel}",
             'hutang' => "HUTANG Accurate per {$cutoffLabel}",
         ];
 
+        $groupProyek = $group->proyek ?: $this->proyek;
         $this->drilldownMetric = $metric;
-        $this->drilldownTitle = $group->name . ' — ' . ($metricLabels[$metric] ?? strtoupper($metric));
+        $this->drilldownTitle = $group->name . " ({$groupProyek}) — " . ($metricLabels[$metric] ?? strtoupper($metric));
         $this->drilldownItems = $reportService->getDrilldown(
             $this->businessUnitId,
-            $this->proyek,
+            $groupProyek,
             $groupId,
             $metric,
             $this->cutoffDate
@@ -284,31 +315,70 @@ class BrandCapitalReport extends Component
 
     public function exportExcel(BrandCapitalReportService $reportService)
     {
-        $report = $reportService->getReport(
+        $sjuReport = $reportService->getReport(
             $this->businessUnitId,
-            $this->proyek,
+            'SJU',
             $this->cutoffDate
         );
 
-        $filename = 'laporan_modal_persediaan_merek_sju_cutoff_' . $this->cutoffDate . '.xlsx';
+        $sabReport = $reportService->getReport(
+            $this->businessUnitId,
+            'SAB',
+            $this->cutoffDate
+        );
+
+        $grand = $reportService->computeCombinedTotals($sjuReport, $sabReport);
+
+        $details = $reportService->getCombinedExportDetails(
+            $this->businessUnitId,
+            ['SJU', 'SAB'],
+            $this->cutoffDate
+        );
+
+        $filename = 'laporan_modal_persediaan_merek_sju_sab_cutoff_' . $this->cutoffDate . '.xlsx';
 
         return Excel::download(
-            new BrandCapitalReportExport($report['rows'], $report['totals'], "Cut-Off {$this->cutoffDate}"),
+            new BrandCapitalReportExport(
+                $sjuReport['rows'],
+                $sjuReport['totals'],
+                "Cut-Off {$this->cutoffDate}",
+                $sjuReport['cashflow_rows'] ?? [],
+                $sjuReport['cashflow_totals'] ?? [],
+                $details,
+                $sabReport['rows'],
+                $sabReport['totals'],
+                $sabReport['cashflow_rows'] ?? [],
+                $sabReport['cashflow_totals'] ?? [],
+                $grand['totals'],
+                $grand['cashflow_totals']
+            ),
             $filename
         );
     }
 
     public function render(BrandCapitalReportService $reportService)
     {
-        $report = $reportService->getReport(
+        $sjuReport = $reportService->getReport(
             $this->businessUnitId,
-            $this->proyek,
+            'SJU',
             $this->cutoffDate
         );
 
+        $sabReport = $reportService->getReport(
+            $this->businessUnitId,
+            'SAB',
+            $this->cutoffDate
+        );
+
+        $grand = $reportService->computeCombinedTotals($sjuReport, $sabReport);
+
         return view('livewire.zoffline.reporting.brand-capital-report', [
-            'report' => $report,
+            'report' => $sjuReport,
+            'sabReport' => $sabReport,
+            'grand' => $grand,
+            'needsHistoricalSync' => ($sjuReport['needs_historical_sync'] ?? false) || ($sabReport['needs_historical_sync'] ?? false),
             'canManageTarget' => $this->canManageTarget(),
+            'isSuperadmin' => $this->isSuperadmin(),
         ]);
     }
 }
