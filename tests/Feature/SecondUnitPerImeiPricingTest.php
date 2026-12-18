@@ -642,7 +642,7 @@ class SecondUnitPerImeiPricingTest extends TestCase
         $downloadResp->assertFileDownloaded();
 
         $csvContent = implode("\n", [
-            'ID SN,IMEI / SN,SKU Accurate,Nama Produk,Merek,Gudang / Toko,Kondisi QC & Minus,Umur Stok (Hari),HPP (Modal),Harga Acuan SKU,Harga Jual IMEI,Catatan Harga',
+            'ID SN,IMEI / SN,SKU Accurate,Nama Produk,Merek,Gudang / Toko,Kondisi QC & Minus,Umur Stok (Hari),HPP (Modal),Harga Accurate,Harga Jual IMEI,Catatan Harga',
             "{$snValid->id},{$snValid->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,GSK Cabang Banjarmasin,-,1,10000000,11500000,11400000,Mulus BH 96%",
             "{$snKeepUnchanged->id},{$snKeepUnchanged->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,GSK Cabang Banjarmasin,-,1,10000000,11500000,,",
             "{$snBelowHpp->id},{$snBelowHpp->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,GSK Cabang Banjarmasin,-,1,10000000,11500000,9500000,Coba di bawah HPP",

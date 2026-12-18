@@ -1,22 +1,27 @@
 <div class="max-w-7xl mx-auto p-3 md:p-6 min-h-screen space-y-6">
     {{-- Header --}}
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white rounded-3xl p-5 md:p-6 shadow-xs border border-gray-100">
+    <div
+        class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white rounded-3xl p-5 md:p-6 shadow-xs border border-gray-100">
         <div>
             <div class="flex flex-wrap items-center gap-2">
                 <h1 class="text-2xl font-black text-gray-900 tracking-tight">Kontrol Harga Unit (IMEI)</h1>
-                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-700">Per-IMEI</span>
+                <span
+                    class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-700">Per-IMEI</span>
                 @if ($activeWarehouseName)
-                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span
+                        class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         {{ $lockedWarehouseId ? 'Toko Login:' : 'Gudang:' }} {{ $activeWarehouseName }}
                     </span>
                 @else
-                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-gray-100 text-gray-700 border border-gray-200">
+                    <span
+                        class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-gray-100 text-gray-700 border border-gray-200">
                         Semua Gudang
                     </span>
                 @endif
             </div>
             <p class="text-xs md:text-sm text-gray-500 mt-1">
-                Atur harga jual tiap unit fisik IMEI. Unit yang belum diset harganya akan ditahan otomatis dari katalog Web &amp; Mobile App.
+                Atur harga jual tiap unit fisik IMEI. Unit yang belum diset harganya akan ditahan otomatis dari katalog
+                Web &amp; Mobile App.
             </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -44,7 +49,8 @@
             <button type="button" wire:click="exportExcel" wire:loading.attr="disabled" wire:target="exportExcel"
                 class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    <path stroke-linecap="round" stroke-linejoin="round"
+                        d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                 </svg>
                 <span wire:loading.remove wire:target="exportExcel">Export Excel</span>
                 <span wire:loading wire:target="exportExcel">Menyiapkan...</span>
@@ -53,7 +59,8 @@
                 <button type="button" wire:click="openImportModal"
                     class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer inline-flex items-center gap-1.5">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                            d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                     </svg>
                     <span>Import Harga</span>
                 </button>
@@ -62,7 +69,8 @@
                     title="Import massal dikhususkan untuk BM / Manager / Admin saat aturan Approval Harga Jual aktif."
                     class="px-3.5 py-2 bg-gray-100 text-gray-400 border border-gray-200 rounded-xl text-xs font-bold cursor-not-allowed inline-flex items-center gap-1.5">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                            d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                     </svg>
                     <span>Import Harga (Dikunci)</span>
                 </button>
@@ -100,7 +108,8 @@
         <button type="button" wire:click="setTab('all')"
             class="text-left p-4 rounded-2xl border transition cursor-pointer {{ $filterTab === 'all' ? 'bg-indigo-50 border-indigo-300 ring-2 ring-indigo-500/20' : 'bg-white border-gray-100 hover:border-indigo-200' }}">
             <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Total Unit Ready</p>
-            <p class="text-2xl font-black text-gray-900 mt-1 tabular-nums">{{ number_format($stats['total_available']) }}</p>
+            <p class="text-2xl font-black text-gray-900 mt-1 tabular-nums">
+                {{ number_format($stats['total_available']) }}</p>
             <p class="text-[11px] text-gray-500 mt-0.5">Stok status Available</p>
         </button>
     </div>
@@ -110,8 +119,7 @@
         <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
             {{-- Scan Barcode IMEI --}}
             <form wire:submit="scanImeiToEdit" class="md:col-span-4 flex gap-2">
-                <input type="text" wire:model="scanImei"
-                    placeholder="Scan / ketik IMEI lalu Enter..."
+                <input type="text" wire:model="scanImei" placeholder="Scan / ketik IMEI lalu Enter..."
                     class="w-full px-3.5 py-2.5 bg-indigo-50/50 border border-indigo-200 rounded-xl text-xs font-mono font-bold text-gray-900 focus:ring-2 focus:ring-indigo-500 outline-none">
                 <button type="submit"
                     class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shrink-0 transition cursor-pointer">
@@ -157,14 +165,15 @@
         <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
                 <thead>
-                    <tr class="bg-gray-50/90 border-b border-gray-200 text-[11px] font-black uppercase tracking-wider text-gray-500">
+                    <tr
+                        class="bg-gray-50/90 border-b border-gray-200 text-[11px] font-black uppercase tracking-wider text-gray-500">
                         <th class="px-4 py-3.5">Unit &amp; IMEI</th>
                         <th class="px-4 py-3.5">Gudang &amp; Umur</th>
                         <th class="px-4 py-3.5">Kondisi QC</th>
                         {{-- [HPP VISIBILITY START] --}}
                         <th class="px-4 py-3.5 text-right">HPP (Modal)</th>
                         {{-- [HPP VISIBILITY END] --}}
-                        <th class="px-4 py-3.5 text-right">Harga Acuan SKU</th>
+                        <th class="px-4 py-3.5 text-right">Harga Accurate</th>
                         <th class="px-4 py-3.5 text-right">Harga Jual IMEI</th>
                         <th class="px-4 py-3.5 text-center">Aksi</th>
                     </tr>
@@ -175,21 +184,23 @@
                             $qc = $qcMap[$sn->serial_number] ?? null;
                             $sell = $sellPhoneMap[$sn->serial_number] ?? null;
                             $pendingApproval = $pendingApprovalMap[$sn->id] ?? null;
-                            $effectiveHpp = (float) ($sn->hpp ?? 0) > 0
-                                ? (float) $sn->hpp
-                                : (float) ($sell?->appraised_value ?? 0);
-                            $skuBasePrice = (float) ($sn->productAccurate?->base_price ?? $sn->base_price ?? 0);
+                            $effectiveHpp =
+                                (float) ($sn->hpp ?? 0) > 0 ? (float) $sn->hpp : (float) ($sell?->appraised_value ?? 0);
+                            $skuBasePrice = (float) ($sn->productAccurate?->base_price ?? ($sn->base_price ?? 0));
                             $ageDays = $sn->receipt_date
-                                ? (int) \Carbon\Carbon::parse($sn->receipt_date)->startOfDay()->diffInDays(now()->startOfDay())
+                                ? (int) \Carbon\Carbon::parse($sn->receipt_date)
+                                    ->startOfDay()
+                                    ->diffInDays(now()->startOfDay())
                                 : null;
                         @endphp
                         <tr class="hover:bg-indigo-50/30 transition-colors">
                             <td class="px-4 py-3.5 min-w-[220px]">
                                 <p class="font-bold text-gray-900 text-sm leading-snug">
-                                    {{ $sn->productAccurate?->name ?? $sn->product_name ?? $sn->item_no }}
+                                    {{ $sn->productAccurate?->name ?? ($sn->product_name ?? $sn->item_no) }}
                                 </p>
                                 <div class="flex flex-wrap items-center gap-1.5 mt-1">
-                                    <span class="px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 font-mono font-bold text-[11px]">
+                                    <span
+                                        class="px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 font-mono font-bold text-[11px]">
                                         {{ $sn->serial_number }}
                                     </span>
                                     <span class="text-[11px] text-gray-400 font-mono">{{ $sn->item_no }}</span>
@@ -200,9 +211,11 @@
                             </td>
 
                             <td class="px-4 py-3.5 whitespace-nowrap">
-                                <p class="font-semibold text-gray-800">{{ $sn->warehouse?->name ?? 'Tanpa Gudang' }}</p>
+                                <p class="font-semibold text-gray-800">{{ $sn->warehouse?->name ?? 'Tanpa Gudang' }}
+                                </p>
                                 @if ($ageDays !== null)
-                                    <span class="inline-flex mt-1 px-2 py-0.5 rounded-md text-[10px] font-bold {{ $ageDays > 30 ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600' }}">
+                                    <span
+                                        class="inline-flex mt-1 px-2 py-0.5 rounded-md text-[10px] font-bold {{ $ageDays > 30 ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600' }}">
                                         Umur {{ $ageDays }} hari
                                     </span>
                                 @else
@@ -213,11 +226,13 @@
                             <td class="px-4 py-3.5 min-w-[180px]">
                                 @if ($qc && $qc['has_qc_report'])
                                     <div class="flex flex-wrap items-center gap-1.5">
-                                        <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase {{ ($qc['qc_verdict'] ?? '') === 'pass' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800' }}">
+                                        <span
+                                            class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase {{ ($qc['qc_verdict'] ?? '') === 'pass' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800' }}">
                                             {{ $qc['qc_verdict'] ?? 'QC' }} ({{ $qc['qc_summary'] }})
                                         </span>
                                         @if (!empty($qc['battery_health']))
-                                            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-100 text-sky-700">
+                                            <span
+                                                class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-100 text-sky-700">
                                                 BH {{ $qc['battery_health'] }}
                                             </span>
                                         @endif
@@ -264,23 +279,29 @@
                                     {{-- [HPP VISIBILITY START] --}}
                                     @if ($effectiveHpp > 0)
                                         @php $margin = (float) $sn->sell_price - $effectiveHpp; @endphp
-                                        <span class="text-[10px] font-bold {{ $margin >= 0 ? 'text-emerald-700' : 'text-rose-600' }}">
-                                            Margin: {{ $margin >= 0 ? '+' : '' }}Rp {{ number_format($margin, 0, ',', '.') }}
+                                        <span
+                                            class="text-[10px] font-bold {{ $margin >= 0 ? 'text-emerald-700' : 'text-rose-600' }}">
+                                            Margin: {{ $margin >= 0 ? '+' : '' }}Rp
+                                            {{ number_format($margin, 0, ',', '.') }}
                                         </span>
                                     @endif
                                     {{-- [HPP VISIBILITY END] --}}
                                     @if ($sn->sellPriceUpdatedBy)
-                                        <p class="text-[10px] text-gray-400 mt-0.5">Oleh {{ $sn->sellPriceUpdatedBy->name }}</p>
+                                        <p class="text-[10px] text-gray-400 mt-0.5">Oleh
+                                            {{ $sn->sellPriceUpdatedBy->name }}</p>
                                     @endif
                                 @else
-                                    <span class="inline-flex px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
+                                    <span
+                                        class="inline-flex px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
                                         Ditahan (Belum Diset)
                                     </span>
                                 @endif
 
                                 @if ($pendingApproval)
-                                    <div class="mt-1 inline-flex px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
-                                        Pending ACC: Rp {{ number_format($pendingApproval->payload['proposed_sell_price'] ?? 0, 0, ',', '.') }}
+                                    <div
+                                        class="mt-1 inline-flex px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                        Pending ACC: Rp
+                                        {{ number_format($pendingApproval->payload['proposed_sell_price'] ?? 0, 0, ',', '.') }}
                                     </div>
                                 @endif
                             </td>
@@ -319,9 +340,11 @@
                         <h3 class="font-black text-gray-900 text-base">Atur Harga Jual Unit (IMEI)</h3>
                         <p class="text-xs text-gray-500 mt-0.5">{{ $editingProductName }}</p>
                     </div>
-                    <button type="button" wire:click="closePriceModal" class="text-gray-400 hover:text-gray-600 cursor-pointer">
+                    <button type="button" wire:click="closePriceModal"
+                        class="text-gray-400 hover:text-gray-600 cursor-pointer">
                         <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M6 18L18 6M6 6l12 12" />
                         </svg>
                     </button>
                 </div>
@@ -345,18 +368,15 @@
                         </div>
                         {{-- [HPP VISIBILITY END] --}}
                         <div>
-                            <span class="text-gray-400 font-semibold block">Harga Acuan SKU</span>
-                            <span class="font-bold text-indigo-700 tabular-nums">Rp {{ number_format($editingSkuBasePrice, 0, ',', '.') }}</span>
+                            <span class="text-gray-400 font-semibold block">Harga Accurate</span>
+                            <span class="font-bold text-indigo-700 tabular-nums">Rp
+                                {{ number_format($editingSkuBasePrice, 0, ',', '.') }}</span>
                         </div>
                     </div>
 
                     <div>
                         <label class="block text-xs font-bold text-gray-700 mb-1.5">Harga Jual Unit (Rp)</label>
-                        <x-rupiah-input
-                            model="editSellPrice"
-                            :wire-key="'su-price-' . ($editingSnId ?? 'new')"
-                            placeholder="Contoh: 11.500.000"
-                        />
+                        <x-rupiah-input model="editSellPrice" :wire-key="'su-price-' . ($editingSnId ?? 'new')" placeholder="Contoh: 11.500.000" />
                         @error('editSellPrice')
                             <p class="text-xs text-rose-600 font-semibold mt-1.5">{{ $message }}</p>
                         @enderror
@@ -373,7 +393,8 @@
                         <div class="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900">
                             <p class="font-black">Memerlukan Persetujuan Atasan</p>
                             <p class="text-[11px] text-indigo-700 mt-0.5 leading-relaxed">
-                                Sesuai aturan approval aktif, harga jual yang Anda ajukan akan dikirim untuk persetujuan sebelum tayang di POS maupun katalog online.
+                                Sesuai aturan approval aktif, harga jual yang Anda ajukan akan dikirim untuk persetujuan
+                                sebelum tayang di POS maupun katalog online.
                             </p>
                         </div>
                     @endif
@@ -383,11 +404,13 @@
                             <div>
                                 <p class="text-xs font-black text-amber-900">Ajukan Approval Harga di Bawah HPP</p>
                                 <p class="text-[11px] text-amber-800 mt-0.5">
-                                    Harga baru baru akan berlaku dan tayang online setelah pengajuan disetujui oleh Approver terkait.
+                                    Harga baru baru akan berlaku dan tayang online setelah pengajuan disetujui oleh
+                                    Approver terkait.
                                 </p>
                             </div>
                             <div>
-                                <label class="block text-[11px] font-bold text-amber-900 mb-1">Alasan Jual di Bawah HPP (Wajib)</label>
+                                <label class="block text-[11px] font-bold text-amber-900 mb-1">Alasan Jual di Bawah HPP
+                                    (Wajib)</label>
                                 <textarea wire:model="approvalReason" rows="2"
                                     placeholder="Contoh: Stok lama > 60 hari & pasar turun, perlu cuci gudang..."
                                     class="w-full px-3 py-2 bg-white border border-amber-300 rounded-xl text-xs text-gray-900 focus:ring-2 focus:ring-amber-500 outline-none"></textarea>
@@ -435,11 +458,14 @@
                 <div class="p-5 bg-gray-50 border-b border-gray-100 flex justify-between items-center">
                     <div>
                         <h3 class="font-black text-gray-900 text-base">Kondisi QC &amp; Foto Unit</h3>
-                        <p class="text-xs text-gray-500 mt-0.5">{{ $qcDetailPayload['product_name'] }} &bull; {{ $qcDetailPayload['imei'] }}</p>
+                        <p class="text-xs text-gray-500 mt-0.5">{{ $qcDetailPayload['product_name'] }} &bull;
+                            {{ $qcDetailPayload['imei'] }}</p>
                     </div>
-                    <button type="button" wire:click="closeQcDetail" class="text-gray-400 hover:text-gray-600 cursor-pointer">
+                    <button type="button" wire:click="closeQcDetail"
+                        class="text-gray-400 hover:text-gray-600 cursor-pointer">
                         <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M6 18L18 6M6 6l12 12" />
                         </svg>
                     </button>
                 </div>
@@ -447,7 +473,8 @@
                     @if (!empty($qcDetailPayload['has_qc_report']))
                         <div class="flex flex-wrap gap-2">
                             <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold">
-                                Verdict: {{ strtoupper((string) ($qcDetailPayload['qc_verdict'] ?? '-')) }} ({{ $qcDetailPayload['qc_summary'] }})
+                                Verdict: {{ strtoupper((string) ($qcDetailPayload['qc_verdict'] ?? '-')) }}
+                                ({{ $qcDetailPayload['qc_summary'] }})
                             </span>
                             @if (!empty($qcDetailPayload['battery_health']))
                                 <span class="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 font-bold">
@@ -457,11 +484,13 @@
                         </div>
                         @if (!empty($qcDetailPayload['noted_issues']))
                             <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700">
-                                <span class="font-bold">Temuan Minus QC:</span> {{ implode(', ', $qcDetailPayload['noted_issues']) }}
+                                <span class="font-bold">Temuan Minus QC:</span>
+                                {{ implode(', ', $qcDetailPayload['noted_issues']) }}
                             </div>
                         @endif
                         @if (!empty($qcDetailPayload['inspector_notes']))
-                            <p class="text-gray-600"><span class="font-bold">Catatan Inspector:</span> {{ $qcDetailPayload['inspector_notes'] }}</p>
+                            <p class="text-gray-600"><span class="font-bold">Catatan Inspector:</span>
+                                {{ $qcDetailPayload['inspector_notes'] }}</p>
                         @endif
                     @else
                         <p class="text-gray-500 italic">Belum ada sertifikat DeviceInspection untuk IMEI ini.</p>
@@ -469,15 +498,18 @@
 
                     @if (!empty($qcDetailPayload['minus_desc']))
                         <div class="p-3 rounded-xl bg-gray-50 border border-gray-200 text-gray-700">
-                            <span class="font-bold">Catatan Pembelian (SellPhone):</span> {{ $qcDetailPayload['minus_desc'] }}
+                            <span class="font-bold">Catatan Pembelian (SellPhone):</span>
+                            {{ $qcDetailPayload['minus_desc'] }}
                         </div>
                     @endif
 
                     @if (!empty($qcDetailPayload['qc_photos']))
                         <div class="grid grid-cols-3 gap-2 pt-2">
                             @foreach ($qcDetailPayload['qc_photos'] as $photoUrl)
-                                <a href="{{ $photoUrl }}" target="_blank" class="block rounded-xl overflow-hidden border border-gray-200 aspect-square">
-                                    <img src="{{ $photoUrl }}" alt="Foto QC Unit" class="w-full h-full object-cover">
+                                <a href="{{ $photoUrl }}" target="_blank"
+                                    class="block rounded-xl overflow-hidden border border-gray-200 aspect-square">
+                                    <img src="{{ $photoUrl }}" alt="Foto QC Unit"
+                                        class="w-full h-full object-cover">
                                 </a>
                             @endforeach
                         </div>
@@ -494,17 +526,21 @@
                 <div class="p-5 bg-gray-50 border-b border-gray-100 flex justify-between items-center">
                     <div>
                         <h3 class="font-black text-gray-900 text-base">Import Harga Unit (IMEI)</h3>
-                        <p class="text-xs text-gray-500 mt-0.5">Update massal harga jual unit per-IMEI dari file Excel (.xlsx / .csv).</p>
+                        <p class="text-xs text-gray-500 mt-0.5">Update massal harga jual unit per-IMEI dari file Excel
+                            (.xlsx / .csv).</p>
                     </div>
-                    <button type="button" wire:click="closeImportModal" class="text-gray-400 hover:text-gray-600 cursor-pointer">
+                    <button type="button" wire:click="closeImportModal"
+                        class="text-gray-400 hover:text-gray-600 cursor-pointer">
                         <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M6 18L18 6M6 6l12 12" />
                         </svg>
                     </button>
                 </div>
 
                 <form wire:submit="importExcel" class="p-5 space-y-4 text-xs">
-                    <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/70 space-y-2 text-indigo-950">
+                    <div
+                        class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/70 space-y-2 text-indigo-950">
                         <div class="flex items-center justify-between gap-2">
                             <span class="font-black">Panduan Singkat Update via Excel</span>
                             <button type="button" wire:click="exportExcel"
@@ -513,30 +549,42 @@
                             </button>
                         </div>
                         <ul class="list-disc list-inside space-y-0.5 text-[11px] text-indigo-900/90">
-                            <li>Klik <strong>Download Template Data</strong> untuk mengunduh stok sesuai filter toko saat ini.</li>
-                            <li>Isi kolom <strong>Harga Jual IMEI</strong> (angka tanpa/dengan titik) dan opsional <strong>Catatan Harga</strong>.</li>
-                            <li>Baris dengan kolom <strong>Harga Jual IMEI</strong> kosong (atau nominal &amp; catatan tidak berubah) otomatis dilewati agar proses cepat &amp; histori harga lama aman.</li>
-                            <li>Isi kata <strong>RESET</strong> (atau <strong>KOSONG</strong> / <strong>CLEAR</strong>) di kolom <strong>Harga Jual IMEI</strong> jika ingin mengembalikan unit menjadi belum diset / ditahan.</li>
-                            <li>Harga di bawah HPP tetap ditolak saat import dan harus diajukan Approval via tombol Ubah Harga. Unit tanpa data HPP (<strong>Rp 0</strong>) juga otomatis ditahan agar tidak terjadi jual rugi tanpa sengaja.</li>
+                            <li>Klik <strong>Download Template Data</strong> untuk mengunduh stok sesuai filter toko
+                                saat ini.</li>
+                            <li>Isi kolom <strong>Harga Jual IMEI</strong> (angka tanpa/dengan titik) dan opsional
+                                <strong>Catatan Harga</strong>.</li>
+                            <li>Baris dengan kolom <strong>Harga Jual IMEI</strong> kosong (atau nominal &amp; catatan
+                                tidak berubah) otomatis dilewati agar proses cepat &amp; histori harga lama aman.</li>
+                            <li>Isi kata <strong>RESET</strong> (atau <strong>KOSONG</strong> / <strong>CLEAR</strong>)
+                                di kolom <strong>Harga Jual IMEI</strong> jika ingin mengembalikan unit menjadi belum
+                                diset / ditahan.</li>
+                            <li>Harga di bawah HPP tetap ditolak saat import dan harus diajukan Approval via tombol Ubah
+                                Harga. Unit tanpa data HPP (<strong>Rp 0</strong>) juga otomatis ditahan agar tidak
+                                terjadi jual rugi tanpa sengaja.</li>
                         </ul>
                     </div>
 
                     @if ($isCrossWh)
-                        <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-amber-50/80 border border-amber-200 cursor-pointer">
+                        <label
+                            class="flex items-start gap-2.5 p-3 rounded-2xl bg-amber-50/80 border border-amber-200 cursor-pointer">
                             <input type="checkbox" wire:model="importBlockZeroHpp"
                                 class="mt-0.5 rounded border-amber-300 text-indigo-600 focus:ring-indigo-500">
                             <span class="text-[11px] text-amber-950 leading-snug">
-                                <strong class="block">Tolak otomatis unit yang belum memiliki data HPP / Modal (Rp 0)</strong>
-                                Mencegah unit yang HPP Accurate-nya belum tersinkron terpasang harga di bawah modal tanpa sengaja.
+                                <strong class="block">Tolak otomatis unit yang belum memiliki data HPP / Modal (Rp
+                                    0)</strong>
+                                Mencegah unit yang HPP Accurate-nya belum tersinkron terpasang harga di bawah modal
+                                tanpa sengaja.
                             </span>
                         </label>
                     @endif
 
                     <div>
-                        <label class="block font-bold text-gray-700 mb-1.5">Pilih File Excel / CSV (.xlsx, .xls, .csv)</label>
+                        <label class="block font-bold text-gray-700 mb-1.5">Pilih File Excel / CSV (.xlsx, .xls,
+                            .csv)</label>
                         <input type="file" wire:model="importFile" accept=".xlsx,.xls,.csv"
                             class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-indigo-100 file:text-indigo-700 hover:file:bg-indigo-200">
-                        <div wire:loading wire:target="importFile" class="text-[11px] text-indigo-600 font-semibold mt-1">
+                        <div wire:loading wire:target="importFile"
+                            class="text-[11px] text-indigo-600 font-semibold mt-1">
                             Mengunggah file...
                         </div>
                         @error('importFile')
@@ -545,45 +593,55 @@
                     </div>
 
                     @if ($importSummary !== null)
-                        <div class="p-3.5 rounded-2xl border {{ ($importSummary['errors'] > 0 || $importSummary['below_hpp'] > 0) ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200' }} space-y-2">
+                        <div
+                            class="p-3.5 rounded-2xl border {{ $importSummary['errors'] > 0 || $importSummary['below_hpp'] > 0 ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200' }} space-y-2">
                             <div class="grid grid-cols-5 gap-2 text-center">
                                 <div class="p-2 rounded-xl bg-white border border-gray-100">
                                     <span class="block text-[10px] text-gray-500 font-bold">Diupdate</span>
-                                    <span class="text-sm font-black text-emerald-700">{{ $importSummary['updated'] }}</span>
+                                    <span
+                                        class="text-sm font-black text-emerald-700">{{ $importSummary['updated'] }}</span>
                                 </div>
                                 <div class="p-2 rounded-xl bg-white border border-gray-100">
                                     <span class="block text-[10px] text-gray-500 font-bold">Dikosongkan</span>
-                                    <span class="text-sm font-black text-indigo-700">{{ $importSummary['reset'] ?? 0 }}</span>
+                                    <span
+                                        class="text-sm font-black text-indigo-700">{{ $importSummary['reset'] ?? 0 }}</span>
                                 </div>
                                 <div class="p-2 rounded-xl bg-white border border-gray-100">
                                     <span class="block text-[10px] text-gray-500 font-bold">Dilewati</span>
-                                    <span class="text-sm font-black text-gray-700">{{ $importSummary['skipped'] }}</span>
+                                    <span
+                                        class="text-sm font-black text-gray-700">{{ $importSummary['skipped'] }}</span>
                                 </div>
                                 <div class="p-2 rounded-xl bg-white border border-gray-100">
                                     <span class="block text-[10px] text-gray-500 font-bold">&lt; HPP</span>
-                                    <span class="text-sm font-black text-amber-700">{{ $importSummary['below_hpp'] }}</span>
+                                    <span
+                                        class="text-sm font-black text-amber-700">{{ $importSummary['below_hpp'] }}</span>
                                 </div>
                                 <div class="p-2 rounded-xl bg-white border border-gray-100">
                                     <span class="block text-[10px] text-gray-500 font-bold">Gagal</span>
-                                    <span class="text-sm font-black text-rose-700">{{ $importSummary['errors'] }}</span>
+                                    <span
+                                        class="text-sm font-black text-rose-700">{{ $importSummary['errors'] }}</span>
                                 </div>
                             </div>
                             @if (($importSummary['unchanged'] ?? 0) > 0 || ($importSummary['missing_hpp'] ?? 0) > 0)
                                 <div class="flex flex-wrap gap-2 text-[11px]">
                                     @if (($importSummary['unchanged'] ?? 0) > 0)
-                                        <span class="px-2 py-0.5 rounded-md bg-white border border-gray-200 text-gray-700 font-semibold">
-                                            {{ $importSummary['unchanged'] }} baris dilewati karena harga &amp; catatan tidak berubah
+                                        <span
+                                            class="px-2 py-0.5 rounded-md bg-white border border-gray-200 text-gray-700 font-semibold">
+                                            {{ $importSummary['unchanged'] }} baris dilewati karena harga &amp; catatan
+                                            tidak berubah
                                         </span>
                                     @endif
                                     @if (($importSummary['missing_hpp'] ?? 0) > 0)
-                                        <span class="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-amber-800 font-semibold">
+                                        <span
+                                            class="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-amber-800 font-semibold">
                                             {{ $importSummary['missing_hpp'] }} unit ditolak karena HPP masih Rp 0
                                         </span>
                                     @endif
                                 </div>
                             @endif
                             @if (!empty($importSummary['messages']))
-                                <ul class="max-h-36 overflow-y-auto list-disc list-inside space-y-0.5 text-[11px] text-gray-700 bg-white/80 p-2.5 rounded-xl border border-gray-200/60">
+                                <ul
+                                    class="max-h-36 overflow-y-auto list-disc list-inside space-y-0.5 text-[11px] text-gray-700 bg-white/80 p-2.5 rounded-xl border border-gray-200/60">
                                     @foreach ($importSummary['messages'] as $msg)
                                         <li>{{ $msg }}</li>
                                     @endforeach

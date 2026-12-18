@@ -28,9 +28,7 @@ class SecondUnitPricingExport extends StringValueBinder implements
     /**
      * @param array<int, array<int, mixed>> $rows
      */
-    public function __construct(protected array $rows)
-    {
-    }
+    public function __construct(protected array $rows) {}
 
     public function bindValue(Cell $cell, $value)
     {
@@ -65,7 +63,7 @@ class SecondUnitPricingExport extends StringValueBinder implements
             'Kondisi QC & Minus',
             'Umur Stok (Hari)',
             'HPP (Modal)',
-            'Harga Acuan SKU',
+            'Harga Accurate',
             'Harga Jual IMEI',
             'Catatan Harga',
         ];
