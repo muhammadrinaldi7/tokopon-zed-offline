@@ -9,8 +9,10 @@ use App\Models\EcommerceProductExclusion;
 use App\Models\ProductAccurate;
 use App\Models\Warehouse;
 use App\Services\EcommerceCatalogExclusionService;
+use App\Services\SettingService;
 use App\Support\ProductMediaHelper;
 use App\Support\ProductSpecificationHelper;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -93,16 +95,24 @@ class ProductCurationController extends Controller
             ];
         });
 
-        // Dropdown filter options
-        $categories = ProductAccurate::whereNotNull('categoryName')
-            ->where('categoryName', '!=', '')
+        // Dropdown filter options (sesuaikan dengan kurasi tayang saat tab "Tayang" aktif)
+        $categoriesQuery = ProductAccurate::whereNotNull('categoryName')
+            ->where('categoryName', '!=', '');
+        $brandsQuery = ProductAccurate::whereNotNull('brandName')
+            ->where('brandName', '!=', '');
+
+        if ($visibilityFilter === 'visible') {
+            $this->applyStorefrontCurationRules($categoriesQuery, $selectedBu);
+            $this->applyStorefrontCurationRules($brandsQuery, $selectedBu);
+        }
+
+        $categories = $categoriesQuery
             ->distinct()
             ->orderBy('categoryName')
             ->pluck('categoryName')
             ->values();
 
-        $brands = ProductAccurate::whereNotNull('brandName')
-            ->where('brandName', '!=', '')
+        $brands = $brandsQuery
             ->distinct()
             ->orderBy('brandName')
             ->pluck('brandName')
@@ -889,6 +899,7 @@ class ProductCurationController extends Controller
 
         if ($visibilityFilter === 'visible') {
             $exclusionService->applyToProductQuery($query, 'product_accurates');
+            $this->applyStorefrontCurationRules($query, $selectedBu);
         } elseif ($visibilityFilter === 'excluded') {
             $exclusionService->applyOnlyExcludedFilter($query, 'product_accurates');
         }
@@ -915,5 +926,92 @@ class ProductCurationController extends Controller
             static fn($item) => trim((string) $item),
             $items
         ), static fn($item) => $item !== '')));
+    }
+
+    /**
+     * Terapkan aturan kurasi tayang website/mobile (kategori & brand aktif per BU,
+     * fallback anti-LDU/DEMO jika kategori belum diset, serta non add-on),
+     * selaras dengan ProductController::applyCurationFilters().
+     */
+    protected function applyStorefrontCurationRules(Builder $query, mixed $selectedBu = null): void
+    {
+        $query->where(function ($q) {
+            $q->whereNull('product_accurates.is_addon')
+                ->orWhere('product_accurates.is_addon', false)
+                ->orWhere('product_accurates.is_addon', 0);
+        });
+
+        $targetBus = !empty($selectedBu)
+            ? BusinessUnit::where('id', (int) $selectedBu)->get()
+            : BusinessUnit::where('is_active', true)->where('is_visible_mobile', true)->get();
+
+        if ($targetBus->isEmpty()) {
+            return;
+        }
+
+        $query->where(function ($rootQ) use ($targetBus) {
+            foreach ($targetBus as $bu) {
+                $cats = $this->getActiveSettingListForBu(
+                    (int) $bu->id,
+                    'ecommerce_active_categories',
+                    'ecommerce_categories'
+                );
+                $brands = $this->getActiveSettingListForBu(
+                    (int) $bu->id,
+                    'ecommerce_active_brands',
+                    'ecommerce_brands'
+                );
+
+                $rootQ->orWhere(function ($buQ) use ($bu, $cats, $brands) {
+                    $buQ->where('product_accurates.business_unit_id', $bu->id);
+
+                    if ($cats !== null) {
+                        $this->applyCaseInsensitiveIn($buQ, 'product_accurates.categoryName', $cats);
+                    } else {
+                        $buQ->where(function ($q) {
+                            $q->whereNull('product_accurates.categoryName')
+                                ->orWhere(function ($sub) {
+                                    $sub->where('product_accurates.categoryName', 'not like', '%LDU%')
+                                        ->where('product_accurates.categoryName', 'not like', '%DEMO%');
+                                });
+                        });
+                    }
+
+                    if ($brands !== null) {
+                        $this->applyCaseInsensitiveIn($buQ, 'product_accurates.brandName', $brands);
+                    }
+                });
+            }
+        });
+    }
+
+    /**
+     * Ambil daftar kurasi kategori/brand aktif per Unit Bisnis dari SettingService.
+     */
+    protected function getActiveSettingListForBu(int $buId, string $primaryPrefix, string $legacyPrefix): ?array
+    {
+        $settingService = app(SettingService::class);
+        $saved = $settingService->get("{$primaryPrefix}_{$buId}");
+        if ($saved === null) {
+            $saved = $settingService->get("{$legacyPrefix}_{$buId}");
+        }
+        if (is_string($saved)) {
+            $decoded = json_decode($saved, true);
+            return is_array($decoded) ? $decoded : null;
+        }
+        return is_array($saved) ? $saved : null;
+    }
+
+    protected function applyCaseInsensitiveIn(Builder $query, string $column, array $values): void
+    {
+        $lowerValues = array_values(array_unique(array_filter(array_map(
+            static fn($v) => mb_strtolower(trim((string) $v)),
+            $values
+        ))));
+        if (empty($lowerValues)) {
+            return;
+        }
+        $placeholders = implode(',', array_fill(0, count($lowerValues), '?'));
+        $query->whereRaw("LOWER(TRIM(COALESCE({$column}, ''))) IN ({$placeholders})", $lowerValues);
     }
 }

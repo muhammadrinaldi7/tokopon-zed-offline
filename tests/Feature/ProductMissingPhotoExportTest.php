@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Services\EcommerceCatalogExclusionService;
+use App\Services\SettingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -287,5 +288,75 @@ class ProductMissingPhotoExportTest extends TestCase
         $exportedIds = collect($capturedExport->array())->pluck(1)->all();
 
         $this->assertEqualsCanonicalizing([$matchApple->id, $matchSamsung->id], $exportedIds);
+    }
+
+    public function test_visible_tab_and_export_respect_bu_active_categories_and_brands_settings(): void
+    {
+        $settingService = app(SettingService::class);
+        $settingService->set("ecommerce_active_categories_{$this->bu->id}", ['SMARTPHONE'], 'json');
+        $settingService->set("ecommerce_active_brands_{$this->bu->id}", ['APPLE'], 'json');
+
+        $createStocked = function (string $sku, string $name, string $category, string $brand) {
+            $prod = ProductAccurate::create([
+                'accurate_id' => 'ACC-' . $sku,
+                'database_source' => 'syihab',
+                'item_no' => $sku,
+                'name' => $name,
+                'brandName' => $brand,
+                'categoryName' => $category,
+                'base_price' => 5000000,
+                'stock' => 2,
+                'has_sn' => false,
+                'is_addon' => false,
+                'business_unit_id' => $this->bu->id,
+            ]);
+            WarehouseStock::create([
+                'warehouse_id' => $this->warehouse->id,
+                'variant_id' => $prod->id,
+                'variant_type' => ProductAccurate::class,
+                'stock' => 2,
+            ]);
+            return $prod;
+        };
+
+        $curatedProduct = $createStocked('CUR-1', 'IPHONE 15 PRO', 'SMARTPHONE', 'APPLE');
+        $aksesorisProduct = $createStocked('CUR-2', 'CHARGER 20W', 'AKSESORIS', 'APPLE');
+        $otherBrandProduct = $createStocked('CUR-3', 'OPPO RENO 12', 'SMARTPHONE', 'OPPO');
+
+        // Tab "Tayang" hanya menampilkan SMARTPHONE + APPLE sesuai settingan BU
+        $visibleResp = $this->actingAs($this->adminUser)
+            ->get('/crm/products?visibility=visible');
+        $visibleResp->assertStatus(200);
+        $visibleProps = $visibleResp->original->getData()['page']['props'];
+        $visibleIds = collect($visibleProps['products']['data'])->pluck('id')->all();
+
+        $this->assertSame([$curatedProduct->id], $visibleIds);
+        $this->assertSame(['SMARTPHONE'], $visibleProps['categories']);
+        $this->assertSame(['APPLE'], $visibleProps['brands']);
+
+        // Tab "Semua" tetap menampilkan aksesoris & brand lain
+        $allResp = $this->actingAs($this->adminUser)
+            ->get('/crm/products?visibility=all');
+        $allResp->assertStatus(200);
+        $allIds = collect($allResp->original->getData()['page']['props']['products']['data'])->pluck('id')->all();
+        $this->assertContains($curatedProduct->id, $allIds);
+        $this->assertContains($aksesorisProduct->id, $allIds);
+        $this->assertContains($otherBrandProduct->id, $allIds);
+
+        // Export Tanpa Gambar juga mengikuti kurasi tayang BU
+        $capturedExport = null;
+        Excel::shouldReceive('download')
+            ->once()
+            ->withArgs(function ($export) use (&$capturedExport) {
+                $capturedExport = $export;
+                return $export instanceof CatalogMissingPhotoExport;
+            })
+            ->andReturn(response('xlsx-content', 200));
+
+        $exportResp = $this->actingAs($this->adminUser)
+            ->get('/crm/products/export-missing-photos');
+        $exportResp->assertStatus(200);
+        $exportedIds = collect($capturedExport->array())->pluck(1)->all();
+        $this->assertSame([$curatedProduct->id], $exportedIds);
     }
 }
