@@ -1,0 +1,227 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Exports\CatalogMissingPhotoExport;
+use App\Models\BusinessUnit;
+use App\Models\EcommerceProductExclusion;
+use App\Models\ProductAccurate;
+use App\Models\User;
+use App\Models\Warehouse;
+use App\Models\WarehouseStock;
+use App\Services\EcommerceCatalogExclusionService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Maatwebsite\Excel\Facades\Excel;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
+use Tests\TestCase;
+
+class ProductMissingPhotoExportTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected User $adminUser;
+    protected BusinessUnit $bu;
+    protected Warehouse $warehouse;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('public');
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+        $permChat = Permission::firstOrCreate(['name' => 'access-cs-chat', 'guard_name' => 'web']);
+        $role = Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
+        $role->givePermissionTo($permChat);
+
+        $this->bu = BusinessUnit::updateOrCreate(
+            ['code' => 'syihab'],
+            [
+                'name' => 'Syihab Store',
+                'is_active' => true,
+                'is_visible_mobile' => true,
+            ]
+        );
+
+        $this->warehouse = Warehouse::create([
+            'warehouse_id' => 9401,
+            'business_unit_id' => $this->bu->id,
+            'name' => 'Syihab Banjarbaru',
+            'is_online_store' => true,
+            'allow_online_delivery' => true,
+            'allow_store_pickup' => true,
+        ]);
+
+        $this->adminUser = User::create([
+            'name' => 'Admin Export Test',
+            'email' => 'admin.export@tokopon.internal',
+            'password' => bcrypt('secret123'),
+            'business_unit_id' => $this->bu->id,
+        ]);
+        $this->adminUser->assignRole($role);
+    }
+
+    public function test_export_missing_photos_only_includes_visible_in_stock_products_without_effective_media(): void
+    {
+        EcommerceCatalogExclusionService::clearCache();
+
+        // 1. Produk tampil, stok ready, tanpa foto -> HARUS MASUK export
+        $missingPhoto = ProductAccurate::create([
+            'accurate_id' => 'ACC-EXP-1',
+            'database_source' => 'syihab',
+            'item_no' => 'SKU-MISS-01',
+            'name' => 'IPHONE 16 PRO 256GB BLACK',
+            'brandName' => 'APPLE',
+            'categoryName' => 'SMARTPHONE',
+            'proyek' => 'RESMI',
+            'base_price' => 19500000,
+            'stock' => 3,
+            'has_sn' => false,
+            'is_addon' => false,
+            'business_unit_id' => $this->bu->id,
+        ]);
+        WarehouseStock::create([
+            'warehouse_id' => $this->warehouse->id,
+            'variant_id' => $missingPhoto->id,
+            'variant_type' => ProductAccurate::class,
+            'stock' => 3,
+        ]);
+
+        // 2. Sumber foto + produk meminjam foto (shared media) -> TIDAK BOLEH MASUK export
+        $mediaOwner = ProductAccurate::create([
+            'accurate_id' => 'ACC-EXP-2',
+            'database_source' => 'syihab',
+            'item_no' => 'SKU-OWNER-01',
+            'name' => 'IPHONE 15 PRO 128GB SILVER',
+            'brandName' => 'APPLE',
+            'categoryName' => 'SMARTPHONE',
+            'base_price' => 15500000,
+            'stock' => 2,
+            'has_sn' => false,
+            'is_addon' => false,
+            'business_unit_id' => $this->bu->id,
+        ]);
+        WarehouseStock::create([
+            'warehouse_id' => $this->warehouse->id,
+            'variant_id' => $mediaOwner->id,
+            'variant_type' => ProductAccurate::class,
+            'stock' => 2,
+        ]);
+        Media::create([
+            'model_type' => ProductAccurate::class,
+            'model_id' => $mediaOwner->id,
+            'uuid' => (string) Str::uuid(),
+            'collection_name' => 'cover',
+            'name' => 'cover',
+            'file_name' => 'cover.jpg',
+            'mime_type' => 'image/jpeg',
+            'disk' => 'public',
+            'conversions_disk' => 'public',
+            'size' => 1024,
+            'manipulations' => [],
+            'custom_properties' => [],
+            'generated_conversions' => [],
+            'responsive_images' => [],
+        ]);
+
+        $borrowedMedia = ProductAccurate::create([
+            'accurate_id' => 'ACC-EXP-3',
+            'database_source' => 'syihab',
+            'item_no' => 'SKU-BORROW-01',
+            'name' => 'IPHONE 15 PRO 256GB SILVER',
+            'brandName' => 'APPLE',
+            'categoryName' => 'SMARTPHONE',
+            'base_price' => 17500000,
+            'stock' => 1,
+            'has_sn' => false,
+            'is_addon' => false,
+            'business_unit_id' => $this->bu->id,
+            'media_source_product_id' => $mediaOwner->id,
+        ]);
+        WarehouseStock::create([
+            'warehouse_id' => $this->warehouse->id,
+            'variant_id' => $borrowedMedia->id,
+            'variant_type' => ProductAccurate::class,
+            'stock' => 1,
+        ]);
+
+        // 3. Produk dikecualikan dari katalog, tanpa foto -> TIDAK BOLEH MASUK export
+        $excluded = ProductAccurate::create([
+            'accurate_id' => 'ACC-EXP-4',
+            'database_source' => 'syihab',
+            'item_no' => 'SKU-EXCL-01',
+            'name' => 'UNIT DEMO TIDAK DIJUAL',
+            'brandName' => 'APPLE',
+            'categoryName' => 'SMARTPHONE',
+            'base_price' => 10000000,
+            'stock' => 2,
+            'has_sn' => false,
+            'is_addon' => false,
+            'business_unit_id' => $this->bu->id,
+        ]);
+        WarehouseStock::create([
+            'warehouse_id' => $this->warehouse->id,
+            'variant_id' => $excluded->id,
+            'variant_type' => ProductAccurate::class,
+            'stock' => 2,
+        ]);
+        EcommerceProductExclusion::create([
+            'type' => 'sku',
+            'product_accurate_id' => $excluded->id,
+            'is_active' => true,
+            'reason' => 'Unit demo',
+        ]);
+        EcommerceCatalogExclusionService::clearCache();
+
+        // 4. Produk stok kosong, tanpa foto -> TIDAK BOLEH MASUK export
+        ProductAccurate::create([
+            'accurate_id' => 'ACC-EXP-5',
+            'database_source' => 'syihab',
+            'item_no' => 'SKU-OOS-01',
+            'name' => 'IPHONE KOSONG STOK',
+            'brandName' => 'APPLE',
+            'categoryName' => 'SMARTPHONE',
+            'base_price' => 12000000,
+            'stock' => 0,
+            'has_sn' => false,
+            'is_addon' => false,
+            'business_unit_id' => $this->bu->id,
+        ]);
+
+        $capturedFilename = null;
+        $capturedExport = null;
+        Excel::shouldReceive('download')
+            ->once()
+            ->withArgs(function ($export, $filename) use (&$capturedExport, &$capturedFilename) {
+                $capturedExport = $export;
+                $capturedFilename = $filename;
+                return $export instanceof CatalogMissingPhotoExport && is_string($filename);
+            })
+            ->andReturn(response('xlsx-content', 200, [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ]));
+
+        $response = $this->actingAs($this->adminUser)
+            ->get('/crm/products/export-missing-photos');
+
+        $response->assertStatus(200);
+        $this->assertMatchesRegularExpression('/^katalog_produk_tanpa_gambar_\d{8}_\d{6}\.xlsx$/', (string) $capturedFilename);
+        $this->assertInstanceOf(CatalogMissingPhotoExport::class, $capturedExport);
+        $this->assertSame('Produk Tanpa Gambar', $capturedExport->title());
+        $this->assertCount(12, $capturedExport->headings());
+
+        $rows = $capturedExport->array();
+        $this->assertCount(1, $rows);
+        $this->assertSame($missingPhoto->id, $rows[0][1]);
+        $this->assertSame('SKU-MISS-01', $rows[0][2]);
+        $this->assertSame('IPHONE 16 PRO 256GB BLACK', $rows[0][4]);
+        $this->assertSame(19500000, $rows[0][8]);
+        $this->assertSame(3, $rows[0][9]);
+        $this->assertSame('Belum Ada Gambar', $rows[0][11]);
+    }
+}

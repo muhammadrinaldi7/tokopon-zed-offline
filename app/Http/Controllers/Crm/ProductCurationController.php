@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Crm;
 
+use App\Exports\CatalogMissingPhotoExport;
 use App\Http\Controllers\Controller;
 use App\Models\BusinessUnit;
 use App\Models\EcommerceProductExclusion;
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Maatwebsite\Excel\Facades\Excel;
 
 class ProductCurationController extends Controller
 {
@@ -41,149 +43,7 @@ class ProductCurationController extends Controller
 
         $onlineWarehouseIds = Warehouse::where('is_online_store', true)->pluck('id')->toArray();
 
-        $query = ProductAccurate::query()
-            ->where(function ($pq) {
-                $pq->where('base_price', '>', 0)
-                    ->orWhereExists(function ($snSub) {
-                        $snSub->select(DB::raw(1))
-                            ->from('product_serial_numbers')
-                            ->whereColumn('product_serial_numbers.product_accurate_id', 'product_accurates.id')
-                            ->where('product_serial_numbers.status', 'Available')
-                            ->whereNotNull('product_serial_numbers.sell_price')
-                            ->where('product_serial_numbers.sell_price', '>', 0);
-                    });
-            })
-            ->with([
-                'businessUnit:id,name,code',
-                'media',
-                'mediaSource:id,name,item_no',
-                'mediaSource.media',
-                'mediaSource.product.media',
-                'mediaSource.productVariants.media',
-                'mediaSource.secondProductVariants.media',
-                'product.media',
-                'productVariants.media',
-                'secondProductVariants.media',
-                'warehouseStocks' => function ($q) use ($onlineWarehouseIds) {
-                    $q->whereIn('warehouse_id', $onlineWarehouseIds);
-                }
-            ])
-            ->withCount([
-                'mediaBorrowers as media_borrowers_count',
-                'productSerialNumbers as available_priced_sn_count' => function ($snQ) use ($onlineWarehouseIds, $onlyInStock) {
-                    $snQ->where('status', 'Available')
-                        ->whereNotNull('sell_price')
-                        ->where('sell_price', '>', 0);
-                    if ($onlyInStock && !empty($onlineWarehouseIds)) {
-                        $snQ->whereIn('warehouse_id', $onlineWarehouseIds);
-                    }
-                },
-            ])
-            ->withMin([
-                'productSerialNumbers as min_sn_price' => function ($snQ) {
-                    $snQ->where('status', 'Available')
-                        ->whereNotNull('sell_price')
-                        ->where('sell_price', '>', 0);
-                },
-            ], 'sell_price');
-
-        // Filter stok ready di gudang online (Stok > 0 atau SN Second Available bertarif)
-        if ($onlyInStock) {
-            if (!empty($onlineWarehouseIds)) {
-                $query->where(function ($stockQ) use ($onlineWarehouseIds) {
-                    $stockQ->whereExists(function ($sub) use ($onlineWarehouseIds) {
-                        $sub->select(DB::raw(1))
-                            ->from('warehouse_stocks')
-                            ->whereColumn('warehouse_stocks.variant_id', 'product_accurates.id')
-                            ->whereIn('warehouse_stocks.variant_type', [
-                                ProductAccurate::class,
-                                'App\\Models\\ProductAccurate',
-                                'ProductAccurate'
-                            ])
-                            ->whereIn('warehouse_stocks.warehouse_id', $onlineWarehouseIds)
-                            ->where('warehouse_stocks.stock', '>', 0);
-                    })->orWhereExists(function ($snSub) use ($onlineWarehouseIds) {
-                        $snSub->select(DB::raw(1))
-                            ->from('product_serial_numbers')
-                            ->whereColumn('product_serial_numbers.product_accurate_id', 'product_accurates.id')
-                            ->whereIn('product_serial_numbers.warehouse_id', $onlineWarehouseIds)
-                            ->where('product_serial_numbers.status', 'Available')
-                            ->whereNotNull('product_serial_numbers.sell_price')
-                            ->where('product_serial_numbers.sell_price', '>', 0);
-                    });
-                });
-            } else {
-                $query->where(function ($stockQ) {
-                    $stockQ->where('stock', '>', 0)
-                        ->orWhereExists(function ($snSub) {
-                            $snSub->select(DB::raw(1))
-                                ->from('product_serial_numbers')
-                                ->whereColumn('product_serial_numbers.product_accurate_id', 'product_accurates.id')
-                                ->where('product_serial_numbers.status', 'Available')
-                                ->whereNotNull('product_serial_numbers.sell_price')
-                                ->where('product_serial_numbers.sell_price', '>', 0);
-                        });
-                });
-            }
-        }
-
-        if (!empty($selectedBu)) {
-            $query->where('business_unit_id', $selectedBu);
-        } else {
-            $query->whereHas('businessUnit', function ($bu) {
-                $bu->where('is_active', true)->where('is_visible_mobile', true);
-            });
-        }
-
-        if (!empty($search)) {
-            $s = trim($search);
-            $query->where(function ($q) use ($s) {
-                $q->where('name', 'like', "%{$s}%")
-                    ->orWhere('item_no', 'like', "%{$s}%");
-            });
-        }
-
-        if (!empty($selectedCategory)) {
-            $query->where('categoryName', $selectedCategory);
-        }
-
-        if (!empty($selectedBrand)) {
-            $query->where('brandName', $selectedBrand);
-        }
-
-        if ($mediaFilter === 'has_media') {
-            $query->where(function ($q) {
-                $q->whereHas('media')
-                    ->orWhereHas('mediaSource.media')
-                    ->orWhereHas('product.media')
-                    ->orWhereHas('productVariants.media')
-                    ->orWhereHas('secondProductVariants.media');
-            });
-        } elseif ($mediaFilter === 'no_media') {
-            $query->whereDoesntHave('media')
-                ->whereDoesntHave('mediaSource.media')
-                ->whereDoesntHave('product.media')
-                ->whereDoesntHave('productVariants.media')
-                ->whereDoesntHave('secondProductVariants.media');
-        }
-
-        if ($specFilter === 'has_specs') {
-            $query->whereNotNull('specifications')
-                ->where('specifications', '!=', '[]')
-                ->where('specifications', '!=', '{}');
-        } elseif ($specFilter === 'no_specs') {
-            $query->where(function ($q) {
-                $q->whereNull('specifications')
-                    ->orWhere('specifications', '[]')
-                    ->orWhere('specifications', '{}');
-            });
-        }
-
-        if ($visibilityFilter === 'visible') {
-            $exclusionService->applyToProductQuery($query, 'product_accurates');
-        } elseif ($visibilityFilter === 'excluded') {
-            $exclusionService->applyOnlyExcludedFilter($query, 'product_accurates');
-        }
+        $query = $this->buildProductCurationQuery($request, $exclusionService, $onlineWarehouseIds);
 
         $products = $query->paginate(24)->withQueryString()->through(function ($prod) use ($exclusionService) {
             $defaultThumbnail = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
@@ -793,5 +653,244 @@ class ProductCurationController extends Controller
         }
 
         return redirect()->back()->with('success', $msg);
+    }
+
+    /**
+     * Export Excel daftar produk yang tampil di katalog online (stok ready, tidak dikecualikan, non add-on)
+     * namun belum memiliki gambar cover/galeri (termasuk cek media pinjaman & fallback).
+     */
+    public function exportMissingPhotos(Request $request, EcommerceCatalogExclusionService $exclusionService)
+    {
+        $onlineWarehouseIds = Warehouse::where('is_online_store', true)->pluck('id')->toArray();
+
+        $query = $this->buildProductCurationQuery(
+            $request,
+            $exclusionService,
+            $onlineWarehouseIds,
+            [
+                'in_stock' => true,
+                'media' => 'no_media',
+                'visibility' => 'visible',
+            ]
+        );
+
+        $query->where(function ($q) {
+            $q->whereNull('product_accurates.is_addon')
+                ->orWhere('product_accurates.is_addon', false)
+                ->orWhere('product_accurates.is_addon', 0);
+        });
+
+        $products = $query
+            ->orderBy('product_accurates.business_unit_id')
+            ->orderBy('product_accurates.brandName')
+            ->orderBy('product_accurates.name')
+            ->get();
+
+        $rows = [];
+        $no = 1;
+
+        foreach ($products as $prod) {
+            // Double-check media efektif (cover sendiri, media pinjaman, atau fallback product/variant)
+            if ($prod->getEffectiveCoverUrl() !== null) {
+                continue;
+            }
+
+            $totalStock = max((int) $prod->warehouseStocks->sum('stock'), (int) ($prod->available_priced_sn_count ?? 0));
+            $effectivePrice = (float) $prod->base_price > 0
+                ? (float) $prod->base_price
+                : (float) ($prod->min_sn_price ?? 0);
+            $specCount = count($prod->getEffectiveSpecifications());
+
+            $rows[] = [
+                $no++,
+                (int) $prod->id,
+                (string) ($prod->item_no ?? '-'),
+                (string) ($prod->businessUnit?->name ?? '-'),
+                (string) ($prod->name ?? '-'),
+                (string) ($prod->categoryName ?? '-'),
+                (string) ($prod->brandName ?? '-'),
+                (string) ($prod->proyek ?? '-'),
+                (int) round($effectivePrice),
+                (int) $totalStock,
+                $specCount > 0 ? "Ada ({$specCount})" : 'Belum Ada',
+                'Belum Ada Gambar',
+            ];
+        }
+
+        $filename = 'katalog_produk_tanpa_gambar_' . date('Ymd_His') . '.xlsx';
+
+        return Excel::download(new CatalogMissingPhotoExport($rows), $filename);
+    }
+
+    /**
+     * Query builder terpusat untuk halaman index kurasi produk dan export produk tanpa gambar.
+     *
+     * @param array<int, int> $onlineWarehouseIds
+     * @param array<string, mixed> $overrides
+     */
+    protected function buildProductCurationQuery(
+        Request $request,
+        EcommerceCatalogExclusionService $exclusionService,
+        array $onlineWarehouseIds,
+        array $overrides = []
+    ) {
+        $search = (string) ($overrides['search'] ?? $request->input('search', ''));
+        $selectedBu = $overrides['bu'] ?? $request->input('bu', null);
+        $selectedCategory = (string) ($overrides['category'] ?? $request->input('category', ''));
+        $selectedBrand = (string) ($overrides['brand'] ?? $request->input('brand', ''));
+        $onlyInStock = array_key_exists('in_stock', $overrides)
+            ? (bool) $overrides['in_stock']
+            : $request->boolean('in_stock', true);
+        $mediaFilter = (string) ($overrides['media'] ?? $request->input('media', 'all'));
+        $specFilter = (string) ($overrides['spec'] ?? $request->input('spec', 'all'));
+        $visibilityFilter = (string) ($overrides['visibility'] ?? $request->input('visibility', 'all'));
+        if (!in_array($visibilityFilter, ['all', 'visible', 'excluded'], true)) {
+            $visibilityFilter = 'all';
+        }
+
+        $query = ProductAccurate::query()
+            ->where(function ($pq) {
+                $pq->where('base_price', '>', 0)
+                    ->orWhereExists(function ($snSub) {
+                        $snSub->select(DB::raw(1))
+                            ->from('product_serial_numbers')
+                            ->whereColumn('product_serial_numbers.product_accurate_id', 'product_accurates.id')
+                            ->where('product_serial_numbers.status', 'Available')
+                            ->whereNotNull('product_serial_numbers.sell_price')
+                            ->where('product_serial_numbers.sell_price', '>', 0);
+                    });
+            })
+            ->with([
+                'businessUnit:id,name,code',
+                'media',
+                'mediaSource:id,name,item_no',
+                'mediaSource.media',
+                'mediaSource.product.media',
+                'mediaSource.productVariants.media',
+                'mediaSource.secondProductVariants.media',
+                'product.media',
+                'productVariants.media',
+                'secondProductVariants.media',
+                'warehouseStocks' => function ($q) use ($onlineWarehouseIds) {
+                    $q->whereIn('warehouse_id', $onlineWarehouseIds);
+                },
+            ])
+            ->withCount([
+                'mediaBorrowers as media_borrowers_count',
+                'productSerialNumbers as available_priced_sn_count' => function ($snQ) use ($onlineWarehouseIds, $onlyInStock) {
+                    $snQ->where('status', 'Available')
+                        ->whereNotNull('sell_price')
+                        ->where('sell_price', '>', 0);
+                    if ($onlyInStock && !empty($onlineWarehouseIds)) {
+                        $snQ->whereIn('warehouse_id', $onlineWarehouseIds);
+                    }
+                },
+            ])
+            ->withMin([
+                'productSerialNumbers as min_sn_price' => function ($snQ) {
+                    $snQ->where('status', 'Available')
+                        ->whereNotNull('sell_price')
+                        ->where('sell_price', '>', 0);
+                },
+            ], 'sell_price');
+
+        if ($onlyInStock) {
+            if (!empty($onlineWarehouseIds)) {
+                $query->where(function ($stockQ) use ($onlineWarehouseIds) {
+                    $stockQ->whereExists(function ($sub) use ($onlineWarehouseIds) {
+                        $sub->select(DB::raw(1))
+                            ->from('warehouse_stocks')
+                            ->whereColumn('warehouse_stocks.variant_id', 'product_accurates.id')
+                            ->whereIn('warehouse_stocks.variant_type', [
+                                ProductAccurate::class,
+                                'App\\Models\\ProductAccurate',
+                                'ProductAccurate',
+                            ])
+                            ->whereIn('warehouse_stocks.warehouse_id', $onlineWarehouseIds)
+                            ->where('warehouse_stocks.stock', '>', 0);
+                    })->orWhereExists(function ($snSub) use ($onlineWarehouseIds) {
+                        $snSub->select(DB::raw(1))
+                            ->from('product_serial_numbers')
+                            ->whereColumn('product_serial_numbers.product_accurate_id', 'product_accurates.id')
+                            ->whereIn('product_serial_numbers.warehouse_id', $onlineWarehouseIds)
+                            ->where('product_serial_numbers.status', 'Available')
+                            ->whereNotNull('product_serial_numbers.sell_price')
+                            ->where('product_serial_numbers.sell_price', '>', 0);
+                    });
+                });
+            } else {
+                $query->where(function ($stockQ) {
+                    $stockQ->where('stock', '>', 0)
+                        ->orWhereExists(function ($snSub) {
+                            $snSub->select(DB::raw(1))
+                                ->from('product_serial_numbers')
+                                ->whereColumn('product_serial_numbers.product_accurate_id', 'product_accurates.id')
+                                ->where('product_serial_numbers.status', 'Available')
+                                ->whereNotNull('product_serial_numbers.sell_price')
+                                ->where('product_serial_numbers.sell_price', '>', 0);
+                        });
+                });
+            }
+        }
+
+        if (!empty($selectedBu)) {
+            $query->where('business_unit_id', $selectedBu);
+        } else {
+            $query->whereHas('businessUnit', function ($bu) {
+                $bu->where('is_active', true)->where('is_visible_mobile', true);
+            });
+        }
+
+        if (!empty($search)) {
+            $s = trim($search);
+            $query->where(function ($q) use ($s) {
+                $q->where('name', 'like', "%{$s}%")
+                    ->orWhere('item_no', 'like', "%{$s}%");
+            });
+        }
+
+        if (!empty($selectedCategory)) {
+            $query->where('categoryName', $selectedCategory);
+        }
+
+        if (!empty($selectedBrand)) {
+            $query->where('brandName', $selectedBrand);
+        }
+
+        if ($mediaFilter === 'has_media') {
+            $query->where(function ($q) {
+                $q->whereHas('media')
+                    ->orWhereHas('mediaSource.media')
+                    ->orWhereHas('product.media')
+                    ->orWhereHas('productVariants.media')
+                    ->orWhereHas('secondProductVariants.media');
+            });
+        } elseif ($mediaFilter === 'no_media') {
+            $query->whereDoesntHave('media')
+                ->whereDoesntHave('mediaSource.media')
+                ->whereDoesntHave('product.media')
+                ->whereDoesntHave('productVariants.media')
+                ->whereDoesntHave('secondProductVariants.media');
+        }
+
+        if ($specFilter === 'has_specs') {
+            $query->whereNotNull('specifications')
+                ->where('specifications', '!=', '[]')
+                ->where('specifications', '!=', '{}');
+        } elseif ($specFilter === 'no_specs') {
+            $query->where(function ($q) {
+                $q->whereNull('specifications')
+                    ->orWhere('specifications', '[]')
+                    ->orWhere('specifications', '{}');
+            });
+        }
+
+        if ($visibilityFilter === 'visible') {
+            $exclusionService->applyToProductQuery($query, 'product_accurates');
+        } elseif ($visibilityFilter === 'excluded') {
+            $exclusionService->applyOnlyExcludedFilter($query, 'product_accurates');
+        }
+
+        return $query;
     }
 }

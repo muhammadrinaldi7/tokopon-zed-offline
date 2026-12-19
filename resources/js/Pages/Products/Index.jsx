@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Head, router, usePage } from '@inertiajs/react';
 import EcommerceLayout from '@/Layouts/EcommerceLayout';
 import PhotoEditorModal from './Components/PhotoEditorModal';
@@ -21,7 +21,8 @@ import {
     Tag,
     Eye,
     Shield,
-    SlidersHorizontal
+    SlidersHorizontal,
+    Download
 } from 'lucide-react';
 
 export default function ProductCurationIndex({
@@ -117,6 +118,17 @@ export default function ProductCurationIndex({
         );
     };
 
+    const exportMissingPhotosUrl = useMemo(() => {
+        const params = new URLSearchParams();
+        if (search) params.set('search', search);
+        if (selectedBu) params.set('bu', selectedBu);
+        if (selectedCategory) params.set('category', selectedCategory);
+        if (selectedBrand) params.set('brand', selectedBrand);
+        if (specFilter && specFilter !== 'all') params.set('spec', specFilter);
+        const query = params.toString();
+        return query ? `/crm/products/export-missing-photos?${query}` : '/crm/products/export-missing-photos';
+    }, [search, selectedBu, selectedCategory, selectedBrand, specFilter]);
+
     return (
         <EcommerceLayout title="Katalog Produk Mobile">
             <Head title="Katalog Produk & Foto Mobile" />
@@ -137,6 +149,15 @@ export default function ProductCurationIndex({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                        <a
+                            href={exportMissingPhotosUrl}
+                            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold shadow-2xs transition-colors"
+                            title="Export Excel produk aktif tampil (stok ready, tidak dikecualikan) yang belum memiliki gambar"
+                        >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Export Tanpa Gambar</span>
+                        </a>
+
                         <button
                             type="button"
                             onClick={() => handleOpenExclusionModal('keyword')}
