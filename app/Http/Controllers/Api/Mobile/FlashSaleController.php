@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Mobile;
 use App\Http\Controllers\Controller;
 use App\Models\EcommerceFlashSale;
 use App\Models\ProductAccurate;
+use App\Services\EcommerceCatalogExclusionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -26,7 +27,7 @@ class FlashSaleController extends Controller
     /**
      * Mengambil sesi flash sale aktif saat ini beserta daftar produknya.
      */
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, EcommerceCatalogExclusionService $catalogExclusionService): JsonResponse
     {
         $businessUnitId = $request->query('business_unit_id');
         $now = now();
@@ -59,7 +60,17 @@ class FlashSaleController extends Controller
             ]);
         }
 
-        $items = $flashSale->items->where('is_active', true)->map(function ($item) {
+        $items = $flashSale->items
+            ->where('is_active', true)
+            ->filter(function ($item) use ($catalogExclusionService) {
+                $product = $item->productAccurate;
+                if (!$product) {
+                    return false;
+                }
+
+                return !$catalogExclusionService->isProductExcluded($product);
+            })
+            ->map(function ($item) {
             $product = $item->productAccurate;
             $originalPrice = (float) ($item->original_price ?: ($product ? $product->base_price : $item->flash_sale_price));
             $salePrice = (float) $item->flash_sale_price;

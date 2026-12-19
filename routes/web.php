@@ -200,6 +200,11 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/products/{product}/link-photo-source', [\App\Http\Controllers\Crm\ProductCurationController::class, 'linkPhotoSource'])->name('products.link-photo-source');
         Route::delete('/products/{product}/cover', [\App\Http\Controllers\Crm\ProductCurationController::class, 'removeCoverPhoto'])->name('products.cover.destroy');
         Route::delete('/products/{product}/gallery/{mediaId}', [\App\Http\Controllers\Crm\ProductCurationController::class, 'removeGalleryPhoto'])->name('products.gallery.destroy');
+        Route::get('/products/exclusions/preview', [\App\Http\Controllers\Crm\ProductCurationController::class, 'previewExclusion'])->name('products.exclusions.preview');
+        Route::post('/products/exclusions', [\App\Http\Controllers\Crm\ProductCurationController::class, 'storeExclusion'])->name('products.exclusions.store');
+        Route::post('/products/exclusions/{exclusion}/toggle', [\App\Http\Controllers\Crm\ProductCurationController::class, 'toggleExclusion'])->whereNumber('exclusion')->name('products.exclusions.toggle');
+        Route::delete('/products/exclusions/{exclusion}', [\App\Http\Controllers\Crm\ProductCurationController::class, 'destroyExclusion'])->whereNumber('exclusion')->name('products.exclusions.destroy');
+        Route::post('/products/{product}/toggle-exclusion', [\App\Http\Controllers\Crm\ProductCurationController::class, 'toggleProductExclusion'])->whereNumber('product')->name('products.toggle-exclusion');
 
         // ─── Sub-Modul: Member Loyalty & Poin ───
         Route::get('/loyalty', [\App\Http\Controllers\Crm\LoyaltyController::class, 'index'])->name('loyalty');

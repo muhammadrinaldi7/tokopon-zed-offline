@@ -3,6 +3,7 @@ import { Head, router, usePage } from '@inertiajs/react';
 import EcommerceLayout from '@/Layouts/EcommerceLayout';
 import PhotoEditorModal from './Components/PhotoEditorModal';
 import SpecEditorModal from './Components/SpecEditorModal';
+import CatalogExclusionModal from './Components/CatalogExclusionModal';
 import {
     PackageCheck,
     Search,
@@ -13,11 +14,13 @@ import {
     CheckCircle2,
     AlertCircle,
     X,
+    XCircle,
     Loader2,
     Store,
     Layers,
     Tag,
     Eye,
+    Shield,
     SlidersHorizontal
 } from 'lucide-react';
 
@@ -27,7 +30,9 @@ export default function ProductCurationIndex({
     brands = [],
     filters = {},
     onlineWarehouseCount = 0,
-    specPresets = {}
+    specPresets = {},
+    exclusions = [],
+    exclusionStats = {}
 }) {
     const { businessUnits } = usePage().props;
 
@@ -38,6 +43,7 @@ export default function ProductCurationIndex({
     const [onlyInStock, setOnlyInStock] = useState(filters?.in_stock ?? true);
     const [mediaFilter, setMediaFilter] = useState(filters?.media || 'all');
     const [specFilter, setSpecFilter] = useState(filters?.spec || 'all');
+    const [visibilityFilter, setVisibilityFilter] = useState(filters?.visibility || 'all');
 
     // Modal Upload Foto State
     const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -46,6 +52,11 @@ export default function ProductCurationIndex({
     // Modal Spesifikasi Produk State
     const [isSpecModalOpen, setIsSpecModalOpen] = useState(false);
     const [specProduct, setSpecProduct] = useState(null);
+
+    // Modal Pengecualian Katalog State
+    const [isExclusionModalOpen, setIsExclusionModalOpen] = useState(false);
+    const [exclusionModalTab, setExclusionModalTab] = useState('keyword');
+    const [togglingExclusionId, setTogglingExclusionId] = useState(null);
 
     // Debounced search
     useEffect(() => {
@@ -68,6 +79,7 @@ export default function ProductCurationIndex({
                 in_stock: onlyInStock,
                 media: mediaFilter,
                 spec: specFilter,
+                visibility: visibilityFilter,
                 ...newFilters,
             },
             {
@@ -85,6 +97,24 @@ export default function ProductCurationIndex({
     const handleOpenSpecModal = (prod) => {
         setSpecProduct(prod);
         setIsSpecModalOpen(true);
+    };
+
+    const handleOpenExclusionModal = (tab = 'keyword') => {
+        setExclusionModalTab(tab);
+        setIsExclusionModalOpen(true);
+    };
+
+    const handleToggleProductExclusion = (prod) => {
+        if (togglingExclusionId) return;
+        setTogglingExclusionId(prod.id);
+        router.post(
+            `/crm/products/${prod.id}/toggle-exclusion`,
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => setTogglingExclusionId(null),
+            }
+        );
     };
 
     return (
@@ -106,7 +136,21 @@ export default function ProductCurationIndex({
                         </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => handleOpenExclusionModal('keyword')}
+                            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold shadow-2xs transition-colors"
+                        >
+                            <Shield className="w-3.5 h-3.5" />
+                            <span>Pengecualian Katalog</span>
+                            {(exclusionStats?.active_total ?? 0) > 0 && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold">
+                                    {exclusionStats.active_total}
+                                </span>
+                            )}
+                        </button>
+
                         <span className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-600 shadow-2xs">
                             Gudang Online Terhubung: <strong>{onlineWarehouseCount}</strong>
                         </span>
@@ -245,6 +289,32 @@ export default function ProductCurationIndex({
                                     </button>
                                 ))}
                             </div>
+
+                            {/* Visibility Filter Tabs */}
+                            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl font-bold text-slate-600">
+                                {[
+                                    { key: 'all', label: 'Semua' },
+                                    { key: 'visible', label: 'Tayang' },
+                                    { key: 'excluded', label: 'Dikecualikan' },
+                                ].map((tab) => (
+                                    <button
+                                        key={tab.key}
+                                        onClick={() => {
+                                            setVisibilityFilter(tab.key);
+                                            applyFilters({ visibility: tab.key });
+                                        }}
+                                        className={`px-3 py-1 rounded-lg transition-all ${
+                                            visibilityFilter === tab.key
+                                                ? tab.key === 'excluded'
+                                                    ? 'bg-white text-rose-600 shadow-2xs'
+                                                    : 'bg-white text-emerald-700 shadow-2xs'
+                                                : 'hover:text-slate-900'
+                                        }`}
+                                    >
+                                        {tab.label}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -263,7 +333,11 @@ export default function ProductCurationIndex({
                         {products.data.map((prod) => (
                             <div
                                 key={prod.id}
-                                className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs hover:shadow-md transition-all duration-200 flex flex-col justify-between group"
+                                className={`bg-white rounded-2xl border overflow-hidden shadow-2xs hover:shadow-md transition-all duration-200 flex flex-col justify-between group ${
+                                    prod.is_excluded
+                                        ? 'border-rose-300 ring-1 ring-rose-100'
+                                        : 'border-slate-200/80'
+                                }`}
                             >
                                 <div>
                                     {/* Thumbnail */}
@@ -298,6 +372,14 @@ export default function ProductCurationIndex({
                                                     {prod.spec_count} Spec
                                                 </span>
                                             )}
+                                            {prod.is_excluded && (
+                                                <span
+                                                    className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white font-extrabold text-[9px] shadow-2xs"
+                                                    title={(prod.exclusion_reasons || []).join(' • ') || 'Dikecualikan dari katalog Web/App'}
+                                                >
+                                                    Dikecualikan
+                                                </span>
+                                            )}
                                         </div>
                                     </div>
 
@@ -320,21 +402,63 @@ export default function ProductCurationIndex({
                                     </div>
                                 </div>
 
-                                <div className="p-2.5 pt-0 grid grid-cols-2 gap-1.5">
-                                    <button
-                                        onClick={() => handleOpenUpload(prod)}
-                                        className="py-1.5 px-2 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
-                                    >
-                                        <Upload className="w-3 h-3" />
-                                        <span>Foto</span>
-                                    </button>
-                                    <button
-                                        onClick={() => handleOpenSpecModal(prod)}
-                                        className="py-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
-                                    >
-                                        <SlidersHorizontal className="w-3 h-3" />
-                                        <span>Spec</span>
-                                    </button>
+                                <div className="p-2.5 pt-0 space-y-1.5">
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                        <button
+                                            onClick={() => handleOpenUpload(prod)}
+                                            className="py-1.5 px-2 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
+                                        >
+                                            <Upload className="w-3 h-3" />
+                                            <span>Foto</span>
+                                        </button>
+                                        <button
+                                            onClick={() => handleOpenSpecModal(prod)}
+                                            className="py-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
+                                        >
+                                            <SlidersHorizontal className="w-3 h-3" />
+                                            <span>Spec</span>
+                                        </button>
+                                    </div>
+
+                                    {prod.direct_exclusion_id ? (
+                                        <button
+                                            type="button"
+                                            disabled={togglingExclusionId === prod.id}
+                                            onClick={() => handleToggleProductExclusion(prod)}
+                                            className="w-full py-1.5 px-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/70 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 transition-colors disabled:opacity-60"
+                                        >
+                                            {togglingExclusionId === prod.id ? (
+                                                <Loader2 className="w-3 h-3 animate-spin" />
+                                            ) : (
+                                                <Eye className="w-3 h-3" />
+                                            )}
+                                            <span>Tampilkan Kembali</span>
+                                        </button>
+                                    ) : prod.is_excluded && (prod.matched_keywords || []).length > 0 ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleOpenExclusionModal('rules')}
+                                            className="w-full py-1.5 px-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/70 rounded-xl text-[10px] font-bold flex items-center justify-center gap-1 transition-colors truncate"
+                                            title={(prod.exclusion_reasons || []).join(' • ')}
+                                        >
+                                            <Shield className="w-3 h-3 shrink-0" />
+                                            <span className="truncate">Keyword: {prod.matched_keywords[0]}</span>
+                                        </button>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            disabled={togglingExclusionId === prod.id}
+                                            onClick={() => handleToggleProductExclusion(prod)}
+                                            className="w-full py-1.5 px-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/70 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 transition-colors disabled:opacity-60"
+                                        >
+                                            {togglingExclusionId === prod.id ? (
+                                                <Loader2 className="w-3 h-3 animate-spin" />
+                                            ) : (
+                                                <XCircle className="w-3 h-3" />
+                                            )}
+                                            <span>Sembunyikan</span>
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         ))}
@@ -380,6 +504,13 @@ export default function ProductCurationIndex({
                     setIsSpecModalOpen(false);
                     setSpecProduct(null);
                 }}
+            />
+
+            <CatalogExclusionModal
+                isOpen={isExclusionModalOpen}
+                exclusions={exclusions}
+                initialTab={exclusionModalTab}
+                onClose={() => setIsExclusionModalOpen(false)}
             />
         </EcommerceLayout>
     );

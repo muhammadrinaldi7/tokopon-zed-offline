@@ -4,14 +4,19 @@ namespace App\Http\Controllers\Crm;
 
 use App\Http\Controllers\Controller;
 use App\Models\BusinessUnit;
+use App\Models\EcommerceProductExclusion;
 use App\Models\ProductAccurate;
 use App\Models\Warehouse;
+use App\Services\EcommerceCatalogExclusionService;
 use App\Support\ProductMediaHelper;
 use App\Support\ProductSpecificationHelper;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -20,7 +25,7 @@ class ProductCurationController extends Controller
     /**
      * Tampilan utama Katalog Produk Mobile & Upload Foto (Inertia React)
      */
-    public function index(Request $request): Response
+    public function index(Request $request, EcommerceCatalogExclusionService $exclusionService): Response
     {
         $search = $request->input('search', '');
         $selectedBu = $request->input('bu', null);
@@ -29,6 +34,10 @@ class ProductCurationController extends Controller
         $onlyInStock = $request->boolean('in_stock', true);
         $mediaFilter = $request->input('media', 'all'); // all, has_media, no_media
         $specFilter = $request->input('spec', 'all'); // all, has_specs, no_specs
+        $visibilityFilter = (string) $request->input('visibility', 'all'); // all, visible, excluded
+        if (!in_array($visibilityFilter, ['all', 'visible', 'excluded'], true)) {
+            $visibilityFilter = 'all';
+        }
 
         $onlineWarehouseIds = Warehouse::where('is_online_store', true)->pluck('id')->toArray();
 
@@ -170,7 +179,13 @@ class ProductCurationController extends Controller
             });
         }
 
-        $products = $query->paginate(24)->withQueryString()->through(function ($prod) {
+        if ($visibilityFilter === 'visible') {
+            $exclusionService->applyToProductQuery($query, 'product_accurates');
+        } elseif ($visibilityFilter === 'excluded') {
+            $exclusionService->applyOnlyExcludedFilter($query, 'product_accurates');
+        }
+
+        $products = $query->paginate(24)->withQueryString()->through(function ($prod) use ($exclusionService) {
             $defaultThumbnail = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=300&q=80';
             $effectiveCover = $prod->getEffectiveCoverUrl();
             $imageUrl = $effectiveCover ?? $defaultThumbnail;
@@ -185,6 +200,7 @@ class ProductCurationController extends Controller
                 ? (float) $prod->base_price
                 : (float) ($prod->min_sn_price ?? 0);
             $effectiveSpecs = $prod->getEffectiveSpecifications();
+            $exclusionInfo = $exclusionService->getExclusionMatchInfo($prod);
 
             return [
                 'id' => $prod->id,
@@ -210,6 +226,10 @@ class ProductCurationController extends Controller
                 'spec_count' => count($effectiveSpecs),
                 'default_variant_search' => ProductSpecificationHelper::extractBaseModelSearch((string) $prod->name),
                 'default_photo_target_search' => ProductMediaHelper::extractModelAndColorSearch((string) $prod->name),
+                'is_excluded' => $exclusionInfo['is_excluded'],
+                'direct_exclusion_id' => $exclusionInfo['direct_exclusion_id'],
+                'matched_keywords' => $exclusionInfo['matched_keywords'],
+                'exclusion_reasons' => $exclusionInfo['reasons'],
             ];
         });
 
@@ -228,6 +248,60 @@ class ProductCurationController extends Controller
             ->pluck('brandName')
             ->values();
 
+        $exclusions = [];
+        $exclusionStats = [
+            'active_total' => 0,
+            'active_keywords' => 0,
+            'active_skus' => 0,
+        ];
+
+        if (Schema::hasTable('ecommerce_product_exclusions')) {
+            $exclusionRows = EcommerceProductExclusion::query()
+                ->with([
+                    'productAccurate:id,name,item_no,brandName,categoryName',
+                    'businessUnit:id,name',
+                    'creator:id,name',
+                ])
+                ->orderByDesc('is_active')
+                ->orderByDesc('id')
+                ->get();
+
+            $exclusions = $exclusionRows->map(function (EcommerceProductExclusion $row) use ($exclusionService) {
+                $isKeyword = $row->rule_type === EcommerceProductExclusion::TYPE_KEYWORD;
+                $matchedCount = $isKeyword
+                    ? $exclusionService->countMatchesForKeywordRule(
+                        (string) $row->keyword,
+                        (string) ($row->match_field ?: 'name'),
+                        $row->business_unit_id
+                    )
+                    : 1;
+
+                return [
+                    'id' => $row->id,
+                    'rule_type' => $row->rule_type,
+                    'business_unit_id' => $row->business_unit_id,
+                    'business_unit_name' => $row->businessUnit?->name,
+                    'product_accurate_id' => $row->product_accurate_id,
+                    'product_name' => $row->productAccurate?->name,
+                    'product_item_no' => $row->productAccurate?->item_no,
+                    'match_field' => $row->match_field ?: 'name',
+                    'keyword' => $row->keyword,
+                    'reason' => $row->reason,
+                    'is_active' => (bool) $row->is_active,
+                    'matched_count' => $matchedCount,
+                    'creator_name' => $row->creator?->name,
+                    'created_at_human' => $row->created_at?->diffForHumans(),
+                ];
+            })->values()->all();
+
+            $activeRows = $exclusionRows->where('is_active', true);
+            $exclusionStats = [
+                'active_total' => $activeRows->count(),
+                'active_keywords' => $activeRows->where('rule_type', EcommerceProductExclusion::TYPE_KEYWORD)->count(),
+                'active_skus' => $activeRows->where('rule_type', EcommerceProductExclusion::TYPE_PRODUCT)->count(),
+            ];
+        }
+
         return Inertia::render('Products/Index', [
             'products' => $products,
             'categories' => $categories,
@@ -240,9 +314,12 @@ class ProductCurationController extends Controller
                 'in_stock' => $onlyInStock,
                 'media' => $mediaFilter,
                 'spec' => $specFilter,
+                'visibility' => $visibilityFilter,
             ],
             'onlineWarehouseCount' => count($onlineWarehouseIds),
             'specPresets' => ProductSpecificationHelper::PRESETS,
+            'exclusions' => $exclusions,
+            'exclusionStats' => $exclusionStats,
         ]);
     }
 
@@ -485,6 +562,233 @@ class ProductCurationController extends Controller
                 'copied_count' => $copiedCount,
                 'specifications' => $fresh?->getEffectiveSpecifications() ?? [],
                 'description' => $fresh?->getEffectiveDescription() ?? '',
+            ]);
+        }
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    /**
+     * Live preview daftar SKU yang terdampak oleh aturan keyword sebelum disimpan.
+     */
+    public function previewExclusion(
+        Request $request,
+        EcommerceCatalogExclusionService $exclusionService
+    ): JsonResponse {
+        $keyword = trim((string) $request->query('keyword', ''));
+        $matchField = (string) $request->query('match_field', 'name');
+        $buId = is_numeric($request->query('business_unit_id')) ? (int) $request->query('business_unit_id') : null;
+
+        if ($keyword === '') {
+            return response()->json([
+                'success' => true,
+                'total_matched' => 0,
+                'samples' => [],
+            ]);
+        }
+
+        $preview = $exclusionService->previewKeywordMatches($keyword, $matchField, $buId, 8);
+
+        return response()->json([
+            'success' => true,
+            'total_matched' => $preview['total_matched'],
+            'samples' => $preview['samples'],
+        ]);
+    }
+
+    /**
+     * Tambahkan aturan pengecualian katalog baru (per SKU atau keyword seperti BUNDLING).
+     */
+    public function storeExclusion(Request $request): RedirectResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'rule_type' => 'required|in:product,keyword',
+            'product_accurate_id' => 'required_if:rule_type,product|nullable|integer|exists:product_accurates,id',
+            'match_field' => 'nullable|in:name,item_no,category',
+            'keyword' => 'required_if:rule_type,keyword|nullable|string|max:150',
+            'business_unit_id' => 'nullable|integer|exists:business_units,id',
+            'reason' => 'nullable|string|max:255',
+        ]);
+
+        $buId = !empty($validated['business_unit_id']) ? (int) $validated['business_unit_id'] : null;
+        $reason = !empty($validated['reason']) ? trim((string) $validated['reason']) : null;
+
+        if ($validated['rule_type'] === EcommerceProductExclusion::TYPE_KEYWORD) {
+            $keyword = trim((string) ($validated['keyword'] ?? ''));
+            $matchField = $validated['match_field'] ?: 'name';
+
+            if ($keyword === '') {
+                throw ValidationException::withMessages(['keyword' => 'Kata kunci pengecualian wajib diisi.']);
+            }
+
+            $exists = EcommerceProductExclusion::query()
+                ->where('rule_type', EcommerceProductExclusion::TYPE_KEYWORD)
+                ->where('match_field', $matchField)
+                ->whereRaw('LOWER(keyword) = ?', [mb_strtolower($keyword)])
+                ->when($buId === null, fn ($q) => $q->whereNull('business_unit_id'), fn ($q) => $q->where('business_unit_id', $buId))
+                ->exists();
+
+            if ($exists) {
+                throw ValidationException::withMessages(['keyword' => "Aturan keyword '{$keyword}' untuk filter tersebut sudah ada."]);
+            }
+
+            $exclusion = EcommerceProductExclusion::create([
+                'rule_type' => EcommerceProductExclusion::TYPE_KEYWORD,
+                'business_unit_id' => $buId,
+                'match_field' => $matchField,
+                'keyword' => $keyword,
+                'reason' => $reason ?: "Kecualikan otomatis keyword '{$keyword}'",
+                'is_active' => true,
+                'created_by' => Auth::id(),
+            ]);
+
+            $msg = "Aturan pengecualian keyword '{$keyword}' berhasil ditambahkan.";
+        } else {
+            $productId = (int) $validated['product_accurate_id'];
+            $existing = EcommerceProductExclusion::query()
+                ->where('rule_type', EcommerceProductExclusion::TYPE_PRODUCT)
+                ->where('product_accurate_id', $productId)
+                ->when($buId === null, fn ($q) => $q->whereNull('business_unit_id'), fn ($q) => $q->where('business_unit_id', $buId))
+                ->first();
+
+            if ($existing) {
+                $existing->update([
+                    'is_active' => true,
+                    'reason' => $reason ?: $existing->reason,
+                ]);
+                $exclusion = $existing;
+            } else {
+                $exclusion = EcommerceProductExclusion::create([
+                    'rule_type' => EcommerceProductExclusion::TYPE_PRODUCT,
+                    'business_unit_id' => $buId,
+                    'product_accurate_id' => $productId,
+                    'match_field' => 'name',
+                    'reason' => $reason ?: 'Disembunyikan dari katalog Web/App',
+                    'is_active' => true,
+                    'created_by' => Auth::id(),
+                ]);
+            }
+
+            $msg = 'Produk berhasil disembunyikan dari katalog Web/App.';
+        }
+
+        EcommerceCatalogExclusionService::clearCache();
+
+        if ($request->wantsJson() && !$request->header('X-Inertia')) {
+            return response()->json([
+                'success' => true,
+                'message' => $msg,
+                'exclusion' => $exclusion,
+            ]);
+        }
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    /**
+     * Toggle 1-klik sembunyikan / tampilkan kembali 1 SKU produk dari halaman /crm/products.
+     */
+    public function toggleProductExclusion(Request $request, ProductAccurate $product): RedirectResponse|JsonResponse
+    {
+        $productBuId = $product->business_unit_id ? (int) $product->business_unit_id : null;
+
+        $activeDirect = EcommerceProductExclusion::query()
+            ->where('rule_type', EcommerceProductExclusion::TYPE_PRODUCT)
+            ->where('product_accurate_id', $product->id)
+            ->where('is_active', true)
+            ->where(function ($q) use ($productBuId) {
+                $q->whereNull('business_unit_id');
+                if ($productBuId !== null) {
+                    $q->orWhere('business_unit_id', $productBuId);
+                }
+            })
+            ->get();
+
+        if ($activeDirect->isNotEmpty()) {
+            foreach ($activeDirect as $rule) {
+                $rule->delete();
+            }
+            $isExcluded = false;
+            $msg = "Produk '{$product->name}' ditampilkan kembali di katalog Web/App.";
+        } else {
+            $inactiveRule = EcommerceProductExclusion::query()
+                ->where('rule_type', EcommerceProductExclusion::TYPE_PRODUCT)
+                ->where('product_accurate_id', $product->id)
+                ->whereNull('business_unit_id')
+                ->first();
+
+            $reason = trim((string) $request->input('reason', ''));
+            if ($inactiveRule) {
+                $inactiveRule->update([
+                    'is_active' => true,
+                    'reason' => $reason !== '' ? $reason : ($inactiveRule->reason ?: 'Disembunyikan dari katalog Web/App'),
+                ]);
+            } else {
+                EcommerceProductExclusion::create([
+                    'rule_type' => EcommerceProductExclusion::TYPE_PRODUCT,
+                    'business_unit_id' => null,
+                    'product_accurate_id' => $product->id,
+                    'match_field' => 'name',
+                    'reason' => $reason !== '' ? $reason : 'Disembunyikan dari katalog Web/App',
+                    'is_active' => true,
+                    'created_by' => Auth::id(),
+                ]);
+            }
+
+            $isExcluded = true;
+            $msg = "Produk '{$product->name}' disembunyikan dari katalog Web/App.";
+        }
+
+        EcommerceCatalogExclusionService::clearCache();
+
+        if ($request->wantsJson() && !$request->header('X-Inertia')) {
+            return response()->json([
+                'success' => true,
+                'is_excluded' => $isExcluded,
+                'message' => $msg,
+            ]);
+        }
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    /**
+     * Aktifkan / nonaktifkan aturan pengecualian tanpa menghapus data.
+     */
+    public function toggleExclusion(Request $request, EcommerceProductExclusion $exclusion): RedirectResponse|JsonResponse
+    {
+        $exclusion->update(['is_active' => !$exclusion->is_active]);
+        EcommerceCatalogExclusionService::clearCache();
+
+        $msg = $exclusion->is_active
+            ? 'Aturan pengecualian diaktifkan.'
+            : 'Aturan pengecualian dinonaktifkan sementara.';
+
+        if ($request->wantsJson() && !$request->header('X-Inertia')) {
+            return response()->json([
+                'success' => true,
+                'is_active' => (bool) $exclusion->is_active,
+                'message' => $msg,
+            ]);
+        }
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    /**
+     * Hapus permanen satu aturan pengecualian.
+     */
+    public function destroyExclusion(Request $request, EcommerceProductExclusion $exclusion): RedirectResponse|JsonResponse
+    {
+        $exclusion->delete();
+        EcommerceCatalogExclusionService::clearCache();
+
+        $msg = 'Aturan pengecualian berhasil dihapus.';
+
+        if ($request->wantsJson() && !$request->header('X-Inertia')) {
+            return response()->json([
+                'success' => true,
+                'message' => $msg,
             ]);
         }
 

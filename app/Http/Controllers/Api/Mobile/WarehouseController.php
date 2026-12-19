@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Mobile;
 
 use App\Http\Controllers\Controller;
 use App\Models\ProductAccurate;
+use App\Services\EcommerceCatalogExclusionService;
 use App\Services\OnlineStockService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -12,10 +13,14 @@ use Illuminate\Support\Facades\DB;
 class WarehouseController extends Controller
 {
     protected OnlineStockService $onlineStockService;
+    protected EcommerceCatalogExclusionService $catalogExclusionService;
 
-    public function __construct(OnlineStockService $onlineStockService)
-    {
+    public function __construct(
+        OnlineStockService $onlineStockService,
+        ?EcommerceCatalogExclusionService $catalogExclusionService = null
+    ) {
         $this->onlineStockService = $onlineStockService;
+        $this->catalogExclusionService = $catalogExclusionService ?? app(EcommerceCatalogExclusionService::class);
     }
 
     /**
@@ -51,7 +56,7 @@ class WarehouseController extends Controller
         $productCounts = [];
         if ($withProductCount && $warehouses->isNotEmpty()) {
             $whIds = $warehouses->pluck('id')->map(fn($id) => (int) $id)->all();
-            $rows = DB::table('warehouse_stocks as ws')
+            $rowsQuery = DB::table('warehouse_stocks as ws')
                 ->join('product_accurates as pa', 'pa.id', '=', 'ws.variant_id')
                 ->whereIn('ws.warehouse_id', $whIds)
                 ->whereIn('ws.variant_type', [
@@ -65,7 +70,11 @@ class WarehouseController extends Controller
                     $q->whereNull('pa.is_addon')
                       ->orWhere('pa.is_addon', false)
                       ->orWhere('pa.is_addon', 0);
-                })
+                });
+
+            $this->catalogExclusionService->applyToProductQuery($rowsQuery, 'pa');
+
+            $rows = $rowsQuery
                 ->selectRaw('ws.warehouse_id, COUNT(DISTINCT ws.variant_id) as product_count')
                 ->groupBy('ws.warehouse_id')
                 ->get();

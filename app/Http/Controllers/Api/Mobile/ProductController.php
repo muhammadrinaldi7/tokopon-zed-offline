@@ -11,6 +11,7 @@ use App\Models\ProductAccurate;
 use App\Models\ProductSerialNumber;
 use App\Models\SellPhone;
 use App\Models\Warehouse;
+use App\Services\EcommerceCatalogExclusionService;
 use App\Services\OnlineStockService;
 use App\Services\SecondUnitShowcaseService;
 use App\Services\SettingService;
@@ -27,6 +28,7 @@ class ProductController extends Controller
 {
     protected OnlineStockService $onlineStockService;
     protected SecondUnitShowcaseService $secondUnitService;
+    protected EcommerceCatalogExclusionService $catalogExclusionService;
     protected static ?bool $hasFlashSaleTables = null;
 
     protected const VARIANT_TYPES = [
@@ -37,10 +39,12 @@ class ProductController extends Controller
 
     public function __construct(
         OnlineStockService $onlineStockService,
-        SecondUnitShowcaseService $secondUnitService
+        SecondUnitShowcaseService $secondUnitService,
+        ?EcommerceCatalogExclusionService $catalogExclusionService = null
     ) {
         $this->onlineStockService = $onlineStockService;
         $this->secondUnitService = $secondUnitService;
+        $this->catalogExclusionService = $catalogExclusionService ?? app(EcommerceCatalogExclusionService::class);
     }
 
     /**
@@ -509,6 +513,13 @@ class ProductController extends Controller
             ], 404);
         }
 
+        if ($this->catalogExclusionService->isProductExcluded($product)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Produk ini tidak tersedia untuk e-commerce.',
+            ], 404);
+        }
+
         // Validasi kurasi kategori & merek aktif untuk Unit Usaha produk ini
         if ($product->business_unit_id) {
             $cats = $this->getActiveCategoriesForBu($product->business_unit_id);
@@ -750,6 +761,13 @@ class ProductController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Produk tidak ditemukan.',
+            ], 404);
+        }
+
+        if ($this->catalogExclusionService->isProductExcluded($product)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Produk ini tidak tersedia untuk e-commerce.',
             ], 404);
         }
 
@@ -1154,6 +1172,13 @@ class ProductController extends Controller
             ], 404);
         }
 
+        if ($this->catalogExclusionService->isProductExcluded($product)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unit ini tidak tersedia untuk e-commerce.',
+            ], 404);
+        }
+
         if ($product->businessUnit && (!$product->businessUnit->is_active || !$product->businessUnit->is_visible_mobile)) {
             return response()->json([
                 'success' => false,
@@ -1367,6 +1392,9 @@ class ProductController extends Controller
 
         // 4. Kurasi Kategori & Merek Aktif per Unit Usaha
         $this->applyCurationFilters($query, $filters['business_unit_ids']);
+
+        // 4.1 Pengecualian Katalog E-Commerce (SKU spesifik & keyword, mis. BUNDLING)
+        $this->catalogExclusionService->applyToProductQuery($query, 'product_accurates');
 
         // 5. Tokenized Multi-Word Search (misal: "iphone 13 128" cocok ke "HP 2ND IPHONE 13 - 128GB - MIDNIGHT")
         if ($filters['search'] !== '' && !in_array('search', $excludeKeys, true)) {
