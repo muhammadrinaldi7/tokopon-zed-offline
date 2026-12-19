@@ -12,6 +12,7 @@ use App\Support\InputSanitizer;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -55,6 +56,101 @@ class ChatController extends Controller
     }
 
     /**
+     * Cek apakah kolom guest_device_id sudah tersedia pada tabel conversations.
+     */
+    protected function hasGuestDeviceIdColumn(): bool
+    {
+        return Schema::hasTable('conversations') && Schema::hasColumn('conversations', 'guest_device_id');
+    }
+
+    /**
+     * Ekstrak & validasi identitas browser persisten (guest_device_id) untuk deduplikasi sesi guest.
+     */
+    protected function extractGuestDeviceId(Request $request): ?string
+    {
+        $raw = trim((string) (
+            $request->input('guest_device_id')
+            ?: $request->input('device_id')
+            ?: $request->input('client_id')
+            ?: $request->header('X-Guest-Device-Id')
+            ?: ''
+        ));
+
+        if ($raw === '' || strlen($raw) < 24 || strlen($raw) > 120) {
+            return null;
+        }
+
+        return preg_match('/^[A-Za-z0-9._:-]{24,120}$/', $raw) === 1 ? $raw : null;
+    }
+
+    /**
+     * Kunci fingerprint sementara (IP + User-Agent) hanya untuk reuse sesi kosong tanpa kebocoran data.
+     */
+    protected function buildEmptySessionFingerprintKey(Request $request): ?string
+    {
+        $ip = trim((string) $request->ip());
+        $ua = mb_substr(trim((string) $request->userAgent()), 0, 255);
+
+        if ($ip === '' && $ua === '') {
+            return null;
+        }
+
+        return 'chat:guest_empty_fp:' . hash('sha256', $ip . '|' . $ua);
+    }
+
+    /**
+     * Cari sesi guest kosong yang aman untuk di-reuse (zero-leak: belum ada pesan tamu, balasan CS manusia, atau nomor HP).
+     */
+    protected function findReusableEmptyGuestConversation(string $fpKey): ?Conversation
+    {
+        $convId = Cache::get($fpKey);
+        if (!$convId) {
+            return null;
+        }
+
+        $conv = Conversation::find((int) $convId);
+        if (
+            !$conv
+            || $conv->user_id !== null
+            || $conv->status !== 'open'
+            || !empty($conv->guest_phone)
+        ) {
+            Cache::forget($fpKey);
+
+            return null;
+        }
+
+        $hasUserMessages = $conv->messages()
+            ->whereIn('sender_type', ['guest', 'customer'])
+            ->exists();
+
+        $hasHumanCsMessages = $conv->messages()
+            ->where('sender_type', 'cs')
+            ->whereNotNull('user_id')
+            ->exists();
+
+        if ($hasUserMessages || $hasHumanCsMessages) {
+            Cache::forget($fpKey);
+
+            return null;
+        }
+
+        return $conv;
+    }
+
+    /**
+     * Jalankan inisialisasi percakapan di dalam atomic cache lock untuk mencegah race-condition double-create.
+     */
+    protected function runWithInitLock(string $lockKey, callable $callback)
+    {
+        try {
+            return Cache::lock($lockKey, 10)->block(5, $callback);
+        } catch (\Throwable $e) {
+            return $callback();
+        }
+    }
+
+    /**
      * Memulai atau memuat sesi percakapan (Mendukung Customer Login & Guest Chat).
      */
     public function initConversation(Request $request): JsonResponse
@@ -63,6 +159,10 @@ class ChatController extends Controller
         $rawGuestToken = trim((string) ($request->input('guest_token') ?: $request->header('X-Guest-Token') ?: ''));
         // Tolak guest_token lemah/pendek buatan klien (harus >= 24 karakter agar tidak mudah ditebak)
         $guestToken = strlen($rawGuestToken) >= 24 ? $rawGuestToken : null;
+        $guestDeviceId = $this->extractGuestDeviceId($request);
+        $forceNew = $request->boolean('force_new', false);
+        $hasGuestDeviceCol = $this->hasGuestDeviceIdColumn();
+        $fpKey = $this->buildEmptySessionFingerprintKey($request);
 
         $rawGuestName = $request->input('guest_name');
         if (InputSanitizer::containsHtmlOrScript($rawGuestName)) {
@@ -107,6 +207,7 @@ class ChatController extends Controller
         ], fn ($v) => $v !== null);
 
         $conversation = null;
+        $isReused = false;
 
         // 1. Skenario Customer Login
         if ($user) {
@@ -114,123 +215,250 @@ class ChatController extends Controller
                 $user->update(['push_token' => $pushToken]);
             }
 
-            // Jika user sebelumnya memiliki sesi guest yang masih open, otomatis klaim percakapan tersebut
-            if ($guestToken) {
-                $guestConversation = Conversation::where('guest_token', $guestToken)
-                    ->whereNull('user_id')
-                    ->where('status', 'open')
-                    ->latest()
-                    ->first();
+            [$conversation, $isReused] = $this->runWithInitLock(
+                'chat:init:user:' . $user->id,
+                function () use (
+                    $user,
+                    $guestToken,
+                    $guestDeviceId,
+                    $hasGuestDeviceCol,
+                    $businessUnitId,
+                    $productAccurateId,
+                    $productSerialNumberId,
+                    $hasConvSnCol,
+                    $pushToken,
+                    $attributionData,
+                    $fpKey
+                ) {
+                    $conv = null;
+                    $reused = false;
 
-                if ($guestConversation) {
-                    $guestConversation->update(['user_id' => $user->id]);
-                    $conversation = $guestConversation;
-                }
-            }
+                    // Jika user sebelumnya memiliki sesi guest yang masih open, otomatis klaim percakapan tersebut
+                    if ($guestToken) {
+                        $guestConversation = Conversation::where('guest_token', $guestToken)
+                            ->whereNull('user_id')
+                            ->where('status', 'open')
+                            ->latest('id')
+                            ->first();
 
-            if (!$conversation) {
-                $conversation = Conversation::where('user_id', $user->id)
-                    ->where('status', 'open')
-                    ->latest()
-                    ->first();
-            }
-
-            if (!$conversation) {
-                $conversation = Conversation::create(array_merge([
-                    'user_id' => $user->id,
-                    'guest_token' => $guestToken,
-                    'business_unit_id' => $businessUnitId,
-                    'product_accurate_id' => $productAccurateId,
-                    ...($hasConvSnCol ? ['product_serial_number_id' => $productSerialNumberId] : []),
-                    'push_token' => $pushToken,
-                    'status' => 'open',
-                ], $attributionData));
-                $this->sendAutoGreeting($conversation);
-            } else {
-                $updateData = [];
-                // Update konteks produk/unit jika ada pertanyaan tentang produk atau IMEI baru
-                if ($productAccurateId && $conversation->product_accurate_id != $productAccurateId) {
-                    $updateData['product_accurate_id'] = $productAccurateId;
-                    if ($hasConvSnCol && $productSerialNumberId === null) {
-                        $updateData['product_serial_number_id'] = null;
+                        if ($guestConversation) {
+                            $claimData = ['user_id' => $user->id];
+                            if ($hasGuestDeviceCol && $guestDeviceId && $guestConversation->guest_device_id !== $guestDeviceId) {
+                                $claimData['guest_device_id'] = $guestDeviceId;
+                            }
+                            $guestConversation->update($claimData);
+                            $conv = $guestConversation;
+                            $reused = true;
+                        }
                     }
-                }
-                if ($hasConvSnCol && $productSerialNumberId && $conversation->product_serial_number_id != $productSerialNumberId) {
-                    $updateData['product_serial_number_id'] = $productSerialNumberId;
-                }
-                if ($businessUnitId && $conversation->business_unit_id != $businessUnitId) {
-                    $updateData['business_unit_id'] = $businessUnitId;
-                }
-                if (!empty($pushToken) && $conversation->push_token !== $pushToken) {
-                    $updateData['push_token'] = $pushToken;
-                }
-                foreach ($attributionData as $k => $v) {
-                    if (empty($conversation->{$k})) {
-                        $updateData[$k] = $v;
+
+                    // Fallback klaim sesi guest open menggunakan guest_device_id persisten browser
+                    if (!$conv && $guestDeviceId && $hasGuestDeviceCol) {
+                        $guestConversation = Conversation::where('guest_device_id', $guestDeviceId)
+                            ->whereNull('user_id')
+                            ->where('status', 'open')
+                            ->latest('id')
+                            ->first();
+
+                        if ($guestConversation) {
+                            $guestConversation->update(['user_id' => $user->id]);
+                            $conv = $guestConversation;
+                            $reused = true;
+                        }
                     }
+
+                    if ($reused && $fpKey && (int) Cache::get($fpKey) === (int) $conv?->id) {
+                        Cache::forget($fpKey);
+                    }
+
+                    if (!$conv) {
+                        $conv = Conversation::where('user_id', $user->id)
+                            ->where('status', 'open')
+                            ->latest('id')
+                            ->first();
+                        $reused = $conv !== null;
+                    }
+
+                    if (!$conv) {
+                        $conv = Conversation::create(array_merge([
+                            'user_id' => $user->id,
+                            'guest_token' => $guestToken,
+                            ...($hasGuestDeviceCol && $guestDeviceId ? ['guest_device_id' => $guestDeviceId] : []),
+                            'business_unit_id' => $businessUnitId,
+                            'product_accurate_id' => $productAccurateId,
+                            ...($hasConvSnCol ? ['product_serial_number_id' => $productSerialNumberId] : []),
+                            'push_token' => $pushToken,
+                            'status' => 'open',
+                        ], $attributionData));
+                        $this->sendAutoGreeting($conv);
+                    } else {
+                        $updateData = [];
+                        // Update konteks produk/unit jika ada pertanyaan tentang produk atau IMEI baru
+                        if ($productAccurateId && $conv->product_accurate_id != $productAccurateId) {
+                            $updateData['product_accurate_id'] = $productAccurateId;
+                            if ($hasConvSnCol && $productSerialNumberId === null) {
+                                $updateData['product_serial_number_id'] = null;
+                            }
+                        }
+                        if ($hasConvSnCol && $productSerialNumberId && $conv->product_serial_number_id != $productSerialNumberId) {
+                            $updateData['product_serial_number_id'] = $productSerialNumberId;
+                        }
+                        if ($businessUnitId && $conv->business_unit_id != $businessUnitId) {
+                            $updateData['business_unit_id'] = $businessUnitId;
+                        }
+                        if (!empty($pushToken) && $conv->push_token !== $pushToken) {
+                            $updateData['push_token'] = $pushToken;
+                        }
+                        if ($hasGuestDeviceCol && $guestDeviceId && $conv->guest_device_id !== $guestDeviceId) {
+                            $updateData['guest_device_id'] = $guestDeviceId;
+                        }
+                        foreach ($attributionData as $k => $v) {
+                            if (empty($conv->{$k})) {
+                                $updateData[$k] = $v;
+                            }
+                        }
+                        if (!empty($updateData)) {
+                            $conv->update($updateData);
+                        }
+                    }
+
+                    return [$conv, $reused];
                 }
-                if (!empty($updateData)) {
-                    $conversation->update($updateData);
-                }
-            }
-        } 
+            );
+        }
         // 2. Skenario Guest Chat (Tanpa Login)
         else {
-            if ($guestToken) {
-                // Guest HANYA boleh mengakses sesi guest yang belum diklaim oleh user login (whereNull user_id)
-                $conversation = Conversation::where('guest_token', $guestToken)
-                    ->whereNull('user_id')
-                    ->first();
-            }
+            $lockSeed = $guestToken
+                ? 'gt:' . hash('sha256', $guestToken)
+                : ($guestDeviceId
+                    ? 'dev:' . hash('sha256', $guestDeviceId)
+                    : (!empty($pushToken)
+                        ? 'push:' . hash('sha256', (string) $pushToken)
+                        : ($fpKey ? 'fp:' . hash('sha256', $fpKey) : 'anon')));
 
-            // Pengaman deduplikasi: jika guest_token kosong/baru tetapi perangkat mengirim push_token yang sama
-            // dan masih memiliki sesi guest open dalam 24 jam terakhir, reuse percakapan tersebut
-            if (!$conversation && !empty($pushToken)) {
-                $conversation = Conversation::where('push_token', $pushToken)
-                    ->whereNull('user_id')
-                    ->where('status', 'open')
-                    ->where('created_at', '>=', now()->subDay())
-                    ->latest()
-                    ->first();
-            }
+            [$conversation, $isReused] = $this->runWithInitLock(
+                'chat:init:' . $lockSeed,
+                function () use (
+                    $guestToken,
+                    $guestDeviceId,
+                    $hasGuestDeviceCol,
+                    $forceNew,
+                    $guestName,
+                    $guestPhone,
+                    $pushToken,
+                    $businessUnitId,
+                    $productAccurateId,
+                    $productSerialNumberId,
+                    $hasConvSnCol,
+                    $attributionData,
+                    $fpKey
+                ) {
+                    $conv = null;
 
-            if (!$conversation) {
-                // Selalu generate token kriptografis acak di server (jangan pernah terima token buatan klien yang belum terdaftar)
-                $serverGuestToken = 'guest_' . bin2hex(random_bytes(24));
-                $conversation = Conversation::create(array_merge([
-                    'guest_token' => $serverGuestToken,
-                    'guest_name' => $guestName ?: 'Tamu Mobile',
-                    'guest_phone' => $guestPhone,
-                    'push_token' => $pushToken,
-                    'business_unit_id' => $businessUnitId,
-                    'product_accurate_id' => $productAccurateId,
-                    ...($hasConvSnCol ? ['product_serial_number_id' => $productSerialNumberId] : []),
-                    'status' => 'open',
-                ], $attributionData));
-                $this->sendAutoGreeting($conversation);
-            } else {
-                $updateData = [];
-                if ($guestName && $conversation->guest_name !== $guestName) $updateData['guest_name'] = $guestName;
-                if ($guestPhone && $conversation->guest_phone !== $guestPhone) $updateData['guest_phone'] = $guestPhone;
-                if (!empty($pushToken) && $conversation->push_token !== $pushToken) $updateData['push_token'] = $pushToken;
-                if ($productAccurateId) {
-                    $updateData['product_accurate_id'] = $productAccurateId;
-                    if ($hasConvSnCol) {
+                    // Priority 1: guest_token resmi server (HANYA sesi guest yang belum diklaim user login)
+                    if ($guestToken) {
+                        $conv = Conversation::where('guest_token', $guestToken)
+                            ->whereNull('user_id')
+                            ->latest('id')
+                            ->first();
+
+                        if ($conv && $conv->status === 'closed' && $forceNew) {
+                            $conv = null;
+                        }
+                    }
+
+                    // Priority 2: Identitas browser persisten (guest_device_id) untuk sesi guest yang masih open
+                    if (!$conv && !$forceNew && $guestDeviceId && $hasGuestDeviceCol) {
+                        $conv = Conversation::where('guest_device_id', $guestDeviceId)
+                            ->whereNull('user_id')
+                            ->where('status', 'open')
+                            ->latest('id')
+                            ->first();
+                    }
+
+                    // Priority 3: Fallback perangkat Mobile Expo (push_token) dalam 24 jam terakhir
+                    if (!$conv && !$forceNew && !empty($pushToken)) {
+                        $conv = Conversation::where('push_token', $pushToken)
+                            ->whereNull('user_id')
+                            ->where('status', 'open')
+                            ->where('created_at', '>=', now()->subDay())
+                            ->latest('id')
+                            ->first();
+                    }
+
+                    // Priority 4: Reuse sesi kosong (zero-leak: tanpa pesan tamu/CS manusia/no HP) saat FE belum kirim token
+                    if (!$conv && !$forceNew && !$guestToken && !$guestDeviceId && empty($pushToken) && $fpKey) {
+                        $conv = $this->findReusableEmptyGuestConversation($fpKey);
+                    }
+
+                    if (!$conv) {
+                        // Selalu generate token kriptografis acak di server (jangan pernah terima token buatan klien yang belum terdaftar)
+                        $serverGuestToken = 'guest_' . bin2hex(random_bytes(24));
+                        $resolvedDeviceId = $guestDeviceId ?: ('dev_' . bin2hex(random_bytes(24)));
+
+                        $conv = Conversation::create(array_merge([
+                            'guest_token' => $serverGuestToken,
+                            ...($hasGuestDeviceCol ? ['guest_device_id' => $resolvedDeviceId] : []),
+                            'guest_name' => $guestName ?: 'Tamu Mobile',
+                            'guest_phone' => $guestPhone,
+                            'push_token' => $pushToken,
+                            'business_unit_id' => $businessUnitId,
+                            'product_accurate_id' => $productAccurateId,
+                            ...($hasConvSnCol ? ['product_serial_number_id' => $productSerialNumberId] : []),
+                            'status' => 'open',
+                        ], $attributionData));
+                        $this->sendAutoGreeting($conv);
+
+                        if ($fpKey && empty($guestPhone)) {
+                            Cache::put($fpKey, $conv->id, now()->addMinutes(30));
+                        }
+
+                        return [$conv, false];
+                    }
+
+                    $updateData = [];
+                    if ($conv->status === 'closed') {
+                        $updateData['status'] = 'open';
+                    }
+                    if ($guestName && $conv->guest_name !== $guestName) {
+                        $updateData['guest_name'] = $guestName;
+                    }
+                    if ($guestPhone && $conv->guest_phone !== $guestPhone) {
+                        $updateData['guest_phone'] = $guestPhone;
+                    }
+                    if (!empty($pushToken) && $conv->push_token !== $pushToken) {
+                        $updateData['push_token'] = $pushToken;
+                    }
+                    if ($hasGuestDeviceCol && $guestDeviceId && $conv->guest_device_id !== $guestDeviceId) {
+                        $updateData['guest_device_id'] = $guestDeviceId;
+                    }
+                    if ($productAccurateId) {
+                        $updateData['product_accurate_id'] = $productAccurateId;
+                        if ($hasConvSnCol) {
+                            $updateData['product_serial_number_id'] = $productSerialNumberId;
+                        }
+                    } elseif ($hasConvSnCol && $productSerialNumberId) {
                         $updateData['product_serial_number_id'] = $productSerialNumberId;
                     }
-                } elseif ($hasConvSnCol && $productSerialNumberId) {
-                    $updateData['product_serial_number_id'] = $productSerialNumberId;
-                }
-                if ($businessUnitId && $conversation->business_unit_id != $businessUnitId) $updateData['business_unit_id'] = $businessUnitId;
-                foreach ($attributionData as $k => $v) {
-                    if (empty($conversation->{$k})) {
-                        $updateData[$k] = $v;
+                    if ($businessUnitId && $conv->business_unit_id != $businessUnitId) {
+                        $updateData['business_unit_id'] = $businessUnitId;
                     }
+                    foreach ($attributionData as $k => $v) {
+                        if (empty($conv->{$k})) {
+                            $updateData[$k] = $v;
+                        }
+                    }
+                    if (!empty($updateData)) {
+                        $conv->update($updateData);
+                    }
+
+                    if ($fpKey && !empty($conv->guest_phone) && (int) Cache::get($fpKey) === (int) $conv->id) {
+                        Cache::forget($fpKey);
+                    }
+
+                    return [$conv, true];
                 }
-                if (!empty($updateData)) {
-                    $conversation->update($updateData);
-                }
-            }
+            );
         }
 
         // Auto-Create / sinkronkan kartu CRM Lead (tahap New Lead) secara otomatis
@@ -263,8 +491,11 @@ class ChatController extends Controller
             'data' => [
                 'conversation_id' => $conversation->id,
                 'guest_token' => $conversation->guest_token,
+                'guest_device_id' => $hasGuestDeviceCol ? $conversation->guest_device_id : null,
                 'guest_name' => $conversation->guest_name,
+                'guest_phone' => $conversation->guest_phone,
                 'status' => $conversation->status,
+                'is_reused' => (bool) $isReused,
                 'product_context' => $productInfo,
                 'product' => $productInfo,
             ]
@@ -470,6 +701,10 @@ class ChatController extends Controller
 
         // Auto-Spawn Peluang Baru (Multi-Closing) jika customer/guest chat lagi melewati Smart Cooldown dinamis
         if (in_array($senderType, ['customer', 'guest'], true)) {
+            if ($senderType === 'guest' && ($fpKey = $this->buildEmptySessionFingerprintKey($request))) {
+                Cache::forget($fpKey);
+            }
+
             try {
                 app(\App\Services\CrmPipelineService::class)->handleCustomerMessageForRepeatLead($conversation);
             } catch (\Throwable $e) {
@@ -692,6 +927,10 @@ class ChatController extends Controller
         }
 
         $conversation->update($updates);
+
+        if ($fpKey = $this->buildEmptySessionFingerprintKey($request)) {
+            Cache::forget($fpKey);
+        }
 
         try {
             app(\App\Services\CrmPipelineService::class)->syncLeadFromConversation($conversation);

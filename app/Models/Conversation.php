@@ -17,6 +17,7 @@ class Conversation extends Model
         'status',
         'business_unit_id',
         'guest_token',
+        'guest_device_id',
         'guest_name',
         'guest_phone',
         'push_token',
