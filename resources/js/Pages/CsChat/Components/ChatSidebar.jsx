@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { router } from '@inertiajs/react';
-import { Search, X, Loader2, Store, Tag, Clock, ArrowUpDown } from 'lucide-react';
+import { Search, X, Loader2, Store, Tag, Clock, ArrowUpDown, Trash2 } from 'lucide-react';
 
 const formatWaitLabel = (minutes) => {
     if (minutes < 1) return '<1m';
@@ -19,6 +19,8 @@ export default function ChatSidebar({
     queueCounts = {},
     filters = {},
     onSelectChat,
+    canClearChat = false,
+    onOpenBulkClear,
 }) {
     const [searchTerm, setSearchTerm] = useState(filters?.search || '');
     const [isSearching, setIsSearching] = useState(false);
@@ -140,29 +142,41 @@ export default function ChatSidebar({
         <aside className="w-full bg-white flex flex-col shrink-0 h-full overflow-hidden">
             {/* Header Filter Area: Search + 3 Segmented Queue Tabs + 2 Compact Dropdowns (Zero Horizontal Scroll) */}
             <div className="p-3 border-b border-slate-200/80 bg-white space-y-2 shrink-0">
-                {/* Search Input */}
-                <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                        type="text"
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        placeholder="Cari nama, no HP, produk..."
-                        className="w-full pl-8 pr-7 py-1.5 bg-slate-100/90 border border-transparent rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30 transition-all outline-none"
-                    />
-                    {isSearching ? (
-                        <Loader2 className="w-3.5 h-3.5 text-indigo-500 animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
-                    ) : (
-                        searchTerm && (
-                            <button
-                                type="button"
-                                onClick={clearSearch}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
-                                title="Hapus pencarian"
-                            >
-                                <X className="w-3.5 h-3.5" />
-                            </button>
-                        )
+                {/* Search Input + Bulk Clear Button (Permission-Gated) */}
+                <div className="flex items-center gap-1.5">
+                    <div className="relative flex-1 min-w-0">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                            type="text"
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            placeholder="Cari nama, no HP, produk..."
+                            className="w-full pl-8 pr-7 py-1.5 bg-slate-100/90 border border-transparent rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30 transition-all outline-none"
+                        />
+                        {isSearching ? (
+                            <Loader2 className="w-3.5 h-3.5 text-indigo-500 animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
+                        ) : (
+                            searchTerm && (
+                                <button
+                                    type="button"
+                                    onClick={clearSearch}
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                                    title="Hapus pencarian"
+                                >
+                                    <X className="w-3.5 h-3.5" />
+                                </button>
+                            )
+                        )}
+                    </div>
+                    {canClearChat && (
+                        <button
+                            type="button"
+                            onClick={onOpenBulkClear}
+                            className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 transition-colors shrink-0 cursor-pointer"
+                            title="Bersihkan Chat (Bulk)"
+                        >
+                            <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                     )}
                 </div>
 

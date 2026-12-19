@@ -3,9 +3,15 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Schema;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 class Conversation extends Model
 {
+    public const PERMISSION_CLEAR_CHAT = 'clear-cs-chat';
+
     protected $fillable = [
         'user_id',
         'status',
@@ -94,5 +100,41 @@ class Conversation extends Model
             ->whereNull('read_at')
             ->whereIn('sender_type', ['customer', 'guest'])
             ->count();
+    }
+
+    /**
+     * Daftarkan permission pembersihan / penghapusan chat CS (khusus Superadmin & Admin secara default).
+     */
+    public static function ensureClearPermissionExist(): void
+    {
+        if (!Schema::hasTable('permissions')) {
+            return;
+        }
+
+        $perm = Permission::firstOrCreate([
+            'name' => self::PERMISSION_CLEAR_CHAT,
+            'guard_name' => 'web',
+        ]);
+
+        if ($perm->wasRecentlyCreated) {
+            app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+            $defaultRoles = Role::whereIn('name', ['superadmin', 'admin'])
+                ->where('guard_name', 'web')
+                ->get();
+
+            foreach ($defaultRoles as $role) {
+                $role->givePermissionTo($perm);
+            }
+        }
+    }
+
+    public static function userCanClear(?User $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        return $user->hasRole('superadmin') || $user->can(self::PERMISSION_CLEAR_CHAT);
     }
 }

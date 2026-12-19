@@ -26,6 +26,8 @@ import {
     Search,
     PhoneForwarded,
     UserPlus,
+    Eraser,
+    Trash2,
 } from 'lucide-react';
 import axios from 'axios';
 
@@ -34,7 +36,10 @@ export default function ChatStream({
     messages = [],
     quickReplies = [],
     canManageQuickReplies = false,
+    canClearChat = false,
     onOpenQuickReplyManager,
+    onOpenClearMessages,
+    onOpenDeleteConversation,
     isCrmPanelOpen = true,
     onToggleCrmPanel,
     currentUserName = 'CS',
@@ -548,6 +553,34 @@ export default function ChatStream({
                                         <Plus className="w-3.5 h-3.5" />
                                         <span>Buka Transaksi Baru</span>
                                     </button>
+                                )}
+
+                                {canClearChat && (
+                                    <>
+                                        <div className="my-1 border-t border-slate-100" />
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setIsMenuOpen(false);
+                                                onOpenClearMessages?.();
+                                            }}
+                                            className="w-full px-3 py-2 text-xs font-medium text-amber-700 hover:bg-amber-50 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                                        >
+                                            <Eraser className="w-3.5 h-3.5" />
+                                            <span>Bersihkan Isi Pesan</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setIsMenuOpen(false);
+                                                onOpenDeleteConversation?.();
+                                            }}
+                                            className="w-full px-3 py-2 text-xs font-medium text-rose-700 hover:bg-rose-50 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                                        >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                            <span>Hapus Percakapan Ini</span>
+                                        </button>
+                                    </>
                                 )}
                             </div>
                         )}

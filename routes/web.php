@@ -112,6 +112,9 @@ Route::middleware(['auth'])->group(function () {
     // ─── Modern React Inertia CRM Suite ───
     Route::prefix('crm')->name('crm.')->middleware('can:access-cs-chat')->group(function () {
         Route::get('/chat', [\App\Http\Controllers\Crm\CsChatController::class, 'index'])->name('chat');
+        Route::post('/chat/bulk-clear', [\App\Http\Controllers\Crm\CsChatController::class, 'bulkClearConversations'])->name('chat.bulk-clear');
+        Route::post('/chat/{conversation}/clear-messages', [\App\Http\Controllers\Crm\CsChatController::class, 'clearMessages'])->name('chat.clear-messages');
+        Route::delete('/chat/{conversation}', [\App\Http\Controllers\Crm\CsChatController::class, 'destroyConversation'])->name('chat.destroy');
         Route::post('/chat/{conversation}/send', [\App\Http\Controllers\Crm\CsChatController::class, 'sendMessage'])->name('chat.send');
         Route::post('/chat/{conversation}/claim', [\App\Http\Controllers\Crm\CsChatController::class, 'claim'])->name('chat.claim');
         Route::post('/chat/{conversation}/release', [\App\Http\Controllers\Crm\CsChatController::class, 'release'])->name('chat.release');

@@ -10,6 +10,7 @@ import ProductPickerModal from './Components/ProductPickerModal';
 import BuybackSimulatorModal from './Components/BuybackSimulatorModal';
 import QuickReplyManagerModal from './Components/QuickReplyManagerModal';
 import WaClosingHandoffModal from './Components/WaClosingHandoffModal';
+import ClearChatModal from './Components/ClearChatModal';
 import axios from 'axios';
 
 export default function CsChatIndex({
@@ -22,6 +23,7 @@ export default function CsChatIndex({
     lostReasons = [],
     queueCounts = {},
     canManageQuickReplies = false,
+    canClearChat = false,
     quickReplyCategories = [],
     filters = {},
     quickReplies = []
@@ -56,6 +58,7 @@ export default function CsChatIndex({
     const [isQuickReplyManagerOpen, setIsQuickReplyManagerOpen] = useState(false);
     const [isWaHandoffModalOpen, setIsWaHandoffModalOpen] = useState(false);
     const [isSendingContactRequest, setIsSendingContactRequest] = useState(false);
+    const [clearModalMode, setClearModalMode] = useState(null);
 
     const handleToggleCrmPanel = () => {
         if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
@@ -697,6 +700,8 @@ export default function CsChatIndex({
                         queueCounts={queueCounts}
                         filters={filters}
                         onSelectChat={handleSelectChat}
+                        canClearChat={canClearChat}
+                        onOpenBulkClear={() => setClearModalMode('bulk_clear')}
                     />
                 </div>
 
@@ -707,7 +712,10 @@ export default function CsChatIndex({
                         messages={activeMessages}
                         quickReplies={quickReplyList}
                         canManageQuickReplies={canManageQuickReplies}
+                        canClearChat={canClearChat}
                         onOpenQuickReplyManager={() => setIsQuickReplyManagerOpen(true)}
+                        onOpenClearMessages={() => setClearModalMode('clear_messages')}
+                        onOpenDeleteConversation={() => setClearModalMode('delete_conversation')}
                         isCrmPanelOpen={isDesktopPanelOpen}
                         onToggleCrmPanel={handleToggleCrmPanel}
                         currentUserName={auth?.user?.name || 'CS'}
@@ -906,6 +914,29 @@ export default function CsChatIndex({
                     onHandoffSent={(msg) => {
                         handleNewMessageSent(msg);
                         showChatToast('📲 Kartu Closing WhatsApp terkirim ke pelanggan.');
+                    }}
+                />
+
+                {/* 9. Modal Bersihkan / Hapus Chat (Permission: clear-cs-chat) */}
+                <ClearChatModal
+                    mode={clearModalMode}
+                    activeConv={activeConv}
+                    onClose={() => setClearModalMode(null)}
+                    onSuccess={(mode, data) => {
+                        if (mode === 'clear_messages') {
+                            setActiveMessages([]);
+                            showChatToast(data?.message || 'Isi pesan percakapan berhasil dibersihkan.');
+                        } else if (mode === 'delete_conversation') {
+                            const deletedId = activeConv?.id;
+                            setConvList((prev) => prev.filter((c) => c.id !== deletedId));
+                            setActiveConv(null);
+                            setActiveMessages([]);
+                            showChatToast(data?.message || 'Percakapan berhasil dihapus.');
+                            router.get('/crm/chat', { ...filters, active: '' }, { preserveScroll: true });
+                        } else if (mode === 'bulk_clear') {
+                            showChatToast(data?.message || 'Pembersihan chat massal selesai.');
+                            router.get('/crm/chat', { ...filters, active: '' }, { preserveScroll: true });
+                        }
                     }}
                 />
             </div>

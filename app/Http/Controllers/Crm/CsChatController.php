@@ -167,6 +167,9 @@ class CsChatController extends Controller
                 ->all();
         }
 
+        Conversation::ensureClearPermissionExist();
+        $canClearChat = Conversation::userCanClear(Auth::user());
+
         return Inertia::render('CsChat/Index', [
             'conversations' => $conversations,
             'activeConversation' => $activeConv,
@@ -177,6 +180,7 @@ class CsChatController extends Controller
             'lostReasons' => CrmLead::LOST_REASONS,
             'queueCounts' => $queueCounts,
             'canManageQuickReplies' => $canManageQuickReplies,
+            'canClearChat' => $canClearChat,
             'quickReplyCategories' => ChatQuickReply::DEFAULT_CATEGORIES,
             'filters' => [
                 'tab' => $filterTab,
@@ -1529,5 +1533,142 @@ class CsChatController extends Controller
             'maxId' => $maxId,
             'messages' => $formatted,
         ]);
+    }
+
+    /**
+     * Bersihkan seluruh isi pesan pada 1 percakapan (room & lead CRM tetap dipertahankan).
+     */
+    public function clearMessages(Conversation $conversation): JsonResponse
+    {
+        if ($denied = $this->ensureCanClearChat()) {
+            return $denied;
+        }
+
+        $deletedMessages = 0;
+
+        DB::transaction(function () use ($conversation, &$deletedMessages) {
+            Message::where('conversation_id', $conversation->id)
+                ->orderBy('id')
+                ->chunkById(200, function ($messages) use (&$deletedMessages) {
+                    foreach ($messages as $msg) {
+                        $msg->delete();
+                        $deletedMessages++;
+                    }
+                });
+        });
+
+        return response()->json([
+            'success' => true,
+            'deleted_messages' => $deletedMessages,
+            'message' => "Berhasil membersihkan {$deletedMessages} pesan pada percakapan ini.",
+        ]);
+    }
+
+    /**
+     * Hapus 1 percakapan beserta seluruh pesannya (lead CRM tetap aman karena nullOnDelete).
+     */
+    public function destroyConversation(Conversation $conversation): JsonResponse
+    {
+        if ($denied = $this->ensureCanClearChat()) {
+            return $denied;
+        }
+
+        $deletedMessages = 0;
+
+        DB::transaction(function () use ($conversation, &$deletedMessages) {
+            Message::where('conversation_id', $conversation->id)
+                ->orderBy('id')
+                ->chunkById(200, function ($messages) use (&$deletedMessages) {
+                    foreach ($messages as $msg) {
+                        $msg->delete();
+                        $deletedMessages++;
+                    }
+                });
+
+            $conversation->delete();
+        });
+
+        return response()->json([
+            'success' => true,
+            'deleted_messages' => $deletedMessages,
+            'message' => "Percakapan dan {$deletedMessages} pesan berhasil dihapus.",
+        ]);
+    }
+
+    /**
+     * Bersihkan banyak percakapan sekaligus berdasarkan cakupan (closed_only, guest_only, atau all).
+     */
+    public function bulkClearConversations(Request $request): JsonResponse
+    {
+        if ($denied = $this->ensureCanClearChat()) {
+            return $denied;
+        }
+
+        $validated = $request->validate([
+            'scope' => 'required|string|in:closed_only,guest_only,all',
+            'confirm_text' => 'nullable|string|max:50',
+        ]);
+
+        $scope = $validated['scope'];
+
+        if ($scope === 'all' && strtoupper(trim((string) ($validated['confirm_text'] ?? ''))) !== 'HAPUS') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Untuk menghapus seluruh percakapan, ketik HAPUS sebagai konfirmasi.',
+            ], 422);
+        }
+
+        $deletedConversations = 0;
+        $deletedMessages = 0;
+
+        DB::transaction(function () use ($scope, &$deletedConversations, &$deletedMessages) {
+            $query = Conversation::query()->orderBy('id');
+
+            if ($scope === 'closed_only') {
+                $query->where(function ($q) {
+                    $q->where('status', 'closed')
+                        ->orWhereIn('closing_status', ['won', 'lost']);
+                });
+            } elseif ($scope === 'guest_only') {
+                $query->whereNull('user_id');
+            }
+
+            $query->chunkById(100, function ($conversations) use (&$deletedConversations, &$deletedMessages) {
+                foreach ($conversations as $conv) {
+                    Message::where('conversation_id', $conv->id)
+                        ->orderBy('id')
+                        ->chunkById(200, function ($messages) use (&$deletedMessages) {
+                            foreach ($messages as $msg) {
+                                $msg->delete();
+                                $deletedMessages++;
+                            }
+                        });
+
+                    $conv->delete();
+                    $deletedConversations++;
+                }
+            });
+        });
+
+        return response()->json([
+            'success' => true,
+            'deleted_conversations' => $deletedConversations,
+            'deleted_messages' => $deletedMessages,
+            'message' => "Berhasil menghapus {$deletedConversations} percakapan dan {$deletedMessages} pesan.",
+        ]);
+    }
+
+    protected function ensureCanClearChat(): ?JsonResponse
+    {
+        Conversation::ensureClearPermissionExist();
+
+        if (!Conversation::userCanClear(Auth::user())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Anda tidak memiliki izin (clear-cs-chat) untuk membersihkan chat.',
+            ], 403);
+        }
+
+        return null;
     }
 }
