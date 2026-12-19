@@ -31,8 +31,8 @@ class ProductCurationController extends Controller
     {
         $search = $request->input('search', '');
         $selectedBu = $request->input('bu', null);
-        $selectedCategory = $request->input('category', '');
-        $selectedBrand = $request->input('brand', '');
+        $selectedCategories = $this->parseMultiFilter($request->input('categories', $request->input('category')));
+        $selectedBrands = $this->parseMultiFilter($request->input('brands', $request->input('brand')));
         $onlyInStock = $request->boolean('in_stock', true);
         $mediaFilter = $request->input('media', 'all'); // all, has_media, no_media
         $specFilter = $request->input('spec', 'all'); // all, has_specs, no_specs
@@ -169,8 +169,10 @@ class ProductCurationController extends Controller
             'filters' => [
                 'search' => $search,
                 'bu' => $selectedBu,
-                'category' => $selectedCategory,
-                'brand' => $selectedBrand,
+                'categories' => $selectedCategories,
+                'brands' => $selectedBrands,
+                'category' => implode(',', $selectedCategories),
+                'brand' => implode(',', $selectedBrands),
                 'in_stock' => $onlyInStock,
                 'media' => $mediaFilter,
                 'spec' => $specFilter,
@@ -736,8 +738,8 @@ class ProductCurationController extends Controller
     ) {
         $search = (string) ($overrides['search'] ?? $request->input('search', ''));
         $selectedBu = $overrides['bu'] ?? $request->input('bu', null);
-        $selectedCategory = (string) ($overrides['category'] ?? $request->input('category', ''));
-        $selectedBrand = (string) ($overrides['brand'] ?? $request->input('brand', ''));
+        $selectedCategories = $this->parseMultiFilter($overrides['categories'] ?? $request->input('categories', $request->input('category')));
+        $selectedBrands = $this->parseMultiFilter($overrides['brands'] ?? $request->input('brands', $request->input('brand')));
         $onlyInStock = array_key_exists('in_stock', $overrides)
             ? (bool) $overrides['in_stock']
             : $request->boolean('in_stock', true);
@@ -849,12 +851,12 @@ class ProductCurationController extends Controller
             });
         }
 
-        if (!empty($selectedCategory)) {
-            $query->where('categoryName', $selectedCategory);
+        if (!empty($selectedCategories)) {
+            $query->whereIn('categoryName', $selectedCategories);
         }
 
-        if (!empty($selectedBrand)) {
-            $query->where('brandName', $selectedBrand);
+        if (!empty($selectedBrands)) {
+            $query->whereIn('brandName', $selectedBrands);
         }
 
         if ($mediaFilter === 'has_media') {
@@ -892,5 +894,26 @@ class ProductCurationController extends Controller
         }
 
         return $query;
+    }
+
+    /**
+     * Normalisasi input filter multi-pilih (array atau string dipisah koma).
+     *
+     * @return array<int, string>
+     */
+    protected function parseMultiFilter(mixed $value): array
+    {
+        if (is_array($value)) {
+            $items = $value;
+        } elseif (is_string($value) && trim($value) !== '') {
+            $items = explode(',', $value);
+        } else {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(array_map(
+            static fn($item) => trim((string) $item),
+            $items
+        ), static fn($item) => $item !== '')));
     }
 }

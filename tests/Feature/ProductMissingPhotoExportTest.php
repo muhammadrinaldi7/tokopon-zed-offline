@@ -224,4 +224,68 @@ class ProductMissingPhotoExportTest extends TestCase
         $this->assertSame(3, $rows[0][9]);
         $this->assertSame('Belum Ada Gambar', $rows[0][11]);
     }
+
+    public function test_multi_select_category_and_brand_filters_work_for_index_and_export(): void
+    {
+        $createStocked = function (string $sku, string $name, string $category, string $brand) {
+            $prod = ProductAccurate::create([
+                'accurate_id' => 'ACC-' . $sku,
+                'database_source' => 'syihab',
+                'item_no' => $sku,
+                'name' => $name,
+                'brandName' => $brand,
+                'categoryName' => $category,
+                'base_price' => 5000000,
+                'stock' => 2,
+                'has_sn' => false,
+                'is_addon' => false,
+                'business_unit_id' => $this->bu->id,
+            ]);
+            WarehouseStock::create([
+                'warehouse_id' => $this->warehouse->id,
+                'variant_id' => $prod->id,
+                'variant_type' => ProductAccurate::class,
+                'stock' => 2,
+            ]);
+            return $prod;
+        };
+
+        $matchApple = $createStocked('MS-1', 'IPHONE 15', 'SMARTPHONE', 'APPLE');
+        $matchSamsung = $createStocked('MS-2', 'GALAXY TAB S9', 'TABLET', 'SAMSUNG');
+        $wrongBrand = $createStocked('MS-3', 'OPPO RENO 11', 'SMARTPHONE', 'OPPO');
+        $wrongCategory = $createStocked('MS-4', 'APPLE AIRPODS', 'ACCESSORIES', 'APPLE');
+
+        // 1. Index dengan query array categories[] dan brands[]
+        $indexResp = $this->actingAs($this->adminUser)
+            ->get('/crm/products?categories[]=SMARTPHONE&categories[]=TABLET&brands[]=APPLE&brands[]=SAMSUNG');
+
+        $indexResp->assertStatus(200);
+        $props = $indexResp->original->getData()['page']['props'];
+        $returnedIds = collect($props['products']['data'])->pluck('id')->all();
+
+        $this->assertContains($matchApple->id, $returnedIds);
+        $this->assertContains($matchSamsung->id, $returnedIds);
+        $this->assertNotContains($wrongBrand->id, $returnedIds);
+        $this->assertNotContains($wrongCategory->id, $returnedIds);
+        $this->assertSame(['SMARTPHONE', 'TABLET'], $props['filters']['categories']);
+        $this->assertSame(['APPLE', 'SAMSUNG'], $props['filters']['brands']);
+
+        // 2. Export dengan query CSV categories & brands
+        $capturedExport = null;
+        Excel::shouldReceive('download')
+            ->once()
+            ->withArgs(function ($export) use (&$capturedExport) {
+                $capturedExport = $export;
+                return $export instanceof CatalogMissingPhotoExport;
+            })
+            ->andReturn(response('xlsx-content', 200));
+
+        $exportResp = $this->actingAs($this->adminUser)
+            ->get('/crm/products/export-missing-photos?categories=SMARTPHONE,TABLET&brands=APPLE,SAMSUNG');
+
+        $exportResp->assertStatus(200);
+        $exportedIds = collect($capturedExport->array())->pluck(1)->all();
+
+        $this->assertEqualsCanonicalizing([$matchApple->id, $matchSamsung->id], $exportedIds);
+    }
 }

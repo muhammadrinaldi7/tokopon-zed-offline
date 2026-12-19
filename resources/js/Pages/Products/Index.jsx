@@ -4,6 +4,7 @@ import EcommerceLayout from '@/Layouts/EcommerceLayout';
 import PhotoEditorModal from './Components/PhotoEditorModal';
 import SpecEditorModal from './Components/SpecEditorModal';
 import CatalogExclusionModal from './Components/CatalogExclusionModal';
+import MultiSelectDropdown from './Components/MultiSelectDropdown';
 import {
     PackageCheck,
     Search,
@@ -37,10 +38,24 @@ export default function ProductCurationIndex({
 }) {
     const { businessUnits } = usePage().props;
 
+    const parseInitialArray = (arrVal, strVal) => {
+        if (Array.isArray(arrVal)) {
+            return arrVal.map(String).filter(Boolean);
+        }
+        if (typeof strVal === 'string' && strVal.trim() !== '') {
+            return strVal.split(',').map((s) => s.trim()).filter(Boolean);
+        }
+        return [];
+    };
+
     const [search, setSearch] = useState(filters?.search || '');
     const [selectedBu, setSelectedBu] = useState(filters?.bu || '');
-    const [selectedCategory, setSelectedCategory] = useState(filters?.category || '');
-    const [selectedBrand, setSelectedBrand] = useState(filters?.brand || '');
+    const [selectedCategories, setSelectedCategories] = useState(() =>
+        parseInitialArray(filters?.categories, filters?.category)
+    );
+    const [selectedBrands, setSelectedBrands] = useState(() =>
+        parseInitialArray(filters?.brands, filters?.brand)
+    );
     const [onlyInStock, setOnlyInStock] = useState(filters?.in_stock ?? true);
     const [mediaFilter, setMediaFilter] = useState(filters?.media || 'all');
     const [specFilter, setSpecFilter] = useState(filters?.spec || 'all');
@@ -75,8 +90,8 @@ export default function ProductCurationIndex({
             {
                 search,
                 bu: selectedBu,
-                category: selectedCategory,
-                brand: selectedBrand,
+                categories: selectedCategories,
+                brands: selectedBrands,
                 in_stock: onlyInStock,
                 media: mediaFilter,
                 spec: specFilter,
@@ -122,12 +137,12 @@ export default function ProductCurationIndex({
         const params = new URLSearchParams();
         if (search) params.set('search', search);
         if (selectedBu) params.set('bu', selectedBu);
-        if (selectedCategory) params.set('category', selectedCategory);
-        if (selectedBrand) params.set('brand', selectedBrand);
+        if (selectedCategories.length > 0) params.set('categories', selectedCategories.join(','));
+        if (selectedBrands.length > 0) params.set('brands', selectedBrands.join(','));
         if (specFilter && specFilter !== 'all') params.set('spec', specFilter);
         const query = params.toString();
         return query ? `/crm/products/export-missing-photos?${query}` : '/crm/products/export-missing-photos';
-    }, [search, selectedBu, selectedCategory, selectedBrand, specFilter]);
+    }, [search, selectedBu, selectedCategories, selectedBrands, specFilter]);
 
     return (
         <EcommerceLayout title="Katalog Produk Mobile">
@@ -210,40 +225,81 @@ export default function ProductCurationIndex({
                             ))}
                         </select>
 
-                        {/* Category Filter */}
-                        <select
-                            value={selectedCategory}
-                            onChange={(e) => {
-                                setSelectedCategory(e.target.value);
-                                applyFilters({ category: e.target.value });
+                        {/* Category Multi-Select Filter */}
+                        <MultiSelectDropdown
+                            label="Semua Kategori"
+                            placeholder="Cari kategori..."
+                            options={categories}
+                            selected={selectedCategories}
+                            icon={Layers}
+                            onChange={(nextCategories) => {
+                                setSelectedCategories(nextCategories);
+                                applyFilters({ categories: nextCategories });
                             }}
-                            className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold rounded-xl px-3 py-2"
-                        >
-                            <option value="">Semua Kategori</option>
-                            {categories.map((cat) => (
-                                <option key={cat} value={cat}>
-                                    {cat}
-                                </option>
-                            ))}
-                        </select>
+                        />
 
-                        {/* Brand Filter */}
-                        <select
-                            value={selectedBrand}
-                            onChange={(e) => {
-                                setSelectedBrand(e.target.value);
-                                applyFilters({ brand: e.target.value });
+                        {/* Brand Multi-Select Filter */}
+                        <MultiSelectDropdown
+                            label="Semua Brand"
+                            placeholder="Cari brand..."
+                            options={brands}
+                            selected={selectedBrands}
+                            icon={Tag}
+                            onChange={(nextBrands) => {
+                                setSelectedBrands(nextBrands);
+                                applyFilters({ brands: nextBrands });
                             }}
-                            className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold rounded-xl px-3 py-2"
-                        >
-                            <option value="">Semua Brand</option>
-                            {brands.map((b) => (
-                                <option key={b} value={b}>
-                                    {b}
-                                </option>
-                            ))}
-                        </select>
+                        />
                     </div>
+
+                    {/* Active Multi-Select Chips */}
+                    {(selectedCategories.length > 0 || selectedBrands.length > 0) && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            {selectedCategories.map((cat) => (
+                                <button
+                                    key={`cat-${cat}`}
+                                    type="button"
+                                    onClick={() => {
+                                        const next = selectedCategories.filter((item) => item !== cat);
+                                        setSelectedCategories(next);
+                                        applyFilters({ categories: next });
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-50 border border-purple-200 text-purple-700 text-[11px] font-bold hover:bg-purple-100 cursor-pointer"
+                                >
+                                    <Layers className="w-3 h-3" />
+                                    <span>{cat}</span>
+                                    <X className="w-3 h-3" />
+                                </button>
+                            ))}
+                            {selectedBrands.map((brand) => (
+                                <button
+                                    key={`brand-${brand}`}
+                                    type="button"
+                                    onClick={() => {
+                                        const next = selectedBrands.filter((item) => item !== brand);
+                                        setSelectedBrands(next);
+                                        applyFilters({ brands: next });
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-700 text-[11px] font-bold hover:bg-sky-100 cursor-pointer"
+                                >
+                                    <Tag className="w-3 h-3" />
+                                    <span>{brand}</span>
+                                    <X className="w-3 h-3" />
+                                </button>
+                            ))}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSelectedCategories([]);
+                                    setSelectedBrands([]);
+                                    applyFilters({ categories: [], brands: [] });
+                                }}
+                                className="px-2 py-1 text-[11px] font-bold text-slate-500 hover:text-rose-600 cursor-pointer"
+                            >
+                                Hapus Filter
+                            </button>
+                        </div>
+                    )}
 
                     {/* Secondary Filters (Stock & Media) */}
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
