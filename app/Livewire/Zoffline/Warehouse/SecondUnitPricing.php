@@ -36,6 +36,7 @@ class SecondUnitPricing extends Component
     public string $filterTab = 'unpriced'; // unpriced | priced | aging | all
     public string $filterWarehouseId = '';
     public string $filterBrand = '';
+    public string $filterProyek = '';
     public ?int $selectedBuId = null;
 
     // Modal Set / Edit Harga Jual Per-IMEI
@@ -143,6 +144,11 @@ class SecondUnitPricing extends Component
         $this->resetPage();
     }
 
+    public function updatingFilterProyek(): void
+    {
+        $this->resetPage();
+    }
+
     public function updatedSelectedBuId($value): void
     {
         $user = Auth::user();
@@ -157,6 +163,7 @@ class SecondUnitPricing extends Component
         $userWhId = $this->resolveUserWarehouseId($user, $this->getEffectiveBusinessUnitId());
         $this->filterWarehouseId = $userWhId !== null ? (string) $userWhId : '';
         $this->filterBrand = '';
+        $this->filterProyek = '';
         $this->resetPage();
     }
 
@@ -568,15 +575,32 @@ class SecondUnitPricing extends Component
             }
         }
 
+        // Batch fallback ProductAccurate untuk SN yang belum terhubung via product_accurate_id (0 N+1)
+        $missingSkus = $items
+            ->filter(fn($sn) => !$sn->productAccurate && !empty($sn->item_no))
+            ->pluck('item_no')
+            ->unique()
+            ->values()
+            ->all();
+
+        $fallbackPaMap = !empty($missingSkus)
+            ? ProductAccurate::where('business_unit_id', $buId)
+                ->whereIn('item_no', $missingSkus)
+                ->get()
+                ->keyBy('item_no')
+            : collect();
+
         $rows = [];
         foreach ($items as $sn) {
             $qc = $qcMap[$sn->serial_number] ?? null;
             $sell = $sellPhoneMap[$sn->serial_number] ?? null;
+            $pa = $sn->productAccurate ?? ($sn->item_no ? $fallbackPaMap->get($sn->item_no) : null);
+            $proyek = trim((string) ($pa?->proyek ?? ''));
 
             $effectiveHpp = (float) ($sn->hpp ?? 0) > 0
                 ? (float) $sn->hpp
                 : (float) ($sell?->appraised_value ?? 0);
-            $skuBasePrice = (float) ($sn->productAccurate?->base_price ?? $sn->base_price ?? 0);
+            $skuBasePrice = (float) ($pa?->base_price ?? $sn->base_price ?? 0);
             $ageDays = $sn->receipt_date
                 ? (int) Carbon::parse($sn->receipt_date)->startOfDay()->diffInDays(now()->startOfDay())
                 : null;
@@ -599,8 +623,9 @@ class SecondUnitPricing extends Component
                 (int) $sn->id,
                 (string) $sn->serial_number,
                 (string) ($sn->item_no ?? '-'),
-                (string) ($sn->productAccurate?->name ?? $sn->product_name ?? $sn->item_no ?? '-'),
-                (string) ($sn->productAccurate?->brandName ?? '-'),
+                (string) ($pa?->name ?? $sn->product_name ?? $sn->item_no ?? '-'),
+                (string) ($pa?->brandName ?? '-'),
+                $proyek !== '' ? $proyek : '-',
                 (string) ($sn->warehouse?->name ?? 'Tanpa Gudang'),
                 !empty($qcParts) ? implode(' | ', $qcParts) : '-',
                 $ageDays !== null ? $ageDays : '-',
@@ -743,6 +768,13 @@ class SecondUnitPricing extends Component
             });
         }
 
+        if (trim($this->filterProyek) !== '') {
+            $proyek = trim($this->filterProyek);
+            $query->whereHas('productAccurate', function ($q) use ($proyek) {
+                $q->where('proyek', $proyek);
+            });
+        }
+
         if (trim($this->search) !== '') {
             $term = '%' . trim($this->search) . '%';
             $query->where(function ($q) use ($term) {
@@ -751,7 +783,8 @@ class SecondUnitPricing extends Component
                     ->orWhereHas('productAccurate', function ($pa) use ($term) {
                         $pa->where('name', 'like', $term)
                             ->orWhere('brandName', 'like', $term)
-                            ->orWhere('categoryName', 'like', $term);
+                            ->orWhere('categoryName', 'like', $term)
+                            ->orWhere('proyek', 'like', $term);
                     });
             });
         }
@@ -853,6 +886,13 @@ class SecondUnitPricing extends Component
             ->orderBy('brandName')
             ->pluck('brandName');
 
+        $proyeks = ProductAccurate::where('business_unit_id', $buId)
+            ->whereNotNull('proyek')
+            ->where('proyek', '!=', '')
+            ->distinct()
+            ->orderBy('proyek')
+            ->pluck('proyek');
+
         $businessUnits = $isGlobal
             ? BusinessUnit::where('is_active', true)->whereIn('code', ['second', 'gsk'])->orderBy('id')->get()
             : collect();
@@ -865,6 +905,7 @@ class SecondUnitPricing extends Component
             'pendingApprovalMap' => $pendingApprovalMap,
             'warehouses' => $warehouses,
             'brands' => $brands,
+            'proyeks' => $proyeks,
             'businessUnits' => $businessUnits,
             'isGlobal' => $isGlobal,
             'isCrossWh' => $isCrossWh,

@@ -102,6 +102,7 @@ class SecondUnitPerImeiPricingTest extends TestCase
             'name' => 'HP 2ND IPHONE 15 128GB',
             'brandName' => 'APPLE',
             'categoryName' => 'HP SECOND',
+            'proyek' => 'INTER',
             'base_price' => 11500000,
             'stock' => 3,
             'has_sn' => true,
@@ -638,15 +639,28 @@ class SecondUnitPerImeiPricingTest extends TestCase
             ->test(SecondUnitPricing::class)
             ->call('setTab', 'all');
 
+        // Verifikasi filter Proyek di komponen & struktur kolom export (Proyek di kolom F)
+        $component->set('filterProyek', 'INTER')
+            ->assertSee($snValid->serial_number)
+            ->set('filterProyek', 'RESMI')
+            ->assertDontSee($snValid->serial_number)
+            ->set('filterProyek', '');
+
+        $exportTemplate = new \App\Exports\SecondUnitPricingExport([]);
+        $this->assertSame('Proyek', $exportTemplate->headings()[5]);
+        $this->assertArrayHasKey('J', $exportTemplate->columnFormats());
+        $this->assertArrayHasKey('K', $exportTemplate->columnFormats());
+        $this->assertArrayHasKey('L', $exportTemplate->columnFormats());
+
         $downloadResp = $component->call('exportExcel');
         $downloadResp->assertFileDownloaded();
 
         $csvContent = implode("\n", [
-            'ID SN,IMEI / SN,SKU Accurate,Nama Produk,Merek,Gudang / Toko,Kondisi QC & Minus,Umur Stok (Hari),HPP (Modal),Harga Accurate,Harga Jual IMEI,Catatan Harga',
-            "{$snValid->id},{$snValid->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,GSK Cabang Banjarmasin,-,1,10000000,11500000,11400000,Mulus BH 96%",
-            "{$snKeepUnchanged->id},{$snKeepUnchanged->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,GSK Cabang Banjarmasin,-,1,10000000,11500000,,",
-            "{$snBelowHpp->id},{$snBelowHpp->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,GSK Cabang Banjarmasin,-,1,10000000,11500000,9500000,Coba di bawah HPP",
-            "{$snOtherWh->id},{$snOtherWh->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,GSK Cabang Banjarbaru,-,1,10000000,11500000,11600000,Gudang lain",
+            'ID SN,IMEI / SN,SKU Accurate,Nama Produk,Merek,Proyek,Gudang / Toko,Kondisi QC & Minus,Umur Stok (Hari),HPP (Modal),Harga Accurate,Harga Jual IMEI,Catatan Harga',
+            "{$snValid->id},{$snValid->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,INTER,GSK Cabang Banjarmasin,-,1,10000000,11500000,11400000,Mulus BH 96%",
+            "{$snKeepUnchanged->id},{$snKeepUnchanged->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,INTER,GSK Cabang Banjarmasin,-,1,10000000,11500000,,",
+            "{$snBelowHpp->id},{$snBelowHpp->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,INTER,GSK Cabang Banjarmasin,-,1,10000000,11500000,9500000,Coba di bawah HPP",
+            "{$snOtherWh->id},{$snOtherWh->serial_number},{$this->product->item_no},HP 2ND IPHONE 15 128GB,APPLE,INTER,GSK Cabang Banjarbaru,-,1,10000000,11500000,11600000,Gudang lain",
         ]);
 
         $uploadedCsv = UploadedFile::fake()->createWithContent('update_harga_imei.csv', $csvContent);

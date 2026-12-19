@@ -116,9 +116,9 @@
 
     {{-- Scan & Filters Bar --}}
     <div class="bg-white rounded-3xl p-4 md:p-5 shadow-xs border border-gray-100 space-y-3">
-        <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
             {{-- Scan Barcode IMEI --}}
-            <form wire:submit="scanImeiToEdit" class="md:col-span-4 flex gap-2">
+            <form wire:submit="scanImeiToEdit" class="sm:col-span-2 lg:col-span-3 flex gap-2">
                 <input type="text" wire:model="scanImei" placeholder="Scan / ketik IMEI lalu Enter..."
                     class="w-full px-3.5 py-2.5 bg-indigo-50/50 border border-indigo-200 rounded-xl text-xs font-mono font-bold text-gray-900 focus:ring-2 focus:ring-indigo-500 outline-none">
                 <button type="submit"
@@ -128,14 +128,25 @@
             </form>
 
             {{-- Search --}}
-            <div class="md:col-span-4">
+            <div class="sm:col-span-2 lg:col-span-3">
                 <input type="text" wire:model.live.debounce.300ms="search"
-                    placeholder="Cari nama HP, SKU, atau IMEI..."
+                    placeholder="Cari nama HP, SKU, proyek, atau IMEI..."
                     class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:ring-2 focus:ring-indigo-500 outline-none">
             </div>
 
+            {{-- Filter Proyek --}}
+            <div class="lg:col-span-2">
+                <select wire:model.live="filterProyek"
+                    class="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 outline-none">
+                    <option value="">Semua Proyek</option>
+                    @foreach ($proyeks as $p)
+                        <option value="{{ $p }}">{{ $p }}</option>
+                    @endforeach
+                </select>
+            </div>
+
             {{-- Filter Brand --}}
-            <div class="md:col-span-2">
+            <div class="lg:col-span-2">
                 <select wire:model.live="filterBrand"
                     class="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 outline-none">
                     <option value="">Semua Merek</option>
@@ -146,7 +157,7 @@
             </div>
 
             {{-- Filter Gudang --}}
-            <div class="md:col-span-2">
+            <div class="lg:col-span-2">
                 <select wire:model.live="filterWarehouseId" {{ $lockedWarehouseId !== null ? 'disabled' : '' }}
                     class="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 outline-none disabled:opacity-70">
                     @if ($lockedWarehouseId === null)
@@ -204,6 +215,11 @@
                                         {{ $sn->serial_number }}
                                     </span>
                                     <span class="text-[11px] text-gray-400 font-mono">{{ $sn->item_no }}</span>
+                                    @if (!empty($sn->productAccurate?->proyek))
+                                        <span class="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 font-bold text-[10px]">
+                                            {{ $sn->productAccurate->proyek }}
+                                        </span>
+                                    @endif
                                 </div>
                                 @if (!empty($sn->price_notes))
                                     <p class="text-[11px] text-indigo-700 mt-1 italic">{{ $sn->price_notes }}</p>
@@ -550,7 +566,9 @@
                         </div>
                         <ul class="list-disc list-inside space-y-0.5 text-[11px] text-indigo-900/90">
                             <li>Klik <strong>Download Template Data</strong> untuk mengunduh stok sesuai filter toko
-                                saat ini.</li>
+                                saat ini (sudah menyertakan kolom <strong>Proyek</strong>, <strong>Merek</strong>, dan
+                                <strong>Gudang / Toko</strong> lengkap dengan AutoFilter agar mudah difilter di Excel lalu
+                                langsung di-import kembali).</li>
                             <li>Isi kolom <strong>Harga Jual IMEI</strong> (angka tanpa/dengan titik) dan opsional
                                 <strong>Catatan Harga</strong>.</li>
                             <li>Baris dengan kolom <strong>Harga Jual IMEI</strong> kosong (atau nominal &amp; catatan

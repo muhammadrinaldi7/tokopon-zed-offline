@@ -59,6 +59,7 @@ class SecondUnitPricingExport extends StringValueBinder implements
             'SKU Accurate',
             'Nama Produk',
             'Merek',
+            'Proyek',
             'Gudang / Toko',
             'Kondisi QC & Minus',
             'Umur Stok (Hari)',
@@ -73,9 +74,9 @@ class SecondUnitPricingExport extends StringValueBinder implements
     {
         return [
             'B' => NumberFormat::FORMAT_TEXT,
-            'I' => '#,##0',
             'J' => '#,##0',
             'K' => '#,##0',
+            'L' => '#,##0',
         ];
     }
 
@@ -86,6 +87,9 @@ class SecondUnitPricingExport extends StringValueBinder implements
 
     public function styles(Worksheet $sheet): array
     {
+        $sheet->setAutoFilter('A1:M1');
+        $sheet->freezePane('A2');
+
         return [
             1 => [
                 'font' => ['bold' => true, 'color' => ['rgb' => '1E293B']],
@@ -94,7 +98,7 @@ class SecondUnitPricingExport extends StringValueBinder implements
                     'startColor' => ['rgb' => 'EEF2FF'],
                 ],
             ],
-            'K1:L1' => [
+            'L1:M1' => [
                 'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
                 'fill' => [
                     'fillType' => Fill::FILL_SOLID,
