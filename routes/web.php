@@ -118,6 +118,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/chat/{conversation}/send', [\App\Http\Controllers\Crm\CsChatController::class, 'sendMessage'])->name('chat.send');
         Route::post('/chat/{conversation}/claim', [\App\Http\Controllers\Crm\CsChatController::class, 'claim'])->name('chat.claim');
         Route::post('/chat/{conversation}/release', [\App\Http\Controllers\Crm\CsChatController::class, 'release'])->name('chat.release');
+        Route::post('/chat/{conversation}/transfer', [\App\Http\Controllers\Crm\CsChatController::class, 'transfer'])->name('chat.transfer');
         Route::post('/chat/{conversation}/closing', [\App\Http\Controllers\Crm\CsChatController::class, 'saveClosing'])->name('chat.closing');
         Route::post('/chat/{conversation}/notes', [\App\Http\Controllers\Crm\CsChatController::class, 'saveNotes'])->name('chat.notes');
         Route::post('/chat/{conversation}/send-wa-handoff', [\App\Http\Controllers\Crm\CsChatController::class, 'sendWaHandoff'])->name('chat.send-wa-handoff');

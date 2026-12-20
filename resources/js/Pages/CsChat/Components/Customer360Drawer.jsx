@@ -25,6 +25,8 @@ import {
     Smartphone,
     Globe,
     UserPlus,
+    Repeat,
+    Clock,
 } from 'lucide-react';
 
 export default function Customer360Drawer({
@@ -34,6 +36,7 @@ export default function Customer360Drawer({
     customerCrm,
     activeConv,
     onClaimToggle,
+    onOpenHandoverModal,
     onOpenClosingModal,
     onCreateNewDeal,
     onNotesSaved,
@@ -528,6 +531,84 @@ export default function Customer360Drawer({
                             <span>{isSavingNotes ? 'Menyimpan...' : 'Simpan'}</span>
                         </button>
                     </div>
+                </section>
+
+                {/* 3.5 Riwayat Handle & Shift CS */}
+                <section className="p-3 rounded-xl bg-white border border-slate-200/80 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                            <Clock className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                            <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-700 truncate">
+                                Riwayat Handle &amp; Shift
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => onOpenHandoverModal?.()}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/70 text-[10px] font-bold transition-colors cursor-pointer shrink-0"
+                        >
+                            <Repeat className="w-3 h-3" />
+                            <span>Oper Shift</span>
+                        </button>
+                    </div>
+
+                    <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/70 text-[11px] flex items-center justify-between gap-2">
+                        <span className="text-slate-500">Handle aktif:</span>
+                        <span className="font-bold text-slate-900 truncate">
+                            {activeConv?.assignedToName || 'Belum ditangani'}
+                        </span>
+                    </div>
+
+                    {Array.isArray(activeConv?.assignmentHistory) && activeConv.assignmentHistory.length > 0 ? (
+                        <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                            {[...activeConv.assignmentHistory].reverse().map((log) => {
+                                const badgeClass =
+                                    log.action === 'released'
+                                        ? 'bg-amber-100 text-amber-800'
+                                        : log.action === 'transferred'
+                                        ? 'bg-indigo-100 text-indigo-700'
+                                        : log.action === 'taken_over'
+                                        ? 'bg-violet-100 text-violet-700'
+                                        : 'bg-emerald-100 text-emerald-800';
+                                const label =
+                                    log.action === 'released'
+                                        ? 'Lepas'
+                                        : log.action === 'transferred'
+                                        ? 'Oper Shift'
+                                        : log.action === 'taken_over'
+                                        ? 'Ambil Alih'
+                                        : 'Ambil';
+
+                                return (
+                                    <div
+                                        key={log.id}
+                                        className="p-2 rounded-lg bg-slate-50/80 border border-slate-200/60 text-[11px] space-y-0.5"
+                                    >
+                                        <div className="flex items-center justify-between gap-1.5">
+                                            <span className={`px-1.5 py-0.2 rounded text-[9.5px] font-bold ${badgeClass}`}>
+                                                {label}
+                                            </span>
+                                            <span className="text-[10px] text-slate-400 shrink-0">
+                                                {log.dateLabel || log.time}
+                                            </span>
+                                        </div>
+                                        <p className="text-[11px] font-medium text-slate-700 leading-snug">
+                                            {log.summary}
+                                        </p>
+                                        {log.note && (
+                                            <p className="text-[10px] text-slate-500 italic">
+                                                &ldquo;{log.note}&rdquo;
+                                            </p>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    ) : (
+                        <p className="text-[11px] text-slate-400 italic">
+                            Belum ada riwayat ambil atau oper handle pada percakapan ini.
+                        </p>
+                    )}
                 </section>
 
                 {/* 4. Riwayat Multi-Closing CRM */}

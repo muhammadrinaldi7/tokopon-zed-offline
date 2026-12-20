@@ -95,6 +95,11 @@ class Conversation extends Model
         return $this->hasMany(CrmLead::class, 'conversation_id')->latest('id');
     }
 
+    public function assignmentLogs()
+    {
+        return $this->hasMany(ConversationAssignmentLog::class, 'conversation_id')->orderBy('id');
+    }
+
     public function unreadCountForCs()
     {
         return $this->messages()

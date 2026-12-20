@@ -9,7 +9,9 @@ use App\Jobs\SendExpoPushNotificationJob;
 use App\Models\BusinessUnit;
 use App\Models\ChatQuickReply;
 use App\Models\Conversation;
+use App\Models\ConversationAssignmentLog;
 use App\Models\CrmLead;
+use App\Models\CrmLeadActivity;
 use App\Models\CrmPipelineStage;
 use App\Models\EcommerceCoupon;
 use App\Models\Message;
@@ -182,6 +184,7 @@ class CsChatController extends Controller
             'canManageQuickReplies' => $canManageQuickReplies,
             'canClearChat' => $canClearChat,
             'quickReplyCategories' => ChatQuickReply::DEFAULT_CATEGORIES,
+            'csAgents' => $this->loadCsAgents(),
             'filters' => [
                 'tab' => $filterTab,
                 'bu' => $filterBu,
@@ -487,7 +490,9 @@ class CsChatController extends Controller
             'closedAt' => $conv->closed_at?->format('d M Y, H:i'),
             'assignedToId' => $conv->assigned_to_user_id,
             'assignedToName' => $conv->assignedTo?->name,
+            'assignedAt' => $conv->assigned_at?->format('d M Y, H:i'),
             'isAssignedToMe' => $conv->assigned_to_user_id === Auth::id(),
+            'assignmentHistory' => $this->loadAssignmentLogs($conv),
             'businessUnitId' => $conv->business_unit_id,
             'businessUnitName' => $conv->businessUnit?->name ?? 'Toko Retail',
             'leadId' => $activeLead?->id,
@@ -625,6 +630,8 @@ class CsChatController extends Controller
                 'user' => $senderName,
                 'text' => $msg->message,
                 'time' => $msg->created_at?->format('H:i') ?? '',
+                'createdAtIso' => $msg->created_at?->toIso8601String(),
+                'timestampMs' => $msg->created_at ? ($msg->created_at->getTimestamp() * 1000) : 0,
                 'userId' => $msg->user_id,
                 'isCs' => $isCs,
                 'product' => $this->formatMessageProduct($msg->productAccurate, $msgUnit, $msg->metadata ?? null, $precomputed, 'cs'),
@@ -846,6 +853,8 @@ class CsChatController extends Controller
                 'message' => $message->message,
                 'time' => now()->format('H:i'),
                 'created_at' => now()->format('H:i'),
+                'createdAtIso' => $message->created_at?->toIso8601String() ?? now()->toIso8601String(),
+                'timestampMs' => $message->created_at ? ($message->created_at->getTimestamp() * 1000) : (int) round(microtime(true) * 1000),
                 'isCs' => true,
                 'product' => $csProductInfo,
                 'attachments' => $attachmentUrls,
@@ -1091,27 +1100,184 @@ class CsChatController extends Controller
     }
 
     /**
-     * Klaim / Tangani percakapan oleh CS yang sedang login
+     * Ambil daftar agen CS / staf yang berwenang menangani chat untuk fitur Oper Shift (Handover).
+     *
+     * @return array<int, array{id:int, name:string}>
+     */
+    protected function loadCsAgents(): array
+    {
+        try {
+            $roleNames = ['cs', 'admin', 'superadmin', 'manager', 'kasir_sju'];
+
+            return User::query()
+                ->where(function ($q) use ($roleNames) {
+                    $q->whereHas('roles', fn ($rq) => $rq->whereIn('name', $roleNames))
+                        ->orWhereHas('permissions', fn ($pq) => $pq->where('name', 'access-cs-chat'))
+                        ->orWhereHas('roles.permissions', fn ($rpq) => $rpq->where('name', 'access-cs-chat'));
+                })
+                ->orderBy('name')
+                ->get(['id', 'name'])
+                ->unique('id')
+                ->map(fn (User $u) => [
+                    'id' => (int) $u->id,
+                    'name' => $u->name,
+                ])
+                ->values()
+                ->all();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Ambil riwayat penugasan / oper shift internal CS secara kronologis (maks. 50 entri terakhir).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    protected function loadAssignmentLogs(Conversation $conv): array
+    {
+        if (!Schema::hasTable('conversation_assignment_logs')) {
+            return [];
+        }
+
+        return ConversationAssignmentLog::with([
+            'fromUser:id,name',
+            'toUser:id,name',
+            'actor:id,name',
+        ])
+            ->where('conversation_id', $conv->id)
+            ->latest('id')
+            ->take(50)
+            ->get()
+            ->reverse()
+            ->values()
+            ->map(fn (ConversationAssignmentLog $log) => $log->toFrontendArray())
+            ->all();
+    }
+
+    /**
+     * Catat riwayat ambil/ambil alih/lepas/oper shift CS sekaligus sinkronkan ke timeline aktivitas CRM Lead.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function recordAssignmentLog(
+        Conversation $conv,
+        string $action,
+        ?int $fromUserId,
+        ?int $toUserId,
+        int $actorUserId,
+        ?string $note = null
+    ): ?array {
+        if (!Schema::hasTable('conversation_assignment_logs')) {
+            return null;
+        }
+
+        $cleanNote = $note !== null ? trim(mb_substr($note, 0, 500)) : null;
+        if ($cleanNote === '') {
+            $cleanNote = null;
+        }
+
+        $log = ConversationAssignmentLog::create([
+            'conversation_id' => $conv->id,
+            'action' => $action,
+            'from_user_id' => $fromUserId,
+            'to_user_id' => $toUserId,
+            'actor_user_id' => $actorUserId,
+            'note' => $cleanNote,
+        ]);
+
+        $log->load(['fromUser:id,name', 'toUser:id,name', 'actor:id,name']);
+        $formatted = $log->toFrontendArray();
+
+        try {
+            if (Schema::hasTable('crm_leads') && Schema::hasTable('crm_lead_activities')) {
+                $openLead = CrmLead::where('conversation_id', $conv->id)
+                    ->whereNull('won_at')
+                    ->whereNull('lost_at')
+                    ->latest('id')
+                    ->first();
+
+                if ($openLead) {
+                    $desc = $formatted['summary'];
+                    if ($cleanNote) {
+                        $desc .= " — Catatan: {$cleanNote}";
+                    }
+
+                    CrmLeadActivity::create([
+                        'lead_id' => $openLead->id,
+                        'actor_user_id' => $actorUserId,
+                        'activity_type' => 'assigned',
+                        'description' => $desc,
+                        'meta' => [
+                            'action' => $action,
+                            'from_user_id' => $fromUserId,
+                            'to_user_id' => $toUserId,
+                            'note' => $cleanNote,
+                            'assignment_log_id' => $log->id,
+                        ],
+                    ]);
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat aktivitas assign lead CRM: ' . $e->getMessage());
+        }
+
+        return $formatted;
+    }
+
+    /**
+     * Klaim / Ambil alih percakapan oleh CS yang sedang login
      */
     public function claim(Request $request, int $conversationId): JsonResponse
     {
         $conv = Conversation::findOrFail($conversationId);
         $user = Auth::user();
+        $previousUserId = $conv->assigned_to_user_id ? (int) $conv->assigned_to_user_id : null;
 
+        if ($previousUserId === (int) $user->id) {
+            return response()->json([
+                'success' => true,
+                'assignedToName' => $user->name,
+                'assignedToId' => $user->id,
+                'assignedAt' => $conv->assigned_at?->format('d M Y, H:i'),
+                'isAssignedToMe' => true,
+                'assignmentLog' => null,
+                'assignmentHistory' => $this->loadAssignmentLogs($conv),
+            ]);
+        }
+
+        $action = $previousUserId !== null
+            ? ConversationAssignmentLog::ACTION_TAKEN_OVER
+            : ConversationAssignmentLog::ACTION_CLAIMED;
+
+        $assignedAt = now();
         $conv->update([
             'assigned_to_user_id' => $user->id,
-            'assigned_at' => now(),
+            'assigned_at' => $assignedAt,
         ]);
 
         try {
             app(CrmPipelineService::class)->syncLeadFromConversation($conv, $user->id);
         } catch (\Throwable $e) {}
 
+        $note = $request->filled('note') ? (string) $request->input('note') : null;
+        $assignmentLog = $this->recordAssignmentLog(
+            $conv,
+            $action,
+            $previousUserId,
+            (int) $user->id,
+            (int) $user->id,
+            $note
+        );
+
         return response()->json([
             'success' => true,
             'assignedToName' => $user->name,
             'assignedToId' => $user->id,
+            'assignedAt' => $assignedAt->format('d M Y, H:i'),
             'isAssignedToMe' => true,
+            'assignmentLog' => $assignmentLog,
+            'assignmentHistory' => $this->loadAssignmentLogs($conv),
         ]);
     }
 
@@ -1121,6 +1287,8 @@ class CsChatController extends Controller
     public function release(Request $request, int $conversationId): JsonResponse
     {
         $conv = Conversation::findOrFail($conversationId);
+        $previousUserId = $conv->assigned_to_user_id ? (int) $conv->assigned_to_user_id : null;
+
         $conv->update([
             'assigned_to_user_id' => null,
             'assigned_at' => null,
@@ -1130,7 +1298,76 @@ class CsChatController extends Controller
             app(CrmPipelineService::class)->syncLeadFromConversation($conv, Auth::id());
         } catch (\Throwable $e) {}
 
-        return response()->json(['success' => true]);
+        $assignmentLog = null;
+        if ($previousUserId !== null) {
+            $note = $request->filled('note') ? (string) $request->input('note') : null;
+            $assignmentLog = $this->recordAssignmentLog(
+                $conv,
+                ConversationAssignmentLog::ACTION_RELEASED,
+                $previousUserId,
+                null,
+                (int) Auth::id(),
+                $note
+            );
+        }
+
+        return response()->json([
+            'success' => true,
+            'assignmentLog' => $assignmentLog,
+            'assignmentHistory' => $this->loadAssignmentLogs($conv),
+        ]);
+    }
+
+    /**
+     * Oper handle percakapan langsung ke CS lain (Handover Shift) disertai catatan internal opsional.
+     */
+    public function transfer(Request $request, int $conversationId): JsonResponse
+    {
+        $validated = $request->validate([
+            'to_user_id' => 'required|integer|exists:users,id',
+            'note' => 'nullable|string|max:500',
+        ]);
+
+        $conv = Conversation::findOrFail($conversationId);
+        $targetUser = User::findOrFail((int) $validated['to_user_id']);
+        $previousUserId = $conv->assigned_to_user_id ? (int) $conv->assigned_to_user_id : null;
+
+        if ($previousUserId === (int) $targetUser->id) {
+            return response()->json([
+                'success' => false,
+                'message' => "Percakapan saat ini sudah ditangani oleh {$targetUser->name}.",
+            ], 422);
+        }
+
+        $assignedAt = now();
+        $conv->update([
+            'assigned_to_user_id' => $targetUser->id,
+            'assigned_at' => $assignedAt,
+        ]);
+
+        try {
+            app(CrmPipelineService::class)->syncLeadFromConversation($conv, (int) Auth::id());
+        } catch (\Throwable $e) {}
+
+        $assignmentLog = $this->recordAssignmentLog(
+            $conv,
+            ConversationAssignmentLog::ACTION_TRANSFERRED,
+            $previousUserId,
+            (int) $targetUser->id,
+            (int) Auth::id(),
+            $validated['note'] ?? null
+        );
+
+        return response()->json([
+            'success' => true,
+            'assignedToName' => $targetUser->name,
+            'assignedToId' => (int) $targetUser->id,
+            'assignedAt' => $assignedAt->format('d M Y, H:i'),
+            'isAssignedToMe' => (int) $targetUser->id === (int) Auth::id(),
+            'assignmentLog' => $assignmentLog,
+            'assignmentHistory' => $this->loadAssignmentLogs($conv),
+            'message' => "Handle chat berhasil dioper ke {$targetUser->name}.",
+        ]);
     }
 
     /**
@@ -1519,6 +1756,8 @@ class CsChatController extends Controller
                 'message' => $msg->message ?: ($msg->product_accurate_id ? 'Menanyakan rekomendasi produk' : 'Mengirim lampiran...'),
                 'text' => $msg->message ?: ($msg->product_accurate_id ? 'Menanyakan rekomendasi produk' : 'Mengirim lampiran...'),
                 'time' => $msg->created_at?->format('H:i') ?? '',
+                'createdAtIso' => $msg->created_at?->toIso8601String(),
+                'timestampMs' => $msg->created_at ? ($msg->created_at->getTimestamp() * 1000) : 0,
                 'senderType' => $msg->sender_type,
                 'isActiveConv' => (int) $msg->conversation_id === (int) $activeConvId,
                 'product' => $productInfo,

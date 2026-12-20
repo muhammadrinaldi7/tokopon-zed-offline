@@ -28,6 +28,8 @@ import {
     UserPlus,
     Eraser,
     Trash2,
+    Repeat,
+    Clock,
 } from 'lucide-react';
 import axios from 'axios';
 
@@ -51,6 +53,7 @@ export default function ChatStream({
     onSendContactRequest,
     isSendingContactRequest = false,
     onClaimToggle,
+    onOpenHandoverModal,
     pipelineStages = [],
     onQuickStageChange,
     onCreateNewDeal,
@@ -82,10 +85,47 @@ export default function ChatStream({
         }
     };
 
-    // Auto scroll ke pesan terbawah
+    // Auto scroll ke pesan atau riwayat handle terbawah
+    const assignmentHistoryCount = Array.isArray(activeConv?.assignmentHistory)
+        ? activeConv.assignmentHistory.length
+        : 0;
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages]);
+    }, [messages, assignmentHistoryCount]);
+
+    const timelineItems = useMemo(() => {
+        const msgEntries = (Array.isArray(messages) ? messages : []).map((msg, idx) => {
+            const rawTs = Number(msg.timestampMs || 0);
+            const fallbackTs = rawTs > 0 ? rawTs : (msg.createdAtIso ? Date.parse(msg.createdAtIso) : 0);
+            return {
+                kind: 'message',
+                key: `msg-${msg.id || idx}`,
+                sortTs: Number.isFinite(fallbackTs) && fallbackTs > 0 ? fallbackTs : Date.now() + idx,
+                sortOrder: 0,
+                sortId: Number(msg.id || idx),
+                data: msg,
+            };
+        });
+
+        const logEntries = (Array.isArray(activeConv?.assignmentHistory) ? activeConv.assignmentHistory : []).map((log, idx) => {
+            const rawTs = Number(log.timestampMs || 0);
+            const fallbackTs = rawTs > 0 ? rawTs : (log.createdAtIso ? Date.parse(log.createdAtIso) : 0);
+            return {
+                kind: 'assignment',
+                key: `assign-${log.id || idx}`,
+                sortTs: Number.isFinite(fallbackTs) && fallbackTs > 0 ? fallbackTs : 0,
+                sortOrder: 1,
+                sortId: Number(log.id || idx),
+                data: log,
+            };
+        });
+
+        return [...msgEntries, ...logEntries].sort((a, b) => {
+            if (a.sortTs !== b.sortTs) return a.sortTs - b.sortTs;
+            if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+            return a.sortId - b.sortId;
+        });
+    }, [messages, activeConv?.assignmentHistory]);
 
     // Tutup popover dan bersihkan draf input/lampiran saat berpindah percakapan agar tidak nyasar ke room lain
     useEffect(() => {
@@ -541,6 +581,18 @@ export default function ChatStream({
                                     </button>
                                 )}
 
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsMenuOpen(false);
+                                        onOpenHandoverModal?.();
+                                    }}
+                                    className="w-full px-3 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-50 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                                >
+                                    <Repeat className="w-3.5 h-3.5" />
+                                    <span>Oper ke CS Lain (Handover)</span>
+                                </button>
+
                                 {isWonOrLost && (
                                     <button
                                         type="button"
@@ -671,14 +723,58 @@ export default function ChatStream({
 
             {/* 2. Messages Stream Body */}
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5 bg-slate-50/70">
-                {messages.length === 0 ? (
+                {timelineItems.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-slate-400 text-xs">
                         <p>Belum ada riwayat pesan di ruang obrolan ini.</p>
                     </div>
                 ) : (
-                    messages.map((msg, idx) => (
+                    timelineItems.map((entry) => {
+                        if (entry.kind === 'assignment') {
+                            const log = entry.data;
+                            const badgeStyle =
+                                log.action === 'released'
+                                    ? 'bg-amber-50/90 border-amber-200/80 text-amber-800'
+                                    : log.action === 'transferred'
+                                    ? 'bg-indigo-50/90 border-indigo-200/80 text-indigo-800'
+                                    : log.action === 'taken_over'
+                                    ? 'bg-violet-50/90 border-violet-200/80 text-violet-800'
+                                    : 'bg-slate-100/90 border-slate-200/90 text-slate-700';
+
+                            return (
+                                <div key={entry.key} className="flex justify-center my-1.5">
+                                    <div
+                                        className={`max-w-md px-3 py-1.5 rounded-xl border text-[11px] flex flex-col items-center gap-0.5 text-center shadow-2xs ${badgeStyle}`}
+                                    >
+                                        <div className="flex items-center justify-center gap-1.5 flex-wrap font-semibold">
+                                            {log.action === 'released' ? (
+                                                <UserMinus className="w-3 h-3 shrink-0" />
+                                            ) : log.action === 'transferred' ? (
+                                                <Repeat className="w-3 h-3 shrink-0" />
+                                            ) : (
+                                                <UserCheck className="w-3 h-3 shrink-0" />
+                                            )}
+                                            <span>{log.summary}</span>
+                                            <span className="inline-flex items-center gap-0.5 opacity-70 font-normal">
+                                                • <Clock className="w-2.5 h-2.5" /> {log.time || log.dateLabel}
+                                            </span>
+                                            <span className="px-1.5 py-0.2 rounded bg-white/70 border border-current/15 text-[9px] font-bold uppercase tracking-wider">
+                                                Internal CS
+                                            </span>
+                                        </div>
+                                        {log.note && (
+                                            <p className="text-[10.5px] opacity-85 italic leading-snug">
+                                                Catatan: {log.note}
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        }
+
+                        const msg = entry.data;
+                        return (
                         <div
-                            key={msg.id || idx}
+                            key={entry.key}
                             className={`flex flex-col ${
                                 msg.isCs ? 'items-end' : 'items-start'
                             }`}
@@ -872,7 +968,8 @@ export default function ChatStream({
                                 </div>
                             )}
                         </div>
-                    ))
+                        );
+                    })
                 )}
                 <div ref={messagesEndRef} />
             </div>

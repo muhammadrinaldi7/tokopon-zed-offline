@@ -11,6 +11,7 @@ import BuybackSimulatorModal from './Components/BuybackSimulatorModal';
 import QuickReplyManagerModal from './Components/QuickReplyManagerModal';
 import WaClosingHandoffModal from './Components/WaClosingHandoffModal';
 import ClearChatModal from './Components/ClearChatModal';
+import HandoverShiftModal from './Components/HandoverShiftModal';
 import axios from 'axios';
 
 export default function CsChatIndex({
@@ -25,6 +26,7 @@ export default function CsChatIndex({
     canManageQuickReplies = false,
     canClearChat = false,
     quickReplyCategories = [],
+    csAgents = [],
     filters = {},
     quickReplies = []
 }) {
@@ -59,6 +61,7 @@ export default function CsChatIndex({
     const [isWaHandoffModalOpen, setIsWaHandoffModalOpen] = useState(false);
     const [isSendingContactRequest, setIsSendingContactRequest] = useState(false);
     const [clearModalMode, setClearModalMode] = useState(null);
+    const [isHandoverModalOpen, setIsHandoverModalOpen] = useState(false);
 
     const handleToggleCrmPanel = () => {
         if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
@@ -378,9 +381,13 @@ export default function CsChatIndex({
 
                 setActiveConv((prev) => ({
                     ...prev,
-                    assignedToName: isClaim ? currentUserName : null,
-                    assignedToId: isClaim ? currentUserId : null,
+                    assignedToName: isClaim ? (res.data.assignedToName || currentUserName) : null,
+                    assignedToId: isClaim ? (res.data.assignedToId ?? currentUserId) : null,
+                    assignedAt: isClaim ? (res.data.assignedAt ?? prev?.assignedAt ?? null) : null,
                     isAssignedToMe: isClaim,
+                    assignmentHistory: Array.isArray(res.data.assignmentHistory)
+                        ? res.data.assignmentHistory
+                        : prev?.assignmentHistory || [],
                 }));
 
                 setConvList((prev) =>
@@ -388,8 +395,8 @@ export default function CsChatIndex({
                         c.id === activeConv.id
                             ? {
                                   ...c,
-                                  assignedToName: isClaim ? currentUserName : null,
-                                  assignedToId: isClaim ? currentUserId : null,
+                                  assignedToName: isClaim ? (res.data.assignedToName || currentUserName) : null,
+                                  assignedToId: isClaim ? (res.data.assignedToId ?? currentUserId) : null,
                                   isAssignedToMe: isClaim,
                               }
                             : c
@@ -400,6 +407,41 @@ export default function CsChatIndex({
             console.error('Gagal mengubah status penugasan CS:', e);
             alert('Gagal mengubah status penugasan: ' + (e.response?.data?.message || e.message));
         }
+    };
+
+    const handleTransferSuccess = (data) => {
+        if (!activeConv?.id || !data) return;
+
+        setActiveConv((prev) =>
+            prev
+                ? {
+                      ...prev,
+                      assignedToName: data.assignedToName ?? prev.assignedToName,
+                      assignedToId: data.assignedToId ?? prev.assignedToId,
+                      assignedAt: data.assignedAt ?? prev.assignedAt,
+                      isAssignedToMe: Boolean(data.isAssignedToMe),
+                      assignmentHistory: Array.isArray(data.assignmentHistory)
+                          ? data.assignmentHistory
+                          : prev.assignmentHistory || [],
+                  }
+                : prev
+        );
+
+        setConvList((prev) =>
+            prev.map((c) =>
+                c.id === activeConv.id
+                    ? {
+                          ...c,
+                          assignedToName: data.assignedToName ?? c.assignedToName,
+                          assignedToId: data.assignedToId ?? c.assignedToId,
+                          isAssignedToMe: Boolean(data.isAssignedToMe),
+                      }
+                    : c
+            )
+        );
+
+        setIsHandoverModalOpen(false);
+        showChatToast(data.message || `Handle chat berhasil dioper ke ${data.assignedToName}.`);
     };
 
     // Quick Stage Change handler (sinkron langsung ke CRM Pipeline)
@@ -727,6 +769,7 @@ export default function CsChatIndex({
                         onSendContactRequest={handleSendContactRequest}
                         isSendingContactRequest={isSendingContactRequest}
                         onClaimToggle={handleClaimToggle}
+                        onOpenHandoverModal={() => setIsHandoverModalOpen(true)}
                         pipelineStages={pipelineStages}
                         onQuickStageChange={handleQuickStageChange}
                         onCreateNewDeal={handleCreateNewDeal}
@@ -747,6 +790,7 @@ export default function CsChatIndex({
                             customerCrm={activeCrm}
                             activeConv={activeConv}
                             onClaimToggle={handleClaimToggle}
+                            onOpenHandoverModal={() => setIsHandoverModalOpen(true)}
                             onOpenClosingModal={() => setIsClosingModalOpen(true)}
                             onCreateNewDeal={handleCreateNewDeal}
                             onSendContactRequest={handleSendContactRequest}
@@ -792,6 +836,10 @@ export default function CsChatIndex({
                     customerCrm={activeCrm}
                     activeConv={activeConv}
                     onClaimToggle={handleClaimToggle}
+                    onOpenHandoverModal={() => {
+                        setIsMobileDrawerOpen(false);
+                        setIsHandoverModalOpen(true);
+                    }}
                     onOpenClosingModal={() => {
                         setIsMobileDrawerOpen(false);
                         setIsClosingModalOpen(true);
@@ -938,6 +986,14 @@ export default function CsChatIndex({
                             router.get('/crm/chat', { ...filters, active: '' }, { preserveScroll: true });
                         }
                     }}
+                />
+                {/* 10. Modal Oper Handle / Handover Shift CS */}
+                <HandoverShiftModal
+                    isOpen={isHandoverModalOpen}
+                    onClose={() => setIsHandoverModalOpen(false)}
+                    activeConv={activeConv}
+                    csAgents={csAgents}
+                    onTransferSuccess={handleTransferSuccess}
                 />
             </div>
         </EcommerceLayout>
