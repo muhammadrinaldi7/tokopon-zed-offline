@@ -119,6 +119,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/chat/{conversation}/claim', [\App\Http\Controllers\Crm\CsChatController::class, 'claim'])->name('chat.claim');
         Route::post('/chat/{conversation}/release', [\App\Http\Controllers\Crm\CsChatController::class, 'release'])->name('chat.release');
         Route::post('/chat/{conversation}/transfer', [\App\Http\Controllers\Crm\CsChatController::class, 'transfer'])->name('chat.transfer');
+        Route::post('/chat/{conversation}/ai-draft', [\App\Http\Controllers\Crm\CsChatController::class, 'generateAiDraft'])->name('chat.ai-draft');
+        Route::post('/chat/{conversation}/toggle-ai', [\App\Http\Controllers\Crm\CsChatController::class, 'toggleAiPause'])->name('chat.toggle-ai');
         Route::post('/chat/{conversation}/closing', [\App\Http\Controllers\Crm\CsChatController::class, 'saveClosing'])->name('chat.closing');
         Route::post('/chat/{conversation}/notes', [\App\Http\Controllers\Crm\CsChatController::class, 'saveNotes'])->name('chat.notes');
         Route::post('/chat/{conversation}/send-wa-handoff', [\App\Http\Controllers\Crm\CsChatController::class, 'sendWaHandoff'])->name('chat.send-wa-handoff');
@@ -240,6 +242,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/settings/business-unit', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveBusinessUnitSettings'])->name('settings.business-unit');
         Route::post('/settings/referral', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveReferralSettings'])->name('settings.referral');
         Route::post('/settings/trade-in', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveTradeInSettings'])->name('settings.trade-in');
+        Route::post('/settings/ai-cs', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveAiCsSettings'])->name('settings.ai-cs');
 
         // ─── Sub-Modul: Google Reviews Multi-Cabang (Places API New) ───
         Route::get('/google-reviews', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'index'])->name('google-reviews');

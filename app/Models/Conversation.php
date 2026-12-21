@@ -37,12 +37,19 @@ class Conversation extends Model
         'referrer_url',
         'landing_page',
         'device_type',
+        'ai_paused',
+        'ai_paused_reason',
+        'ai_reply_count',
+        'last_ai_reply_at',
     ];
 
     protected $casts = [
         'closing_amount' => 'decimal:2',
         'closed_at' => 'datetime',
         'assigned_at' => 'datetime',
+        'ai_paused' => 'boolean',
+        'ai_reply_count' => 'integer',
+        'last_ai_reply_at' => 'datetime',
     ];
 
     public function assignedTo()

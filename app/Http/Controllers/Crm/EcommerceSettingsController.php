@@ -494,6 +494,7 @@ class EcommerceSettingsController extends Controller
                 'globalSettings' => $globalSettings,
                 'referralSettings' => $referralSettings,
                 'tradeInSettings' => $tradeInSettings,
+                'aiCsSettings' => app(\App\Services\CsChatAiService::class)->getConfig(),
                 'availableProyeks' => $availableProyeks,
                 'availableTradeInBrands' => $availableTradeInBrands,
                 'selectedBuId' => $selectedBuId ? (int) $selectedBuId : null,
@@ -549,6 +550,7 @@ class EcommerceSettingsController extends Controller
                     'tradein_exclude_accessories' => true,
                 ],
                 'availableProyeks' => ['INTER', 'NON-PROYEK', 'RESMI'],
+                'aiCsSettings' => app(\App\Services\CsChatAiService::class)->getConfig(),
                 'availableTradeInBrands' => [['name' => 'APPLE', 'count' => 0]],
                 'selectedBuId' => null,
                 'buSettings' => [
@@ -900,5 +902,26 @@ class EcommerceSettingsController extends Controller
         $settingService->set('tradein_exclude_accessories', !empty($validated['tradein_exclude_accessories']), 'boolean');
 
         return redirect()->back()->with('success', 'Pengaturan API Trade-In & Up Harga Accurate berhasil disimpan.');
+    }
+
+    /**
+     * Simpan konfigurasi AI CS Assistant (Opsi C: Hybrid Auto-Reply + Copilot + Sembunyikan Jumlah Stok).
+     */
+    public function saveAiCsSettings(Request $request, \App\Services\CsChatAiService $aiService): RedirectResponse
+    {
+        $validated = $request->validate([
+            'enabled' => 'boolean',
+            'mode' => 'required|in:copilot_only,after_hours_only,unassigned_auto',
+            'model' => 'nullable|string|max:120',
+            'hide_stock_quantity' => 'boolean',
+            'max_consecutive_replies' => 'required|integer|min:1|max:20',
+            'debounce_seconds' => 'required|integer|min:0|max:15',
+            'bot_name' => 'required|string|max:80',
+            'custom_instructions' => 'nullable|string|max:2000',
+        ]);
+
+        $aiService->saveConfig($validated);
+
+        return redirect()->back()->with('success', 'Pengaturan AI CS Assistant berhasil disimpan.');
     }
 }

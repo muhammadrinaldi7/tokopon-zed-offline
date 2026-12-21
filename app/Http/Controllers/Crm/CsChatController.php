@@ -22,6 +22,7 @@ use App\Models\User;
 use App\Models\UserProfile;
 use App\Services\ChatProductService;
 use App\Services\CrmPipelineService;
+use App\Services\CsChatAiService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -171,6 +172,7 @@ class CsChatController extends Controller
 
         Conversation::ensureClearPermissionExist();
         $canClearChat = Conversation::userCanClear(Auth::user());
+        $aiFullCfg = app(CsChatAiService::class)->getConfig();
 
         return Inertia::render('CsChat/Index', [
             'conversations' => $conversations,
@@ -185,6 +187,13 @@ class CsChatController extends Controller
             'canClearChat' => $canClearChat,
             'quickReplyCategories' => ChatQuickReply::DEFAULT_CATEGORIES,
             'csAgents' => $this->loadCsAgents(),
+            'aiCsConfig' => [
+                'enabled' => (bool) $aiFullCfg['enabled'],
+                'mode' => $aiFullCfg['mode'],
+                'bot_name' => $aiFullCfg['bot_name'],
+                'has_api_key' => (bool) $aiFullCfg['has_api_key'],
+                'hide_stock_quantity' => (bool) $aiFullCfg['hide_stock_quantity'],
+            ],
             'filters' => [
                 'tab' => $filterTab,
                 'bu' => $filterBu,
@@ -492,6 +501,9 @@ class CsChatController extends Controller
             'assignedToName' => $conv->assignedTo?->name,
             'assignedAt' => $conv->assigned_at?->format('d M Y, H:i'),
             'isAssignedToMe' => $conv->assigned_to_user_id === Auth::id(),
+            'aiPaused' => (bool) ($conv->ai_paused ?? false),
+            'aiPausedReason' => $conv->ai_paused_reason ?? null,
+            'aiReplyCount' => (int) ($conv->ai_reply_count ?? 0),
             'assignmentHistory' => $this->loadAssignmentLogs($conv),
             'businessUnitId' => $conv->business_unit_id,
             'businessUnitName' => $conv->businessUnit?->name ?? 'Toko Retail',
@@ -622,7 +634,10 @@ class CsChatController extends Controller
 
         return $dbMessages->map(function ($msg) use ($guestName, $hasMsgSnCol, $precomputed) {
             $isCs = $msg->sender_type === 'cs' || ($msg->user && $msg->user->hasRole('cs'));
-            $senderName = $msg->user?->name ?? ($isCs ? 'CS Support' : $guestName);
+            $isAi = (bool) data_get($msg->metadata, 'is_ai', false);
+            $senderName = $isAi
+                ? (string) data_get($msg->metadata, 'sender_label', 'Asisten AI')
+                : ($msg->user?->name ?? ($isCs ? 'CS Support' : $guestName));
             $msgUnit = $hasMsgSnCol ? $msg->productSerialNumber : null;
 
             return [
@@ -634,6 +649,7 @@ class CsChatController extends Controller
                 'timestampMs' => $msg->created_at ? ($msg->created_at->getTimestamp() * 1000) : 0,
                 'userId' => $msg->user_id,
                 'isCs' => $isCs,
+                'isAi' => $isAi,
                 'product' => $this->formatMessageProduct($msg->productAccurate, $msgUnit, $msg->metadata ?? null, $precomputed, 'cs'),
                 'attachments' => $this->formatMessageAttachments($msg),
                 'metadata' => $msg->metadata ?? null,
@@ -780,6 +796,11 @@ class CsChatController extends Controller
                 }
             }
             $conv->update($convUpdate);
+
+            // Auto-pause AI segera setelah CS manusia membalas langsung agar tidak tabrakan
+            try {
+                app(CsChatAiService::class)->pauseAiForConversation($conv, 'cs_replied', true);
+            } catch (\Throwable $e) {}
 
             $pushToken = $conv->user?->push_token ?: $conv->push_token;
             if (!empty($pushToken)) {
@@ -1257,6 +1278,10 @@ class CsChatController extends Controller
         ]);
 
         try {
+            app(CsChatAiService::class)->pauseAiForConversation($conv, 'cs_claimed', true);
+        } catch (\Throwable $e) {}
+
+        try {
             app(CrmPipelineService::class)->syncLeadFromConversation($conv, $user->id);
         } catch (\Throwable $e) {}
 
@@ -1276,6 +1301,8 @@ class CsChatController extends Controller
             'assignedToId' => $user->id,
             'assignedAt' => $assignedAt->format('d M Y, H:i'),
             'isAssignedToMe' => true,
+            'aiPaused' => true,
+            'aiPausedReason' => 'cs_claimed',
             'assignmentLog' => $assignmentLog,
             'assignmentHistory' => $this->loadAssignmentLogs($conv),
         ]);
@@ -1346,6 +1373,10 @@ class CsChatController extends Controller
         ]);
 
         try {
+            app(CsChatAiService::class)->pauseAiForConversation($conv, 'cs_transferred', true);
+        } catch (\Throwable $e) {}
+
+        try {
             app(CrmPipelineService::class)->syncLeadFromConversation($conv, (int) Auth::id());
         } catch (\Throwable $e) {}
 
@@ -1364,9 +1395,69 @@ class CsChatController extends Controller
             'assignedToId' => (int) $targetUser->id,
             'assignedAt' => $assignedAt->format('d M Y, H:i'),
             'isAssignedToMe' => (int) $targetUser->id === (int) Auth::id(),
+            'aiPaused' => true,
+            'aiPausedReason' => 'cs_transferred',
             'assignmentLog' => $assignmentLog,
             'assignmentHistory' => $this->loadAssignmentLogs($conv),
             'message' => "Handle chat berhasil dioper ke {$targetUser->name}.",
+        ]);
+    }
+
+    /**
+     * Copilot Draft AI: hasilkan saran balasan akurat dari database tanpa mengirim langsung ke pelanggan.
+     */
+    public function generateAiDraft(Request $request, int $conversationId, CsChatAiService $aiService): JsonResponse
+    {
+        $conv = Conversation::with(['businessUnit', 'productAccurate'])->findOrFail($conversationId);
+
+        try {
+            $result = $aiService->generateReply($conv, true);
+            if (trim($result['reply']) === '') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'AI tidak menghasilkan teks draf balasan.',
+                ], 502);
+            }
+
+            return response()->json([
+                'success' => true,
+                'draft' => $result['reply'],
+                'model' => $result['model'],
+                'tools_used' => $result['tools_used'],
+                'escalated' => $result['escalated'],
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage() ?: 'Gagal membuat draf balasan AI.',
+            ], 502);
+        }
+    }
+
+    /**
+     * Jeda atau aktifkan kembali auto-reply AI khusus pada 1 percakapan.
+     */
+    public function toggleAiPause(Request $request, int $conversationId, CsChatAiService $aiService): JsonResponse
+    {
+        $conv = Conversation::findOrFail($conversationId);
+
+        if ((bool) ($conv->ai_paused ?? false)) {
+            $aiService->resumeAiForConversation($conv);
+            return response()->json([
+                'success' => true,
+                'aiPaused' => false,
+                'aiPausedReason' => null,
+                'message' => 'Asisten AI diaktifkan kembali untuk percakapan ini.',
+            ]);
+        }
+
+        $aiService->pauseAiForConversation($conv, 'manual_cs_pause');
+
+        return response()->json([
+            'success' => true,
+            'aiPaused' => true,
+            'aiPausedReason' => 'manual_cs_pause',
+            'message' => 'Asisten AI dijeda untuk percakapan ini.',
         ]);
     }
 

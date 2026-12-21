@@ -38,6 +38,7 @@ export default function EcommerceSettingsIndex({
     globalSettings = {},
     referralSettings = {},
     tradeInSettings = {},
+    aiCsSettings = {},
     availableProyeks = ['INTER', 'NON-PROYEK', 'RESMI'],
     availableTradeInBrands = [{ name: 'APPLE', count: 0 }],
     selectedBuId = null,
@@ -67,16 +68,54 @@ export default function EcommerceSettingsIndex({
         ? buSettings.all_brands
         : Object.values(buSettings?.all_brands || {});
 
-    // Active Settings Tab ('store' | 'curation' | 'global' | 'referral' | 'tradein')
+    // Active Settings Tab ('store' | 'curation' | 'global' | 'referral' | 'tradein' | 'ai_cs')
     const [settingsTab, setSettingsTab] = useState(() => {
         if (typeof window !== 'undefined') {
             const tab = new URLSearchParams(window.location.search).get('tab');
-            if (['store', 'curation', 'global', 'referral', 'tradein'].includes(tab)) {
+            if (['store', 'curation', 'global', 'referral', 'tradein', 'ai_cs'].includes(tab)) {
                 return tab;
             }
         }
         return 'store';
     });
+
+    // 5. Form AI CS Assistant (Option C Hybrid)
+    const [aiCsForm, setAiCsForm] = useState({
+        enabled: Boolean(aiCsSettings?.enabled ?? false),
+        mode: aiCsSettings?.mode || 'copilot_only',
+        model: aiCsSettings?.model || '',
+        hide_stock_quantity: aiCsSettings?.hide_stock_quantity ?? true,
+        max_consecutive_replies: Number(aiCsSettings?.max_consecutive_replies ?? 6),
+        debounce_seconds: Number(aiCsSettings?.debounce_seconds ?? 3),
+        bot_name: aiCsSettings?.bot_name || 'Asisten AI Syihab & GSK',
+        custom_instructions: aiCsSettings?.custom_instructions || '',
+    });
+    const [isSavingAiCs, setIsSavingAiCs] = useState(false);
+
+    useEffect(() => {
+        if (aiCsSettings) {
+            setAiCsForm({
+                enabled: Boolean(aiCsSettings?.enabled ?? false),
+                mode: aiCsSettings?.mode || 'copilot_only',
+                model: aiCsSettings?.model || '',
+                hide_stock_quantity: aiCsSettings?.hide_stock_quantity ?? true,
+                max_consecutive_replies: Number(aiCsSettings?.max_consecutive_replies ?? 6),
+                debounce_seconds: Number(aiCsSettings?.debounce_seconds ?? 3),
+                bot_name: aiCsSettings?.bot_name || 'Asisten AI Syihab & GSK',
+                custom_instructions: aiCsSettings?.custom_instructions || '',
+            });
+        }
+    }, [aiCsSettings]);
+
+    const handleSaveAiCs = (e) => {
+        e.preventDefault();
+        setIsSavingAiCs(true);
+        router.post('/crm/settings/ai-cs', aiCsForm, {
+            preserveScroll: true,
+            onSuccess: () => setIsSavingAiCs(false),
+            onError: () => setIsSavingAiCs(false),
+        });
+    };
 
     // 1. Form Global Settings
     const [globalForm, setGlobalForm] = useState({
@@ -617,6 +656,24 @@ export default function EcommerceSettingsIndex({
                         {Number(tradeInForm.tradein_second_accurate_markup_percent) > 0 && (
                             <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-amber-500 text-white font-black">
                                 +{tradeInForm.tradein_second_accurate_markup_percent}%
+                            </span>
+                        )}
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setSettingsTab('ai_cs')}
+                        className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
+                            settingsTab === 'ai_cs'
+                                ? 'bg-slate-900 text-white shadow-xs font-extrabold'
+                                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200/60'
+                        }`}
+                    >
+                        <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+                        <span>AI CS Assistant</span>
+                        {aiCsForm.enabled && (
+                            <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-violet-600 text-white font-black">
+                                AKTIF
                             </span>
                         )}
                     </button>
@@ -2330,6 +2387,208 @@ export default function EcommerceSettingsIndex({
                                 >
                                     {isSavingTradeIn ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                                     Simpan Pengaturan Trade-In &amp; Up Harga
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                )}
+
+                {/* 9. Tab Content: AI CS Assistant (Opsi C Hybrid) */}
+                {settingsTab === 'ai_cs' && (
+                    <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+                        <div className="px-6 py-5 border-b border-slate-100 bg-gradient-to-r from-violet-50/70 via-white to-indigo-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
+                                    <Sparkles className="w-4 h-4 text-violet-600" />
+                                    <span>Asisten AI CS (Hybrid Auto-Reply + Copilot Draft)</span>
+                                </h2>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                    AI membaca database katalog, cabang ready, FAQ, promo, simulasi cicilan, &amp; estimasi tukar tambah secara real-time tanpa membocorkan HPP maupun IMEI utuh.
+                                </p>
+                            </div>
+                            <span
+                                className={`px-3 py-1 rounded-full text-[11px] font-bold border shrink-0 ${
+                                    aiCsSettings?.has_api_key
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}
+                            >
+                                {aiCsSettings?.has_api_key
+                                    ? `NineRouter Terhubung (${aiCsSettings.effective_model})`
+                                    : 'NINEROUTER_API_KEY belum diisi di .env'}
+                            </span>
+                        </div>
+
+                        <form onSubmit={handleSaveAiCs} className="p-6 space-y-6">
+                            {/* Master Toggle */}
+                            <label className="flex items-start justify-between gap-4 p-4 rounded-2xl border border-violet-200 bg-violet-50/40 cursor-pointer">
+                                <div>
+                                    <span className="block text-sm font-extrabold text-slate-900">
+                                        Aktifkan AI CS Assistant
+                                    </span>
+                                    <span className="block text-xs text-slate-600 mt-0.5">
+                                        Otomatis dijeda (pause) pada sebuah percakapan begitu CS manusia mengklaim handle atau membalas langsung.
+                                    </span>
+                                </div>
+                                <input
+                                    type="checkbox"
+                                    checked={aiCsForm.enabled}
+                                    onChange={(e) => setAiCsForm({ ...aiCsForm, enabled: e.target.checked })}
+                                    className="w-5 h-5 rounded text-violet-600 border-slate-300 mt-1 shrink-0"
+                                />
+                            </label>
+
+                            {/* Mode Selection */}
+                            <div className="space-y-2.5">
+                                <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                                    Mode Operasional AI
+                                </label>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                    {[
+                                        {
+                                            key: 'copilot_only',
+                                            title: 'Copilot Saja (Paling Aman)',
+                                            desc: 'AI tidak membalas otomatis; hanya mengisi draf balasan saat CS klik tombol Draft AI.',
+                                        },
+                                        {
+                                            key: 'after_hours_only',
+                                            title: 'Auto-Reply Luar Jam Kerja',
+                                            desc: 'AI membalas otomatis di luar jam operasional CS + tombol Draft AI tetap aktif saat jam kerja.',
+                                        },
+                                        {
+                                            key: 'unassigned_auto',
+                                            title: 'Auto-Reply Antrean Bebas (24/7)',
+                                            desc: 'AI membalas chat yang belum diambil CS, dan langsung berhenti saat CS masuk.',
+                                        },
+                                    ].map((opt) => (
+                                        <button
+                                            key={opt.key}
+                                            type="button"
+                                            onClick={() => setAiCsForm({ ...aiCsForm, mode: opt.key })}
+                                            className={`p-3.5 rounded-2xl border text-left transition-all ${
+                                                aiCsForm.mode === opt.key
+                                                    ? 'border-violet-500 bg-violet-50/70 ring-1 ring-violet-400'
+                                                    : 'border-slate-200 bg-slate-50/50 hover:bg-slate-50'
+                                            }`}
+                                        >
+                                            <div className="text-xs font-extrabold text-slate-900">{opt.title}</div>
+                                            <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">{opt.desc}</p>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Hide Stock Quantity Guardrail */}
+                            <label className="flex items-start gap-3 p-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={aiCsForm.hide_stock_quantity}
+                                    onChange={(e) =>
+                                        setAiCsForm({ ...aiCsForm, hide_stock_quantity: e.target.checked })
+                                    }
+                                    className="w-4 h-4 rounded text-emerald-600 border-slate-300 mt-0.5 shrink-0"
+                                />
+                                <div>
+                                    <span className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-900">
+                                        <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                                        <span>Sembunyikan Jumlah Stok (Hanya Sebut Cabang Tersedia)</span>
+                                    </span>
+                                    <span className="block text-[11px] text-emerald-800/80 mt-0.5">
+                                        Terkunci di level server tool: angka stok gudang &amp; sisa kuota flash sale tidak pernah dikirim ke AI. AI hanya menyebut status Ready dan nama cabang tempat produk tersedia.
+                                    </span>
+                                </div>
+                            </label>
+
+                            {/* Inputs */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div className="space-y-1.5">
+                                    <label className="block text-xs font-bold text-slate-700">
+                                        Nama Tampilan Bot AI
+                                    </label>
+                                    <input
+                                        type="text"
+                                        required
+                                        maxLength={80}
+                                        value={aiCsForm.bot_name}
+                                        onChange={(e) => setAiCsForm({ ...aiCsForm, bot_name: e.target.value })}
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900"
+                                    />
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <label className="block text-xs font-bold text-slate-700">
+                                        Override Model NineRouter (Opsional)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        maxLength={120}
+                                        value={aiCsForm.model}
+                                        onChange={(e) => setAiCsForm({ ...aiCsForm, model: e.target.value })}
+                                        placeholder={`Kosongkan untuk default: ${aiCsSettings?.default_model || 'dari .env'}`}
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900"
+                                    />
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <label className="block text-xs font-bold text-slate-700">
+                                        Maks. Balasan AI Beruntun per Room
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={20}
+                                        value={aiCsForm.max_consecutive_replies}
+                                        onChange={(e) =>
+                                            setAiCsForm({ ...aiCsForm, max_consecutive_replies: Number(e.target.value || 6) })
+                                        }
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900"
+                                    />
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <label className="block text-xs font-bold text-slate-700">
+                                        Debounce Jeda Balas (Detik)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={15}
+                                        value={aiCsForm.debounce_seconds}
+                                        onChange={(e) =>
+                                            setAiCsForm({ ...aiCsForm, debounce_seconds: Number(e.target.value || 3) })
+                                        }
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900"
+                                    />
+                                    <p className="text-[11px] text-slate-400">
+                                        Jika pelanggan mengirim beberapa pesan beruntun dalam jeda ini, AI menjawab sekali secara utuh.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <label className="block text-xs font-bold text-slate-700">
+                                    Instruksi Tambahan / SOP Gaya Bahasa Toko (Opsional)
+                                </label>
+                                <textarea
+                                    rows={4}
+                                    maxLength={2000}
+                                    value={aiCsForm.custom_instructions}
+                                    onChange={(e) =>
+                                        setAiCsForm({ ...aiCsForm, custom_instructions: e.target.value })
+                                    }
+                                    placeholder="Contoh: Selalu tutup dengan menawarkan bantuan cek unit di cabang terdekat. Jangan menjanjikan bonus aksesoris kecuali sedang ada promo aktif."
+                                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
+                                />
+                            </div>
+
+                            <div className="pt-4 border-t border-slate-100 flex justify-end">
+                                <button
+                                    type="submit"
+                                    disabled={isSavingAiCs}
+                                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-violet-500/20 disabled:opacity-50 transition-all"
+                                >
+                                    {isSavingAiCs ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                                    <span>Simpan Pengaturan AI CS</span>
                                 </button>
                             </div>
                         </form>

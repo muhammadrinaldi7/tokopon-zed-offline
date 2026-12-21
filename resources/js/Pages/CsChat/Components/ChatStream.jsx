@@ -30,6 +30,7 @@ import {
     Trash2,
     Repeat,
     Clock,
+    Sparkles,
 } from 'lucide-react';
 import axios from 'axios';
 
@@ -54,6 +55,8 @@ export default function ChatStream({
     isSendingContactRequest = false,
     onClaimToggle,
     onOpenHandoverModal,
+    aiCsConfig = {},
+    onToggleAiPause,
     pipelineStages = [],
     onQuickStageChange,
     onCreateNewDeal,
@@ -72,6 +75,8 @@ export default function ChatStream({
     const [isQuickReplyOpen, setIsQuickReplyOpen] = useState(false);
     const [quickReplySearch, setQuickReplySearch] = useState('');
     const [highlightedQrIdx, setHighlightedQrIdx] = useState(0);
+    const [isGeneratingDraft, setIsGeneratingDraft] = useState(false);
+    const [aiDraftHint, setAiDraftHint] = useState('');
 
     const messagesEndRef = useRef(null);
     const inputRef = useRef(null);
@@ -135,8 +140,29 @@ export default function ChatStream({
         setInputText('');
         setAttachment(null);
         setCopiedContextImei(false);
+        setAiDraftHint('');
         clearFileInput();
     }, [activeConv?.id]);
+
+    const handleGenerateAiDraft = async () => {
+        if (!activeConv?.id || isGeneratingDraft) return;
+        setIsGeneratingDraft(true);
+        setAiDraftHint('');
+        try {
+            const res = await axios.post(`/crm/chat/${activeConv.id}/ai-draft`);
+            if (res.data?.success && res.data?.draft) {
+                setInputText(res.data.draft);
+                setAiDraftHint('Draft AI siap — cek kembali lalu klik Kirim.');
+                inputRef.current?.focus();
+            } else {
+                setAiDraftHint(res.data?.message || 'AI tidak menghasilkan draf.');
+            }
+        } catch (err) {
+            setAiDraftHint(err.response?.data?.message || 'Gagal mengambil draf AI.');
+        } finally {
+            setIsGeneratingDraft(false);
+        }
+    };
 
     // Click outside handler untuk Overflow Menu & Quick Reply Popover
     useEffect(() => {
@@ -409,6 +435,25 @@ export default function ChatStream({
                                     CS: {activeConv.assignedToName}
                                 </span>
                             ) : null}
+                            {aiCsConfig?.enabled && (
+                                <button
+                                    type="button"
+                                    onClick={() => onToggleAiPause?.()}
+                                    title={
+                                        activeConv.aiPaused
+                                            ? `AI dijeda (${activeConv.aiPausedReason || 'manual'}). Klik untuk aktifkan kembali.`
+                                            : 'AI aktif pada percakapan ini. Klik untuk jeda.'
+                                    }
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer shrink-0 ${
+                                        activeConv.aiPaused
+                                            ? 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
+                                            : 'bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100'
+                                    }`}
+                                >
+                                    <Sparkles className="w-2.5 h-2.5" />
+                                    <span>{activeConv.aiPaused ? 'AI Dijeda' : 'AI Aktif'}</span>
+                                </button>
+                            )}
                         </div>
 
                         <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-0.5 min-w-0">
@@ -788,6 +833,11 @@ export default function ChatStream({
                                 >
                                     {msg.user}
                                 </span>
+                                {(msg.isAi || msg.metadata?.is_ai) && (
+                                    <span className="px-1.5 py-0.2 rounded bg-violet-100 text-violet-700 border border-violet-200 text-[9px] font-extrabold uppercase tracking-wider">
+                                        AI
+                                    </span>
+                                )}
                                 <span className="text-[10px] text-slate-400">
                                     • {msg.time || msg.created_at}
                                 </span>
@@ -1161,9 +1211,41 @@ export default function ChatStream({
                     </div>
                 )}
 
+                {aiDraftHint && (
+                    <div className="mb-2 px-3 py-1.5 rounded-lg bg-violet-50 border border-violet-200/80 text-[11px] font-medium text-violet-800 flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+                            <span>{aiDraftHint}</span>
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => setAiDraftHint('')}
+                            className="text-violet-500 hover:text-violet-800 cursor-pointer"
+                        >
+                            <X className="w-3 h-3" />
+                        </button>
+                    </div>
+                )}
+
                 <form onSubmit={handleSend} className="flex items-center gap-1.5">
                     {/* Toolbar Ikon Seragam */}
                     <div className="flex items-center gap-1 shrink-0">
+                        {(aiCsConfig?.has_api_key || aiCsConfig?.enabled) && (
+                            <button
+                                type="button"
+                                disabled={isGeneratingDraft}
+                                onClick={handleGenerateAiDraft}
+                                className="p-2 rounded-lg bg-violet-50 border border-violet-200 text-violet-700 hover:bg-violet-600 hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
+                                title="Buat Draft Balasan AI (berbasis database)"
+                            >
+                                {isGeneratingDraft ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                    <Sparkles className="w-4 h-4" />
+                                )}
+                            </button>
+                        )}
+
                         <button
                             type="button"
                             onClick={() => setIsQuickReplyOpen((prev) => !prev)}

@@ -699,6 +699,12 @@ class ChatController extends Controller
             }
         }
 
+        // Simpan lampiran file terlebih dahulu agar deteksi attachment AI akurat
+        if ($request->hasFile('attachment')) {
+            $message->addMedia($request->file('attachment'))->toMediaCollection('attachments');
+            $message->refresh();
+        }
+
         // Auto-Spawn Peluang Baru (Multi-Closing) jika customer/guest chat lagi melewati Smart Cooldown dinamis
         if (in_array($senderType, ['customer', 'guest'], true)) {
             if ($senderType === 'guest' && ($fpKey = $this->buildEmptySessionFingerprintKey($request))) {
@@ -711,14 +717,27 @@ class ChatController extends Controller
                 // Jangan ganggu pengiriman pesan chat
             }
 
-            // Away Auto-Reply otomatis jika pelanggan chat di luar jam operasional CS (anti-spam: maks 1x per 3 jam)
-            $this->maybeSendAwayAutoReply($conversation);
-        }
+            // AI CS Assistant (Option C Hybrid): dispatch async job bila memenuhi syarat; jika tidak, fallback ke away message statis
+            $dispatchedAi = false;
+            try {
+                $aiService = app(\App\Services\CsChatAiService::class);
+                $eligibility = $aiService->shouldAutoReply($conversation, $message);
+                if (!empty($eligibility['allowed'])) {
+                    $debounce = max(0, (int) ($aiService->getConfig()['debounce_seconds'] ?? 3));
+                    $pendingJob = \App\Jobs\GenerateCsChatAiReplyJob::dispatch($conversation->id, (int) $message->id);
+                    if ($debounce > 0) {
+                        $pendingJob->delay(now()->addSeconds($debounce));
+                    }
+                    $dispatchedAi = true;
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal menjadwalkan AI CS auto-reply: ' . $e->getMessage());
+            }
 
-        // Simpan lampiran file jika diunggah
-        if ($request->hasFile('attachment')) {
-            $message->addMedia($request->file('attachment'))->toMediaCollection('attachments');
-            $message->refresh();
+            if (!$dispatchedAi) {
+                // Away Auto-Reply otomatis jika pelanggan chat di luar jam operasional CS (anti-spam: maks 1x per 3 jam)
+                $this->maybeSendAwayAutoReply($conversation);
+            }
         }
 
         // Kumpulkan URL lampiran

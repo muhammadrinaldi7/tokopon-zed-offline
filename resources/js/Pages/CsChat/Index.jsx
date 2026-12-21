@@ -27,6 +27,7 @@ export default function CsChatIndex({
     canClearChat = false,
     quickReplyCategories = [],
     csAgents = [],
+    aiCsConfig = {},
     filters = {},
     quickReplies = []
 }) {
@@ -385,6 +386,7 @@ export default function CsChatIndex({
                     assignedToId: isClaim ? (res.data.assignedToId ?? currentUserId) : null,
                     assignedAt: isClaim ? (res.data.assignedAt ?? prev?.assignedAt ?? null) : null,
                     isAssignedToMe: isClaim,
+                    ...(isClaim ? { aiPaused: true, aiPausedReason: res.data.aiPausedReason || 'cs_claimed' } : {}),
                     assignmentHistory: Array.isArray(res.data.assignmentHistory)
                         ? res.data.assignmentHistory
                         : prev?.assignmentHistory || [],
@@ -420,6 +422,8 @@ export default function CsChatIndex({
                       assignedToId: data.assignedToId ?? prev.assignedToId,
                       assignedAt: data.assignedAt ?? prev.assignedAt,
                       isAssignedToMe: Boolean(data.isAssignedToMe),
+                      aiPaused: true,
+                      aiPausedReason: data.aiPausedReason || 'cs_transferred',
                       assignmentHistory: Array.isArray(data.assignmentHistory)
                           ? data.assignmentHistory
                           : prev.assignmentHistory || [],
@@ -442,6 +446,27 @@ export default function CsChatIndex({
 
         setIsHandoverModalOpen(false);
         showChatToast(data.message || `Handle chat berhasil dioper ke ${data.assignedToName}.`);
+    };
+
+    const handleToggleAiPause = async () => {
+        if (!activeConv?.id) return;
+        try {
+            const res = await axios.post(`/crm/chat/${activeConv.id}/toggle-ai`);
+            if (res.data?.success) {
+                setActiveConv((prev) =>
+                    prev
+                        ? {
+                              ...prev,
+                              aiPaused: Boolean(res.data.aiPaused),
+                              aiPausedReason: res.data.aiPausedReason ?? null,
+                          }
+                        : prev
+                );
+                showChatToast(res.data.message || 'Status Asisten AI diperbarui.');
+            }
+        } catch (e) {
+            showChatToast(e.response?.data?.message || 'Gagal mengubah status Asisten AI.', 'error');
+        }
     };
 
     // Quick Stage Change handler (sinkron langsung ke CRM Pipeline)
@@ -770,6 +795,8 @@ export default function CsChatIndex({
                         isSendingContactRequest={isSendingContactRequest}
                         onClaimToggle={handleClaimToggle}
                         onOpenHandoverModal={() => setIsHandoverModalOpen(true)}
+                        aiCsConfig={aiCsConfig}
+                        onToggleAiPause={handleToggleAiPause}
                         pipelineStages={pipelineStages}
                         onQuickStageChange={handleQuickStageChange}
                         onCreateNewDeal={handleCreateNewDeal}
