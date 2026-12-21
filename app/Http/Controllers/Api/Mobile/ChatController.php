@@ -1013,7 +1013,7 @@ class ChatController extends Controller
                 $isEnabled = filter_var($settingService->get('ecommerce_chat_autogreeting_enabled', true), FILTER_VALIDATE_BOOLEAN);
 
                 if ($isEnabled) {
-                    $defaultGreeting = "Halo! Selamat datang di Tokopon Gadget 👋\nTim Customer Service kami telah menerima sesi obrolan Anda dan siap membantu. Silakan sampaikan pertanyaan Anda ya kak! (Jam operasional toko: {$op['hours_label']})";
+                    $defaultGreeting = "Halo! Selamat Syihab Store 👋\nTim Customer Service kami telah menerima sesi obrolan Anda dan siap membantu. Silakan sampaikan pertanyaan Anda ya kak! (Jam operasional toko: {$op['hours_label']})";
                     $greetingText = (string) $settingService->get('ecommerce_chat_autogreeting_message', $defaultGreeting);
 
                     Message::create([
