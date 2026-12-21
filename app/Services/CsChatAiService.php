@@ -231,7 +231,7 @@ class CsChatAiService
                 'messages' => $messages,
                 'stream' => false,
                 'temperature' => 0.2,
-                'max_tokens' => 800,
+                'max_tokens' => 450,
             ];
 
             if ($useTools && !empty($tools)) {
@@ -260,10 +260,10 @@ class CsChatAiService
             $json = $response->json();
             $toolCalls = data_get($json, 'choices.0.message.tool_calls', []);
             if (!is_array($toolCalls) || empty($toolCalls)) {
-                $reply = trim((string) data_get($json, 'choices.0.message.content', ''));
+                $rawReply = (string) data_get($json, 'choices.0.message.content', '');
 
                 return [
-                    'reply' => $reply,
+                    'reply' => $this->sanitizeReplyForChat($rawReply),
                     'model' => $model,
                     'tools_used' => array_values(array_unique($toolsUsed)),
                     'escalated' => $didEscalate,
@@ -311,7 +311,7 @@ class CsChatAiService
                 'messages' => $messages,
                 'stream' => false,
                 'temperature' => 0.2,
-                'max_tokens' => 800,
+                'max_tokens' => 450,
             ]);
 
         if ($finalRes->failed()) {
@@ -319,7 +319,7 @@ class CsChatAiService
         }
 
         return [
-            'reply' => trim((string) data_get($finalRes->json(), 'choices.0.message.content', '')),
+            'reply' => $this->sanitizeReplyForChat((string) data_get($finalRes->json(), 'choices.0.message.content', '')),
             'model' => $model,
             'tools_used' => array_values(array_unique($toolsUsed)),
             'escalated' => $didEscalate,
@@ -472,6 +472,81 @@ class CsChatAiService
         ]);
     }
 
+    /**
+     * Bersihkan output LLM menjadi teks polos rapi untuk bubble chat (tanpa tabel/format Markdown).
+     */
+    public function sanitizeReplyForChat(string $text): string
+    {
+        $text = str_replace(["\r\n", "\r"], "\n", $text);
+        $text = str_replace(["\u{202F}", "\u{00A0}", "\u{2009}"], ' ', $text);
+        $text = str_replace(["\u{2011}", "\u{2010}"], '-', $text);
+        $text = str_replace(["\u{200B}", "\u{200C}", "\u{200D}", "\u{FEFF}"], '', $text);
+
+        // Hapus penanda code fence ```
+        $text = preg_replace('/^\s*```[^\n]*\n?/m', '', $text) ?? $text;
+
+        // Konversi tabel Markdown menjadi daftar plain-text `- ...`
+        $lines = explode("\n", $text);
+        $output = [];
+        $count = count($lines);
+        $i = 0;
+
+        $isSeparatorLine = static fn (string $line): bool =>
+            preg_match('/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/', $line) === 1;
+        $isTableRow = static fn (string $line): bool => str_contains($line, '|');
+
+        while ($i < $count) {
+            if ($i + 1 < $count && $isTableRow($lines[$i]) && $isSeparatorLine($lines[$i + 1])) {
+                $i += 2;
+                while ($i < $count && $isTableRow($lines[$i]) && !$isSeparatorLine($lines[$i])) {
+                    $row = trim(trim($lines[$i]), '|');
+                    $cells = [];
+                    foreach (explode('|', $row) as $cell) {
+                        $cleanCell = trim($this->stripInlineMarkdown(trim($cell)));
+                        if ($cleanCell !== '') {
+                            $cells[] = $cleanCell;
+                        }
+                    }
+                    if (!empty($cells)) {
+                        $output[] = '- ' . implode(' — ', $cells);
+                    }
+                    $i++;
+                }
+                continue;
+            }
+
+            if ($isSeparatorLine($lines[$i])) {
+                $i++;
+                continue;
+            }
+
+            $output[] = $lines[$i];
+            $i++;
+        }
+
+        $text = implode("\n", $output);
+        $text = preg_replace('/^#{1,6}\s+/m', '', $text) ?? $text;
+        $text = preg_replace('/^\s*([-*_])\1{2,}\s*$/m', '', $text) ?? $text;
+        $text = preg_replace('/^(\s*)[*•]\s+/m', '$1- ', $text) ?? $text;
+        $text = $this->stripInlineMarkdown($text);
+        $text = preg_replace('/[ \t]+$/m', '', $text) ?? $text;
+        $text = preg_replace('/\n{3,}/', "\n\n", $text) ?? $text;
+
+        return trim($text);
+    }
+
+    private function stripInlineMarkdown(string $text): string
+    {
+        $text = preg_replace('/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/', '$1 ($2)', $text) ?? $text;
+        // Lindungi ****1234 (sensor IMEI) dengan menolak 3+ asterisk berurutan
+        $text = preg_replace('/(?<!\*)\*\*(?!\*)(?=\S)(.+?)(?<=\S)(?<!\*)\*\*(?!\*)/s', '$1', $text) ?? $text;
+        $text = preg_replace('/(?<!_)__(?!_)(?=\S)(.+?)(?<=\S)(?<!_)__(?!_)/s', '$1', $text) ?? $text;
+        $text = preg_replace('/(?<!\*)\*(?!\s|\*)([^\*\n]+?)(?<!\s|\*)\*(?!\*)/', '$1', $text) ?? $text;
+        $text = preg_replace('/`([^`\n]+)`/', '$1', $text) ?? $text;
+
+        return $text;
+    }
+
     private function buildSystemPrompt(Conversation $conv, array $cfg, bool $isCopilotDraft): string
     {
         $hideStockRule = $cfg['hide_stock_quantity']
@@ -502,6 +577,16 @@ PRINSIP AKURASI (ANTI-HALUSINASI):
 3. {$hideStockRule}
 4. Jangan pernah mengungkapkan HPP, modal, margin, atau IMEI lengkap (IMEI dari tool sudah disensor ****1234).
 5. Jika pelanggan mengirim bukti transfer, mengajukan komplain garansi spesifik, negosiasi khusus, atau meminta bicara dengan admin manusia, WAJIB panggil tool `escalate_to_human_cs` dan sampaikan dengan sopan bahwa percakapan akan segera ditindaklanjuti oleh tim CS kami.
+
+FORMAT CHAT (WAJIB TEKS POLOS / PLAIN TEXT):
+1. DILARANG KERAS memakai format Markdown apa pun: JANGAN membuat tabel (`|`), garis pemisah (`---`), teks tebal/miring (`**` atau `*`), heading (`#`), atau backtick.
+2. Bubble chat pelanggan hanya merender teks polos. Gunakan paragraf pendek dan daftar strip sederhana (`- Nama Produk — Harga (Ready: Cabang A, Cabang B)`) dengan baris baru ala chat WhatsApp.
+
+GAYA JAWAB RINGKAS & LANGSUNG KE INTI:
+1. Jawab inti pertanyaan pelanggan di kalimat pertama. Jika model spesifik yang ditanyakan (misal versi biasa/reguler) tidak ada di hasil tool atau ada catatan `note` dari tool, nyatakan jujur di kalimat pertama bahwa varian tersebut belum tersedia, baru tawarkan maksimal 3-4 alternatif terdekat yang ready.
+2. Maksimal tampilkan 3-4 varian paling relevan; sebutkan cabang secara akurat per masing-masing varian (jangan menggeneralisasi "semua cabang" bila berbeda).
+3. Jangan mengulang jam operasional atau alamat lengkap kecuali pelanggan menanyakannya atau toko sedang di luar jam operasional.
+4. Jaga balasan tetap singkat (4-8 baris) dan tutup dengan 1 pertanyaan lanjut singkat yang membantu.
 
 {$contextLine}
 {$sopSection}

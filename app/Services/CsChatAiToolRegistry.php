@@ -9,10 +9,14 @@ use App\Models\EcommerceFaq;
 use App\Models\EcommerceFlashSale;
 use App\Models\ProductAccurate;
 use App\Models\Warehouse;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Schema;
 
 class CsChatAiToolRegistry
 {
+    private const DEMO_NAME_KEYWORDS = ['LDU', 'LIVE DEMO', 'DEMO UNIT', 'DUMMY', 'DISPLAY UNIT'];
+
+    private const DEMO_CATEGORY_KEYWORDS = ['LDU', 'DEMO', 'DUMMY'];
     public function __construct(
         private readonly OnlineStockService $onlineStockService,
         private readonly SecondUnitShowcaseService $secondUnitService,
@@ -288,7 +292,9 @@ class CsChatAiToolRegistry
             $query->whereHas('businessUnit', fn ($buQ) => $buQ->where('is_active', true)->where('is_visible_mobile', true));
         }
 
+        $this->applyCurationFilters($query, $buIds);
         $this->exclusionService->applyToProductQuery($query, 'product_accurates');
+        $this->applyDemoUnitGuard($query, 'product_accurates');
 
         if ($condition === 'second') {
             $query->where(function ($q) {
@@ -314,7 +320,7 @@ class CsChatAiToolRegistry
             });
         }
 
-        $candidates = $query->orderByDesc('id')->limit(30)->get();
+        $candidates = $query->orderByDesc('id')->limit(80)->get();
         if ($candidates->isEmpty()) {
             return [
                 'found' => 0,
@@ -336,7 +342,10 @@ class CsChatAiToolRegistry
         $atpMap = $this->onlineStockService->getBatchAvailableStock($normalIds, $deliveryWhIds, $pickupWhIds);
         $secondMap = $this->secondUnitService->getBatchPricedSecondMetrics($secondIds, $deliveryWhIds, $pickupWhIds);
 
-        $results = [];
+        $wantsBaseModel = preg_match('/\b(biasa|reguler|regular|standar|standard|polos)\b/i', $rawQuery) === 1;
+        $hasExactBaseMatch = false;
+        $groups = [];
+
         foreach ($candidates as $p) {
             $isSecond = $this->secondUnitService->isSecondProduct($p);
             $isSecondSer = $isSecond && (bool) $p->has_sn;
@@ -359,9 +368,10 @@ class CsChatAiToolRegistry
 
             $branchNames = [];
             $branchCities = [];
-            $branchDetails = [];
+            $skuBranchQtyMap = [];
             foreach (($metrics['per_warehouse'] ?? []) as $whId => $qty) {
-                if ((int) $qty <= 0) {
+                $qtyInt = (int) $qty;
+                if ($qtyInt <= 0) {
                     continue;
                 }
                 $wh = $allWhMap->get((int) $whId);
@@ -373,54 +383,147 @@ class CsChatAiToolRegistry
                     $branchCities[] = $wh->city;
                 }
                 if (!$hideStockQty) {
-                    $branchDetails[] = [
+                    $skuBranchQtyMap[(int) $whId] = [
                         'branch_name' => $wh->name,
                         'city' => $wh->city,
-                        'qty' => (int) $qty,
+                        'qty' => $qtyInt,
                     ];
                 }
             }
 
-            $branchNames = array_values(array_unique($branchNames));
-            $branchCities = array_values(array_unique($branchCities));
-
             $minPrice = $isSecondSer ? (float) ($metrics['min_price'] ?? $basePrice) : $basePrice;
+            $maxPrice = $isSecondSer ? max($minPrice, (float) ($metrics['max_price'] ?? $minPrice)) : $basePrice;
             $hasVariedPrice = $isSecondSer && (bool) ($metrics['has_varied_price'] ?? false);
-            $priceLabel = $hasVariedPrice
-                ? 'Mulai dari Rp ' . number_format($minPrice, 0, ',', '.')
-                : 'Rp ' . number_format($basePrice, 0, ',', '.');
 
-            $item = [
-                'id' => $p->id,
-                'name' => $p->name,
-                'brand' => $p->brandName,
-                'category' => $p->categoryName,
-                'condition' => $isSecond ? 'second' : 'new',
-                'proyek' => $p->proyek,
-                'price_label' => $priceLabel,
-                'availability' => 'Tersedia (Ready)',
-                'available_branches' => $branchNames,
-                'available_cities' => $branchCities,
-                'supports_pickup' => $pickupStock > 0,
-                'supports_delivery' => $deliveryStock > 0,
-            ];
+            $parsed = ProductAccurate::parseTradeInAttributes($p->name, $p->proyek, $p->business_unit_id);
+            $groupKey = ($isSecond ? 'second|' : 'new|') . $parsed['group_key'];
+            $baseDisplayName = trim((string) ($parsed['short_name'] !== '' ? $parsed['short_name'] : $p->name));
+            if ($isSecond && !preg_match('/^(HP\s+2ND|HP\s+SECOND|SECOND)/i', $baseDisplayName)) {
+                $baseDisplayName = 'Second ' . $baseDisplayName;
+            }
+            $modelText = trim((string) ($parsed['model'] !== '' ? $parsed['model'] : $baseDisplayName));
+            $color = trim((string) ($parsed['color'] ?? ''));
 
-            if (!$hideStockQty) {
-                $item['available_count'] = max($deliveryStock, $pickupStock);
-                $item['branch_details'] = $branchDetails;
+            if (!isset($groups[$groupKey])) {
+                $isSubVariant = preg_match('/\b(ultra|plus|fe|pro|max|mini|air|lite|fold|flip|note)\b|\+/i', $modelText) === 1;
+                if (!$isSubVariant) {
+                    $hasExactBaseMatch = true;
+                }
+
+                $groups[$groupKey] = [
+                    'id' => $p->id,
+                    'name' => $baseDisplayName,
+                    'brand' => $p->brandName,
+                    'category' => $p->categoryName,
+                    'condition' => $isSecond ? 'second' : 'new',
+                    'proyek' => $p->proyek,
+                    'colors' => [],
+                    'price_label' => '',
+                    'availability' => 'Tersedia (Ready)',
+                    'available_branches' => [],
+                    'available_cities' => [],
+                    'supports_pickup' => false,
+                    'supports_delivery' => false,
+                    '_min_price' => $minPrice,
+                    '_max_price' => $maxPrice,
+                    '_has_varied_price' => $hasVariedPrice,
+                    '_delivery_stock' => 0,
+                    '_pickup_stock' => 0,
+                    '_branch_qty_map' => [],
+                    '_is_sub_variant' => $isSubVariant,
+                ];
             }
 
-            $results[] = $item;
-            if (count($results) >= 8) {
-                break;
+            if ($color !== '') {
+                $groups[$groupKey]['colors'][] = $color;
+            }
+            $groups[$groupKey]['available_branches'] = array_merge($groups[$groupKey]['available_branches'], $branchNames);
+            $groups[$groupKey]['available_cities'] = array_merge($groups[$groupKey]['available_cities'], $branchCities);
+            $groups[$groupKey]['supports_pickup'] = $groups[$groupKey]['supports_pickup'] || ($pickupStock > 0);
+            $groups[$groupKey]['supports_delivery'] = $groups[$groupKey]['supports_delivery'] || ($deliveryStock > 0);
+            $groups[$groupKey]['_min_price'] = min($groups[$groupKey]['_min_price'], $minPrice);
+            $groups[$groupKey]['_max_price'] = max($groups[$groupKey]['_max_price'], $maxPrice);
+            $groups[$groupKey]['_has_varied_price'] = $groups[$groupKey]['_has_varied_price'] || $hasVariedPrice;
+            $groups[$groupKey]['_delivery_stock'] += $deliveryStock;
+            $groups[$groupKey]['_pickup_stock'] += $pickupStock;
+
+            if (!$hideStockQty) {
+                foreach ($skuBranchQtyMap as $whId => $detail) {
+                    if (!isset($groups[$groupKey]['_branch_qty_map'][$whId])) {
+                        $groups[$groupKey]['_branch_qty_map'][$whId] = $detail;
+                    } else {
+                        $groups[$groupKey]['_branch_qty_map'][$whId]['qty'] += $detail['qty'];
+                    }
+                }
             }
         }
 
-        return [
+        $scoredGroups = [];
+        foreach ($groups as $group) {
+            $group['colors'] = array_values(array_unique($group['colors']));
+            $group['available_branches'] = array_values(array_unique($group['available_branches']));
+            $group['available_cities'] = array_values(array_unique($group['available_cities']));
+
+            $hasVaried = $group['_has_varied_price'] || ($group['_min_price'] !== $group['_max_price']);
+            $group['price_label'] = $hasVaried
+                ? 'Mulai dari Rp ' . number_format($group['_min_price'], 0, ',', '.')
+                : 'Rp ' . number_format($group['_min_price'], 0, ',', '.');
+
+            if (!$hideStockQty) {
+                $group['available_count'] = max($group['_delivery_stock'], $group['_pickup_stock']);
+                $group['branch_details'] = array_values($group['_branch_qty_map']);
+            }
+
+            $score = 0;
+            if ($wantsBaseModel && !$group['_is_sub_variant']) {
+                $score += 100;
+            }
+            $nameLower = mb_strtolower($group['name']);
+            foreach ($tokens as $token) {
+                if (str_contains($nameLower, mb_strtolower($token))) {
+                    $score += 10;
+                }
+            }
+            $score += min(count($group['available_branches']), 5);
+
+            $group['_score'] = $score;
+            $scoredGroups[] = $group;
+        }
+
+        usort($scoredGroups, static function (array $a, array $b): int {
+            if ($a['_score'] !== $b['_score']) {
+                return $b['_score'] <=> $a['_score'];
+            }
+
+            return $a['_min_price'] <=> $b['_min_price'];
+        });
+
+        $results = [];
+        foreach (array_slice($scoredGroups, 0, 6) as $group) {
+            unset(
+                $group['_min_price'],
+                $group['_max_price'],
+                $group['_has_varied_price'],
+                $group['_delivery_stock'],
+                $group['_pickup_stock'],
+                $group['_branch_qty_map'],
+                $group['_is_sub_variant'],
+                $group['_score']
+            );
+            $results[] = $group;
+        }
+
+        $payload = [
             'found' => count($results),
             'products' => $results,
             'hide_stock_quantity_policy' => $hideStockQty,
         ];
+
+        if ($wantsBaseModel && !$hasExactBaseMatch && !empty($results)) {
+            $payload['note'] = 'Varian biasa/reguler yang dicari tidak tersedia di stok ready saat ini. Daftar produk di bawah adalah varian seri terdekat yang ready.';
+        }
+
+        return $payload;
     }
 
     /**
@@ -441,7 +544,9 @@ class CsChatAiToolRegistry
                     ->orWhereRaw("UPPER(COALESCE(categoryName, '')) LIKE '%SECOND%'");
             });
 
+        $this->applyCurationFilters($query, []);
         $this->exclusionService->applyToProductQuery($query, 'product_accurates');
+        $this->applyDemoUnitGuard($query, 'product_accurates');
 
         foreach ($this->tokenizeSearch($rawQuery) as $token) {
             $like = '%' . mb_strtolower($token) . '%';
@@ -580,7 +685,7 @@ class CsChatAiToolRegistry
             if ($sale) {
                 foreach ($sale->items->where('is_active', true) as $item) {
                     $prod = $item->productAccurate;
-                    if (!$prod || $this->exclusionService->isProductExcluded($prod)) {
+                    if (!$prod || $this->exclusionService->isProductExcluded($prod) || $this->isDemoProduct($prod)) {
                         continue;
                     }
                     $avail = max(0, (int) $item->quota_stock - (int) $item->sold_stock);
@@ -724,12 +829,144 @@ class CsChatAiToolRegistry
         return is_numeric($lower) ? [(int) $lower] : [];
     }
 
+    private function applyDemoUnitGuard(Builder $query, string $table = 'product_accurates'): void
+    {
+        foreach (self::DEMO_NAME_KEYWORDS as $kw) {
+            $query->whereRaw("UPPER(COALESCE({$table}.name, '')) NOT LIKE ?", ['%' . $kw . '%']);
+        }
+        foreach (self::DEMO_CATEGORY_KEYWORDS as $kw) {
+            $query->whereRaw("UPPER(COALESCE({$table}.categoryName, '')) NOT LIKE ?", ['%' . $kw . '%']);
+        }
+    }
+
+    private function isDemoProduct(ProductAccurate $product): bool
+    {
+        $nameUpper = strtoupper((string) ($product->name ?? ''));
+        foreach (self::DEMO_NAME_KEYWORDS as $kw) {
+            if (str_contains($nameUpper, $kw)) {
+                return true;
+            }
+        }
+
+        $categoryUpper = strtoupper((string) ($product->categoryName ?? ''));
+        foreach (self::DEMO_CATEGORY_KEYWORDS as $kw) {
+            if (str_contains($categoryUpper, $kw)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return array<int, string>|null
+     */
+    private function getActiveCategoriesForBu(int $buId): ?array
+    {
+        if (!Schema::hasTable('settings')) {
+            return null;
+        }
+
+        $saved = $this->settingService->get("ecommerce_active_categories_{$buId}");
+        if ($saved === null) {
+            $saved = $this->settingService->get("ecommerce_categories_{$buId}");
+        }
+        if (is_string($saved)) {
+            $decoded = json_decode($saved, true);
+            return is_array($decoded) ? $decoded : null;
+        }
+
+        return is_array($saved) ? $saved : null;
+    }
+
+    /**
+     * @return array<int, string>|null
+     */
+    private function getActiveBrandsForBu(int $buId): ?array
+    {
+        if (!Schema::hasTable('settings')) {
+            return null;
+        }
+
+        $saved = $this->settingService->get("ecommerce_active_brands_{$buId}");
+        if ($saved === null) {
+            $saved = $this->settingService->get("ecommerce_brands_{$buId}");
+        }
+        if (is_string($saved)) {
+            $decoded = json_decode($saved, true);
+            return is_array($decoded) ? $decoded : null;
+        }
+
+        return is_array($saved) ? $saved : null;
+    }
+
+    /**
+     * @param  array<int, mixed>  $values
+     */
+    private function applyCaseInsensitiveIn(Builder $query, string $column, array $values): void
+    {
+        $normalized = array_values(array_unique(array_filter(
+            array_map(static fn ($v) => mb_strtolower(trim((string) $v)), $values),
+            static fn (string $v) => $v !== ''
+        )));
+
+        if (empty($normalized)) {
+            $query->whereRaw('1 = 0');
+            return;
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($normalized), '?'));
+        $query->whereRaw("LOWER(TRIM(COALESCE({$column}, ''))) IN ({$placeholders})", $normalized);
+    }
+
+    /**
+     * @param  array<int, int>  $businessUnitIds
+     */
+    private function applyCurationFilters(Builder $query, array $businessUnitIds): void
+    {
+        if (!Schema::hasTable('business_units')) {
+            return;
+        }
+
+        $targetBus = !empty($businessUnitIds)
+            ? BusinessUnit::whereIn('id', $businessUnitIds)->get()
+            : BusinessUnit::where('is_active', true)->where('is_visible_mobile', true)->get();
+
+        if ($targetBus->isEmpty()) {
+            return;
+        }
+
+        $query->where(function ($rootQ) use ($targetBus) {
+            foreach ($targetBus as $bu) {
+                $cats = $this->getActiveCategoriesForBu((int) $bu->id);
+                $brands = $this->getActiveBrandsForBu((int) $bu->id);
+
+                $rootQ->orWhere(function ($buQ) use ($bu, $cats, $brands) {
+                    $buQ->where('product_accurates.business_unit_id', $bu->id);
+
+                    if ($cats !== null) {
+                        $this->applyCaseInsensitiveIn($buQ, 'product_accurates.categoryName', $cats);
+                    }
+                    if ($brands !== null) {
+                        $this->applyCaseInsensitiveIn($buQ, 'product_accurates.brandName', $brands);
+                    }
+                });
+            }
+        });
+    }
+
     /**
      * @return array<int, string>
      */
     private function tokenizeSearch(string $text): array
     {
-        $stopWords = ['apakah', 'ready', 'kak', 'min', 'ada', 'yg', 'yang', 'di', 'ke', 'berapa', 'harga', 'stok', 'stock', 'unit', 'cabang', 'mana', 'bisa', 'mau', 'tanya', 'halo', 'hai', 'gan'];
+        $stopWords = [
+            'apakah', 'ready', 'kak', 'min', 'ada', 'yg', 'yang', 'di', 'ke', 'berapa',
+            'harga', 'stok', 'stock', 'unit', 'cabang', 'mana', 'bisa', 'mau', 'tanya',
+            'halo', 'hai', 'gan', 'lah', 'dong', 'aja', 'saja', 'sih', 'nih', 'deh',
+            'ya', 'yaa', 'yah', 'kah', 'nya', 'tuh', 'mah', 'coba', 'tolong', 'info',
+            'infonya', 'biasa', 'reguler', 'regular', 'standar', 'standard', 'polos',
+        ];
         $clean = preg_replace('/[^a-zA-Z0-9\s]/', ' ', mb_strtolower($text)) ?? '';
         $parts = array_values(array_filter(preg_split('/\s+/', trim($clean)) ?: []));
 

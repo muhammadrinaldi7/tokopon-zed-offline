@@ -428,4 +428,179 @@ class CsChatAiAssistantTest extends TestCase
         $this->assertTrue((bool) data_get($aiReply->metadata, 'is_ai'));
         $this->assertSame('Halo kak! Toko kami buka setiap hari pukul 09.00 - 22.00 WITA.', $aiReply->message);
     }
+
+    public function test_catalog_tool_blocks_ldu_demo_respects_bu_curation_and_groups_colors_with_base_model_hint(): void
+    {
+        app(SettingService::class)->set("ecommerce_active_categories_{$this->syihabBu->id}", json_encode(['HANDPHONE']), 'string');
+
+        $feGraphite = ProductAccurate::create([
+            'accurate_id' => 'ACC-S26-FE-G',
+            'database_source' => 'syihab',
+            'item_no' => 'SM-S26FE-256-GRP',
+            'name' => 'HP SAMSUNG GALAXY S26 FE - 8/256GB - GRAPHITE',
+            'brandName' => 'SAMSUNG',
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 13999000,
+            'stock' => 4,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+        WarehouseStock::create([
+            'warehouse_id' => $this->whBjm->id,
+            'variant_id' => $feGraphite->id,
+            'variant_type' => ProductAccurate::class,
+            'stock' => 4,
+        ]);
+
+        $fePistachio = ProductAccurate::create([
+            'accurate_id' => 'ACC-S26-FE-P',
+            'database_source' => 'syihab',
+            'item_no' => 'SM-S26FE-256-PST',
+            'name' => 'HP SAMSUNG GALAXY S26 FE - 8/256GB - PISTACHIO',
+            'brandName' => 'SAMSUNG',
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 13999000,
+            'stock' => 3,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+        WarehouseStock::create([
+            'warehouse_id' => $this->whBjb->id,
+            'variant_id' => $fePistachio->id,
+            'variant_type' => ProductAccurate::class,
+            'stock' => 3,
+        ]);
+
+        $lduInHpCategory = ProductAccurate::create([
+            'accurate_id' => 'ACC-S26-LDU-1',
+            'database_source' => 'syihab',
+            'item_no' => 'SM-S26-LDU-BLK',
+            'name' => 'HP SAMSUNG GALAXY S26 LIVE DEMO (LDU) - 12/256GB - BLACK',
+            'brandName' => 'SAMSUNG',
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 1,
+            'stock' => 2,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+        WarehouseStock::create([
+            'warehouse_id' => $this->whBjm->id,
+            'variant_id' => $lduInHpCategory->id,
+            'variant_type' => ProductAccurate::class,
+            'stock' => 2,
+        ]);
+
+        $demoInLduCategory = ProductAccurate::create([
+            'accurate_id' => 'ACC-S26-DEMO-2',
+            'database_source' => 'syihab',
+            'item_no' => 'SM-S26-DEMO-2',
+            'name' => 'HP SAMSUNG GALAXY S26 DEMO UNIT',
+            'brandName' => 'SAMSUNG',
+            'categoryName' => 'LDU SAMSUNG',
+            'base_price' => 1000000,
+            'stock' => 1,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+        WarehouseStock::create([
+            'warehouse_id' => $this->whBjm->id,
+            'variant_id' => $demoInLduCategory->id,
+            'variant_type' => ProductAccurate::class,
+            'stock' => 1,
+        ]);
+
+        $uncuratedWatch = ProductAccurate::create([
+            'accurate_id' => 'ACC-WATCH-7',
+            'database_source' => 'syihab',
+            'item_no' => 'SM-WATCH-7',
+            'name' => 'SAMSUNG GALAXY WATCH 7 S26 EDITION',
+            'brandName' => 'SAMSUNG',
+            'categoryName' => 'WEARABLE',
+            'base_price' => 4500000,
+            'stock' => 5,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+        WarehouseStock::create([
+            'warehouse_id' => $this->whBjm->id,
+            'variant_id' => $uncuratedWatch->id,
+            'variant_type' => ProductAccurate::class,
+            'stock' => 5,
+        ]);
+
+        $didEscalate = false;
+        $json = app(CsChatAiToolRegistry::class)->executeTool(
+            'search_catalog_products',
+            ['query' => 'samsung s26 biasa lah'],
+            $this->conversation,
+            true,
+            $didEscalate
+        );
+
+        $decoded = json_decode($json, true);
+
+        $this->assertFalse($didEscalate);
+        $this->assertSame(1, $decoded['found']);
+        $this->assertContains('GRAPHITE', $decoded['products'][0]['colors']);
+        $this->assertContains('PISTACHIO', $decoded['products'][0]['colors']);
+        $this->assertContains('Syihab Banjarmasin', $decoded['products'][0]['available_branches']);
+        $this->assertContains('Syihab Banjarbaru', $decoded['products'][0]['available_branches']);
+        $this->assertArrayHasKey('note', $decoded);
+        $this->assertStringContainsString('biasa/reguler', $decoded['note']);
+        $this->assertStringNotContainsString('LDU', $json);
+        $this->assertStringNotContainsString('LIVE DEMO', $json);
+        $this->assertStringNotContainsString('DEMO UNIT', $json);
+        $this->assertStringNotContainsString('WATCH', $json);
+        $this->assertStringNotContainsString('available_count', $json);
+    }
+
+    public function test_reply_sanitizer_strips_markdown_tables_and_formatting_while_preserving_masked_imei(): void
+    {
+        $raw = implode("\n", [
+            '# Halo kak!',
+            'Untuk **Samsung S26+** reguler *belum tersedia* ya:',
+            '',
+            '| Model | Penyimpanan | Harga |',
+            '|---|---|---|',
+            "| Samsung S26 FE | 8/256\u{202F}GB | Rp\u{202F}13.999.000 |",
+            "| Samsung S26+ | 12/256\u{2011}GB | Rp 19.499.000 |",
+            '',
+            '---',
+            'Contoh unit second: IMEI ****1234 dan IMEI 2: ****5678.',
+        ]);
+
+        $service = app(CsChatAiService::class);
+        $sanitized = $service->sanitizeReplyForChat($raw);
+
+        $this->assertStringNotContainsString('|', $sanitized);
+        $this->assertStringNotContainsString('---', $sanitized);
+        $this->assertDoesNotMatchRegularExpression('/(?<!\*)\*\*(?!\*)/', $sanitized);
+        $this->assertStringNotContainsString('__', $sanitized);
+        $this->assertStringNotContainsString('#', $sanitized);
+        $this->assertStringNotContainsString("\u{202F}", $sanitized);
+        $this->assertStringNotContainsString("\u{2011}", $sanitized);
+        $this->assertStringContainsString('- Samsung S26 FE — 8/256 GB — Rp 13.999.000', $sanitized);
+        $this->assertStringContainsString('- Samsung S26+ — 12/256-GB — Rp 19.499.000', $sanitized);
+        $this->assertStringContainsString('S26+', $sanitized);
+        $this->assertStringContainsString('****1234', $sanitized);
+        $this->assertStringContainsString('****5678', $sanitized);
+
+        Http::fake([
+            'https://api.9router.test/v1/chat/completions' => Http::response([
+                'choices' => [
+                    [
+                        'message' => [
+                            'role' => 'assistant',
+                            'content' => $raw,
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $result = $service->generateReply($this->conversation, true);
+
+        $this->assertSame($sanitized, $result['reply']);
+        Http::assertSent(fn ($request) => $request['max_tokens'] === 450);
+    }
 }
