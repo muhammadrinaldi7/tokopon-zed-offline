@@ -262,14 +262,19 @@ class CsChatAiAssistantTest extends TestCase
         $this->assertSame(0, $this->conversation->fresh()->ai_reply_count);
 
         // Pesan baru dari customer setelah CS handle tidak boleh memicu job AI lagi
+        // Catatan: karena Laravel test container menyimpan terminatingCallbacks antar request dalam 1 test method,
+        // kita pastikan tidak ada job yang di-dispatch untuk ID pesan setelah CS klaim chat.
         Queue::fake();
-        $this->withHeaders(['X-Guest-Token' => $this->conversation->guest_token])
-            ->postJson("/api/v1/mobile/chat/conversations/{$this->conversation->id}/messages", [
-                'message' => 'Oke kak, terima kasih infonya.',
-            ])
-            ->assertStatus(201);
+        $afterClaimResp = $this->postJson(
+            "/api/v1/mobile/chat/conversations/{$this->conversation->id}/messages",
+            ['message' => 'Oke kak, terima kasih infonya.'],
+            ['X-Guest-Token' => $this->conversation->guest_token]
+        )->assertStatus(201);
 
-        Queue::assertNotPushed(GenerateCsChatAiReplyJob::class);
+        $afterClaimMsgId = (int) $afterClaimResp->json('data.id');
+        Queue::assertNotPushed(GenerateCsChatAiReplyJob::class, function ($job) use ($afterClaimMsgId) {
+            return $job->triggerMessageId === $afterClaimMsgId;
+        });
     }
 
     public function test_escalation_tool_pauses_ai_on_conversation(): void
@@ -601,6 +606,6 @@ class CsChatAiAssistantTest extends TestCase
         $result = $service->generateReply($this->conversation, true);
 
         $this->assertSame($sanitized, $result['reply']);
-        Http::assertSent(fn ($request) => $request['max_tokens'] === 450);
+        Http::assertSent(fn($request) => $request['max_tokens'] === 450);
     }
 }
