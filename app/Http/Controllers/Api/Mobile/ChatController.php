@@ -717,17 +717,18 @@ class ChatController extends Controller
                 // Jangan ganggu pengiriman pesan chat
             }
 
-            // AI CS Assistant (Option C Hybrid): dispatch async job bila memenuhi syarat; jika tidak, fallback ke away message statis
+            // AI CS Assistant (Option C Hybrid - After Response): jalankan di proses PHP-FPM mobile-api setelah response terkirim (tanpa masuk tabel jobs database bersama)
             $dispatchedAi = false;
             try {
                 $aiService = app(\App\Services\CsChatAiService::class);
                 $eligibility = $aiService->shouldAutoReply($conversation, $message);
                 if (!empty($eligibility['allowed'])) {
                     $debounce = max(0, (int) ($aiService->getConfig()['debounce_seconds'] ?? 3));
-                    $pendingJob = \App\Jobs\GenerateCsChatAiReplyJob::dispatch($conversation->id, (int) $message->id);
-                    if ($debounce > 0) {
-                        $pendingJob->delay(now()->addSeconds($debounce));
-                    }
+                    \App\Jobs\GenerateCsChatAiReplyJob::dispatchAfterResponse(
+                        (int) $conversation->id,
+                        (int) $message->id,
+                        $debounce
+                    );
                     $dispatchedAi = true;
                 }
             } catch (\Throwable $e) {

@@ -22,11 +22,22 @@ class GenerateCsChatAiReplyJob implements ShouldQueue
     public function __construct(
         public int $conversationId,
         public int $triggerMessageId,
+        public int $debounceSeconds = 0,
     ) {
     }
 
     public function handle(CsChatAiService $aiService): void
     {
+        if (!app()->runningUnitTests()) {
+            @ignore_user_abort(true);
+            @set_time_limit(120);
+
+            $wait = max(0, min(15, $this->debounceSeconds));
+            if ($wait > 0) {
+                sleep($wait);
+            }
+        }
+
         $aiService->sendAutoReplyForConversation($this->conversationId, $this->triggerMessageId);
     }
 }

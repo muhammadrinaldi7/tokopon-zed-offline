@@ -18,9 +18,11 @@ use App\Services\EcommerceCatalogExclusionService;
 use App\Services\SettingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -203,7 +205,8 @@ class CsChatAiAssistantTest extends TestCase
         $triggerMsgId = (int) $sendResp->json('data.id');
         Queue::assertPushed(GenerateCsChatAiReplyJob::class, function ($job) use ($triggerMsgId) {
             return $job->conversationId === $this->conversation->id
-                && $job->triggerMessageId === $triggerMsgId;
+                && $job->triggerMessageId === $triggerMsgId
+                && $job->debounceSeconds === 0;
         });
 
         Http::fake([
@@ -382,5 +385,47 @@ class CsChatAiAssistantTest extends TestCase
             ->postJson(route('crm.chat.toggle-ai', $this->conversation->id))
             ->assertOk()
             ->assertJsonPath('aiPaused', false);
+    }
+
+    public function test_unassigned_auto_executes_after_response_without_writing_to_database_jobs_table(): void
+    {
+        config(['queue.default' => 'database']);
+
+        $settings = app(SettingService::class);
+        $settings->set('cs_ai_enabled', true, 'boolean');
+        $settings->set('cs_ai_mode', 'unassigned_auto', 'string');
+        $settings->set('cs_ai_debounce_seconds', 3, 'integer');
+
+        Http::fake([
+            'https://api.9router.test/v1/chat/completions' => Http::response([
+                'choices' => [
+                    [
+                        'message' => [
+                            'role' => 'assistant',
+                            'content' => 'Halo kak! Toko kami buka setiap hari pukul 09.00 - 22.00 WITA.',
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $this->postJson(
+            "/api/v1/mobile/chat/conversations/{$this->conversation->id}/messages",
+            ['message' => 'Halo kak, toko buka jam berapa?'],
+            ['X-Guest-Token' => $this->conversation->guest_token]
+        )->assertStatus(201);
+
+        if (Schema::hasTable('jobs')) {
+            $this->assertSame(0, DB::table('jobs')->count());
+        }
+
+        $aiReply = Message::where('conversation_id', $this->conversation->id)
+            ->where('sender_type', 'cs')
+            ->latest('id')
+            ->first();
+
+        $this->assertNotNull($aiReply);
+        $this->assertTrue((bool) data_get($aiReply->metadata, 'is_ai'));
+        $this->assertSame('Halo kak! Toko kami buka setiap hari pukul 09.00 - 22.00 WITA.', $aiReply->message);
     }
 }

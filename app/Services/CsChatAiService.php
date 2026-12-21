@@ -331,7 +331,7 @@ class CsChatAiService
      */
     public function sendAutoReplyForConversation(int $conversationId, int $triggerMessageId): ?Message
     {
-        $lock = Cache::lock("cs_ai_reply:{$conversationId}", 30);
+        $lock = Cache::lock("cs_ai_reply:{$conversationId}", 100);
         if (!$lock->get()) {
             return null;
         }
@@ -415,7 +415,7 @@ class CsChatAiService
 
             if (!empty($conv->push_token)) {
                 try {
-                    SendExpoPushNotificationJob::dispatch(
+                    SendExpoPushNotificationJob::dispatchAfterResponse(
                         $conv->push_token,
                         $botName,
                         mb_substr($replyText, 0, 120),
