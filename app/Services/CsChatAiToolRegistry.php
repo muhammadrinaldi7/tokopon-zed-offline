@@ -17,6 +17,32 @@ class CsChatAiToolRegistry
     private const DEMO_NAME_KEYWORDS = ['LDU', 'LIVE DEMO', 'DEMO UNIT', 'DUMMY', 'DISPLAY UNIT'];
 
     private const DEMO_CATEGORY_KEYWORDS = ['LDU', 'DEMO', 'DUMMY'];
+
+    private const KNOWN_LOCATION_PHRASES = [
+        'kota banjarbaru',
+        'kota banjarmasin',
+        'sultan adam',
+        'head office',
+        'ahmad yani',
+        'a yani',
+        'palangka raya',
+        'palangkaraya',
+        'kayu tangi',
+        'banjarbaru',
+        'banjarmasin',
+        'martapura',
+        'kayutangi',
+        'veteran',
+        'premium',
+        'sampit',
+    ];
+
+    private const KNOWN_BRAND_TOKENS = [
+        'samsung', 'apple', 'iphone', 'ipad', 'macbook', 'xiaomi', 'redmi', 'poco',
+        'oppo', 'vivo', 'iqoo', 'realme', 'infinix', 'tecno', 'itel', 'asus', 'rog',
+        'huawei', 'honor', 'lenovo', 'garmin', 'jbl', 'sony', 'nokia', 'motorola',
+        'nothing', 'google',
+    ];
     public function __construct(
         private readonly OnlineStockService $onlineStockService,
         private readonly SecondUnitShowcaseService $secondUnitService,
@@ -44,7 +70,7 @@ class CsChatAiToolRegistry
                         'properties' => [
                             'query' => [
                                 'type' => 'string',
-                                'description' => 'Kata kunci produk, contoh: iphone 15 128, samsung s24, ipad air',
+                                'description' => 'Kata kunci model & kapasitas produk saja tanpa kata percakapan atau nama cabang, contoh: s25 fe 256, iphone 15 128, ipad air.',
                             ],
                             'condition' => [
                                 'type' => 'string',
@@ -57,7 +83,7 @@ class CsChatAiToolRegistry
                             ],
                             'city' => [
                                 'type' => 'string',
-                                'description' => 'Filter kota cabang, contoh: Banjarmasin, Banjarbaru (opsional).',
+                                'description' => 'Nama cabang atau kota (opsional), contoh: Banjarbaru, Banjarmasin, Veteran, Sultan Adam, Martapura.',
                             ],
                         ],
                         'required' => ['query'],
@@ -74,11 +100,11 @@ class CsChatAiToolRegistry
                         'properties' => [
                             'query' => [
                                 'type' => 'string',
-                                'description' => 'Nama model HP second, contoh: iphone 13, iphone 15 pro',
+                                'description' => 'Kata kunci model & kapasitas produk saja tanpa kata percakapan atau nama cabang, contoh: s25 fe 256, iphone 15 128, ipad air.',
                             ],
                             'city' => [
                                 'type' => 'string',
-                                'description' => 'Filter kota cabang (opsional).',
+                                'description' => 'Nama cabang atau kota (opsional), contoh: Banjarbaru, Banjarmasin, Veteran, Sultan Adam, Martapura.',
                             ],
                             'max_price' => [
                                 'type' => 'number',
@@ -120,7 +146,7 @@ class CsChatAiToolRegistry
                         'properties' => [
                             'city' => [
                                 'type' => 'string',
-                                'description' => 'Filter kota cabang (opsional).',
+                                'description' => 'Nama cabang atau kota (opsional), contoh: Banjarbaru, Banjarmasin, Veteran, Sultan Adam, Martapura.',
                             ],
                             'business_unit' => [
                                 'type' => 'string',
@@ -258,12 +284,12 @@ class CsChatAiToolRegistry
         $deliveryWarehouses = $this->onlineStockService->getOnlineWarehouses(
             !empty($buIds) ? $buIds : null,
             'delivery',
-            $city !== '' ? [$city] : null
+            null
         );
         $pickupWarehouses = $this->onlineStockService->getOnlineWarehouses(
             !empty($buIds) ? $buIds : null,
             'pickup',
-            $city !== '' ? [$city] : null
+            null
         );
 
         $deliveryWhIds = $deliveryWarehouses->pluck('id')->map(fn ($id) => (int) $id)->all();
@@ -278,7 +304,20 @@ class CsChatAiToolRegistry
             ];
         }
 
-        $query = ProductAccurate::query()
+        $extracted = $this->extractRequestedLocationAndCleanQuery($rawQuery, $city, $allWhMap->values());
+        $cleanQuery = $extracted['clean_query'];
+        $requestedLocation = $extracted['requested_location'];
+
+        $matchingLocationWhIds = [];
+        if ($requestedLocation !== '') {
+            foreach ($allWhMap as $whId => $wh) {
+                if ($this->warehouseMatchesLocation($wh, $requestedLocation)) {
+                    $matchingLocationWhIds[(int) $whId] = true;
+                }
+            }
+        }
+
+        $baseQuery = ProductAccurate::query()
             ->with('businessUnit:id,code,name,mobile_display_name,mobile_category')
             ->where(function ($q) {
                 $q->whereNull('product_accurates.is_addon')
@@ -287,32 +326,33 @@ class CsChatAiToolRegistry
             });
 
         if (!empty($buIds)) {
-            $query->whereIn('product_accurates.business_unit_id', $buIds);
+            $baseQuery->whereIn('product_accurates.business_unit_id', $buIds);
         } else {
-            $query->whereHas('businessUnit', fn ($buQ) => $buQ->where('is_active', true)->where('is_visible_mobile', true));
+            $baseQuery->whereHas('businessUnit', fn ($buQ) => $buQ->where('is_active', true)->where('is_visible_mobile', true));
         }
 
-        $this->applyCurationFilters($query, $buIds);
-        $this->exclusionService->applyToProductQuery($query, 'product_accurates');
-        $this->applyDemoUnitGuard($query, 'product_accurates');
+        $this->applyCurationFilters($baseQuery, $buIds);
+        $this->exclusionService->applyToProductQuery($baseQuery, 'product_accurates');
+        $this->applyDemoUnitGuard($baseQuery, 'product_accurates');
 
         if ($condition === 'second') {
-            $query->where(function ($q) {
+            $baseQuery->where(function ($q) {
                 $q->where('product_accurates.business_unit_id', 2)
                     ->orWhereRaw("UPPER(COALESCE(product_accurates.name, '')) LIKE '%HP 2ND%'")
                     ->orWhereRaw("UPPER(COALESCE(product_accurates.categoryName, '')) LIKE '%SECOND%'");
             });
         } elseif ($condition === 'new') {
-            $query->where(function ($q) {
+            $baseQuery->where(function ($q) {
                 $q->where('product_accurates.business_unit_id', '!=', 2)
                     ->whereRaw("UPPER(COALESCE(product_accurates.categoryName, '')) NOT LIKE '%SECOND%'");
             });
         }
 
-        $tokens = $this->tokenizeSearch($rawQuery);
+        $tokens = $this->tokenizeSearch($cleanQuery);
+        $strictQuery = clone $baseQuery;
         foreach ($tokens as $token) {
             $like = '%' . mb_strtolower($token) . '%';
-            $query->where(function ($q) use ($like) {
+            $strictQuery->where(function ($q) use ($like) {
                 $q->whereRaw("LOWER(COALESCE(product_accurates.name, '')) LIKE ?", [$like])
                     ->orWhereRaw("LOWER(COALESCE(product_accurates.brandName, '')) LIKE ?", [$like])
                     ->orWhereRaw("LOWER(COALESCE(product_accurates.categoryName, '')) LIKE ?", [$like])
@@ -320,13 +360,74 @@ class CsChatAiToolRegistry
             });
         }
 
-        $candidates = $query->orderByDesc('id')->limit(80)->get();
+        $candidates = $strictQuery->orderByDesc('id')->limit(80)->get();
+
+        // Fallback relaksasi token jika query strict AND gagal (mis. brandName NULL di Accurate)
+        if ($candidates->isEmpty() && count($tokens) >= 2) {
+            $nonBrandTokens = array_values(array_filter(
+                $tokens,
+                static fn (string $t): bool => !in_array($t, self::KNOWN_BRAND_TOKENS, true)
+            ));
+            $targetTokens = !empty($nonBrandTokens) ? $nonBrandTokens : $tokens;
+
+            $relaxedQuery = clone $baseQuery;
+            $relaxedQuery->where(function ($orQ) use ($targetTokens) {
+                foreach ($targetTokens as $token) {
+                    $like = '%' . mb_strtolower($token) . '%';
+                    $orQ->orWhereRaw("LOWER(COALESCE(product_accurates.name, '')) LIKE ?", [$like])
+                        ->orWhereRaw("LOWER(COALESCE(product_accurates.brandName, '')) LIKE ?", [$like])
+                        ->orWhereRaw("LOWER(COALESCE(product_accurates.categoryName, '')) LIKE ?", [$like])
+                        ->orWhereRaw("LOWER(COALESCE(product_accurates.proyek, '')) LIKE ?", [$like]);
+                }
+            });
+
+            $pool = $relaxedQuery->orderByDesc('id')->limit(120)->get();
+            if ($pool->isNotEmpty()) {
+                $exactTargetMatches = $pool->filter(function (ProductAccurate $row) use ($targetTokens): bool {
+                    $haystack = mb_strtolower(trim(
+                        ($row->name ?? '') . ' ' . ($row->brandName ?? '') . ' ' . ($row->categoryName ?? '') . ' ' . ($row->proyek ?? '')
+                    ));
+                    foreach ($targetTokens as $token) {
+                        if (!str_contains($haystack, mb_strtolower($token))) {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                })->values();
+
+                if ($exactTargetMatches->isNotEmpty()) {
+                    $candidates = $exactTargetMatches;
+                } elseif (count($tokens) >= 3) {
+                    $minMatch = count($tokens) - 1;
+                    $candidates = $pool->filter(function (ProductAccurate $row) use ($tokens, $minMatch): bool {
+                        $haystack = mb_strtolower(trim(
+                            ($row->name ?? '') . ' ' . ($row->brandName ?? '') . ' ' . ($row->categoryName ?? '') . ' ' . ($row->proyek ?? '')
+                        ));
+                        $matched = 0;
+                        foreach ($tokens as $token) {
+                            if (str_contains($haystack, mb_strtolower($token))) {
+                                $matched++;
+                            }
+                        }
+
+                        return $matched >= $minMatch;
+                    })->values();
+                }
+            }
+        }
+
         if ($candidates->isEmpty()) {
-            return [
+            $emptyPayload = [
                 'found' => 0,
                 'products' => [],
                 'note' => 'Produk tidak ditemukan atau sedang kosong di katalog online.',
             ];
+            if ($requestedLocation !== '') {
+                $emptyPayload['requested_location'] = $requestedLocation;
+            }
+
+            return $emptyPayload;
         }
 
         $secondIds = [];
@@ -368,6 +469,7 @@ class CsChatAiToolRegistry
 
             $branchNames = [];
             $branchCities = [];
+            $skuWarehouseIds = [];
             $skuBranchQtyMap = [];
             foreach (($metrics['per_warehouse'] ?? []) as $whId => $qty) {
                 $qtyInt = (int) $qty;
@@ -379,6 +481,7 @@ class CsChatAiToolRegistry
                     continue;
                 }
                 $branchNames[] = $wh->name;
+                $skuWarehouseIds[(int) $whId] = $wh->name;
                 if (!empty($wh->city)) {
                     $branchCities[] = $wh->city;
                 }
@@ -430,6 +533,7 @@ class CsChatAiToolRegistry
                     '_delivery_stock' => 0,
                     '_pickup_stock' => 0,
                     '_branch_qty_map' => [],
+                    '_warehouse_ids' => [],
                     '_is_sub_variant' => $isSubVariant,
                 ];
             }
@@ -439,6 +543,9 @@ class CsChatAiToolRegistry
             }
             $groups[$groupKey]['available_branches'] = array_merge($groups[$groupKey]['available_branches'], $branchNames);
             $groups[$groupKey]['available_cities'] = array_merge($groups[$groupKey]['available_cities'], $branchCities);
+            foreach ($skuWarehouseIds as $whId => $whName) {
+                $groups[$groupKey]['_warehouse_ids'][$whId] = $whName;
+            }
             $groups[$groupKey]['supports_pickup'] = $groups[$groupKey]['supports_pickup'] || ($pickupStock > 0);
             $groups[$groupKey]['supports_delivery'] = $groups[$groupKey]['supports_delivery'] || ($deliveryStock > 0);
             $groups[$groupKey]['_min_price'] = min($groups[$groupKey]['_min_price'], $minPrice);
@@ -478,6 +585,22 @@ class CsChatAiToolRegistry
             if ($wantsBaseModel && !$group['_is_sub_variant']) {
                 $score += 100;
             }
+            if ($requestedLocation !== '') {
+                $matchedBranches = [];
+                foreach ($group['_warehouse_ids'] as $whId => $whName) {
+                    if (isset($matchingLocationWhIds[$whId])) {
+                        $matchedBranches[] = $whName;
+                    }
+                }
+                $matchedBranches = array_values(array_unique($matchedBranches));
+                $isAtRequested = !empty($matchedBranches);
+                $group['requested_location'] = $requestedLocation;
+                $group['is_available_at_requested_location'] = $isAtRequested;
+                $group['matched_requested_branches'] = $matchedBranches;
+                if ($isAtRequested) {
+                    $score += 60;
+                }
+            }
             $nameLower = mb_strtolower($group['name']);
             foreach ($tokens as $token) {
                 if (str_contains($nameLower, mb_strtolower($token))) {
@@ -507,6 +630,7 @@ class CsChatAiToolRegistry
                 $group['_delivery_stock'],
                 $group['_pickup_stock'],
                 $group['_branch_qty_map'],
+                $group['_warehouse_ids'],
                 $group['_is_sub_variant'],
                 $group['_score']
             );
@@ -518,6 +642,24 @@ class CsChatAiToolRegistry
             'products' => $results,
             'hide_stock_quantity_policy' => $hideStockQty,
         ];
+
+        if ($requestedLocation !== '') {
+            $payload['requested_location'] = $requestedLocation;
+            if (empty($matchingLocationWhIds)) {
+                $payload['location_note'] = "Lokasi/cabang '{$requestedLocation}' tidak terdaftar sebagai cabang online aktif. Lihat available_branches pada masing-masing produk.";
+            } elseif (!empty($results)) {
+                $hasAnyMatch = false;
+                foreach ($results as $r) {
+                    if (!empty($r['is_available_at_requested_location'])) {
+                        $hasAnyMatch = true;
+                        break;
+                    }
+                }
+                $payload['location_note'] = $hasAnyMatch
+                    ? "Produk dengan is_available_at_requested_location=true TERSEDIA / READY di cabang {$requestedLocation}."
+                    : "Produk ditemukan tetapi sedang TIDAK tersedia di cabang {$requestedLocation}. Hanya sebutkan cabang yang tertulis di available_branches masing-masing produk (dilarang menebak cabang lain).";
+            }
+        }
 
         if ($wantsBaseModel && !$hasExactBaseMatch && !empty($results)) {
             $payload['note'] = 'Varian biasa/reguler yang dicari tidak tersedia di stok ready saat ini. Daftar produk di bawah adalah varian seri terdekat yang ready.';
@@ -532,8 +674,13 @@ class CsChatAiToolRegistry
     private function getSecondUnitOptions(array $args, Conversation $conv): array
     {
         $rawQuery = trim((string) ($args['query'] ?? ''));
-        $city = mb_strtolower(trim((string) ($args['city'] ?? '')));
+        $city = trim((string) ($args['city'] ?? ''));
         $maxPrice = isset($args['max_price']) && is_numeric($args['max_price']) ? (float) $args['max_price'] : null;
+
+        $allOnlineWarehouses = $this->onlineStockService->getOnlineWarehouses(null, 'any', null);
+        $extracted = $this->extractRequestedLocationAndCleanQuery($rawQuery, $city, $allOnlineWarehouses);
+        $cleanQuery = $extracted['clean_query'];
+        $requestedLocation = $extracted['requested_location'];
 
         $query = ProductAccurate::query()
             ->with('businessUnit:id,code,name,mobile_category')
@@ -548,25 +695,23 @@ class CsChatAiToolRegistry
         $this->exclusionService->applyToProductQuery($query, 'product_accurates');
         $this->applyDemoUnitGuard($query, 'product_accurates');
 
-        foreach ($this->tokenizeSearch($rawQuery) as $token) {
+        foreach ($this->tokenizeSearch($cleanQuery) as $token) {
             $like = '%' . mb_strtolower($token) . '%';
             $query->whereRaw("LOWER(COALESCE(product_accurates.name, '')) LIKE ?", [$like]);
         }
 
         $products = $query->orderByDesc('id')->limit(6)->get();
-        $options = [];
+        $matchedUnits = [];
+        $fallbackUnits = [];
 
         foreach ($products as $product) {
             $units = $this->secondUnitService->getAvailableUnitsForProduct($product);
             foreach ($units as $unit) {
-                if ($city !== '' && mb_strtolower((string) ($unit['city'] ?? '')) !== $city) {
-                    continue;
-                }
                 if ($maxPrice !== null && (float) ($unit['price'] ?? 0) > $maxPrice) {
                     continue;
                 }
 
-                $options[] = [
+                $entry = [
                     'unit_code' => $unit['unit_code'] ?? null,
                     'product_name' => $product->name,
                     'masked_imei' => $unit['masked_imei'] ?? null,
@@ -577,15 +722,59 @@ class CsChatAiToolRegistry
                     'qc_status' => $unit['qc_status'] ?? null,
                 ];
 
-                if (count($options) >= 8) {
+                if ($requestedLocation !== '') {
+                    $matchesLoc = $this->matchesLocationStrings([
+                        (string) ($unit['warehouse_name'] ?? ''),
+                        (string) ($unit['city'] ?? ''),
+                    ], $requestedLocation);
+
+                    if ($matchesLoc) {
+                        if (count($matchedUnits) < 8) {
+                            $matchedUnits[] = $entry;
+                        }
+                    } elseif (count($fallbackUnits) < 8) {
+                        $fallbackUnits[] = $entry;
+                    }
+                } else {
+                    $matchedUnits[] = $entry;
+                }
+
+                if (count($matchedUnits) >= 8) {
                     break 2;
                 }
             }
         }
 
+        if ($requestedLocation !== '') {
+            if (!empty($matchedUnits)) {
+                return [
+                    'found' => count($matchedUnits),
+                    'units' => $matchedUnits,
+                    'requested_location' => $requestedLocation,
+                    'is_available_at_requested_location' => true,
+                ];
+            }
+
+            if (!empty($fallbackUnits)) {
+                return [
+                    'found' => count($fallbackUnits),
+                    'units' => $fallbackUnits,
+                    'requested_location' => $requestedLocation,
+                    'is_available_at_requested_location' => false,
+                    'location_note' => "Unit second ditemukan tetapi sedang TIDAK tersedia di cabang {$requestedLocation}. Hanya sebutkan cabang yang tertulis di branch_name masing-masing unit (dilarang menebak cabang lain).",
+                ];
+            }
+
+            return [
+                'found' => 0,
+                'units' => [],
+                'requested_location' => $requestedLocation,
+            ];
+        }
+
         return [
-            'found' => count($options),
-            'units' => $options,
+            'found' => count($matchedUnits),
+            'units' => $matchedUnits,
         ];
     }
 
@@ -640,15 +829,29 @@ class CsChatAiToolRegistry
         $city = trim((string) ($args['city'] ?? ''));
         $buIds = $this->resolveBuIds($args['business_unit'] ?? null);
 
-        $warehouses = $this->onlineStockService->getOnlineWarehouses(
+        $allWarehouses = $this->onlineStockService->getOnlineWarehouses(
             !empty($buIds) ? $buIds : null,
             'any',
-            $city !== '' ? [$city] : null
+            null
         );
+
+        $warehouses = $allWarehouses;
+        $note = null;
+        if ($city !== '') {
+            $filtered = $allWarehouses
+                ->filter(fn (Warehouse $wh) => $this->warehouseMatchesLocation($wh, $city))
+                ->values();
+
+            if ($filtered->isNotEmpty()) {
+                $warehouses = $filtered;
+            } else {
+                $note = "Tidak ditemukan cabang spesifik dengan kata kunci '{$city}', menampilkan seluruh cabang aktif.";
+            }
+        }
 
         $op = CrmAnalyticsService::getOperationalHoursStatus();
 
-        return [
+        $payload = [
             'cs_operational_hours' => [
                 'is_online_now' => $op['is_online'],
                 'hours_label' => $op['hours_label'],
@@ -664,6 +867,12 @@ class CsChatAiToolRegistry
                 'supports_delivery' => (bool) $wh->allow_online_delivery,
             ])->values()->all(),
         ];
+
+        if ($note !== null) {
+            $payload['note'] = $note;
+        }
+
+        return $payload;
     }
 
     /**
@@ -955,6 +1164,121 @@ class CsChatAiToolRegistry
         });
     }
 
+    private function normalizeLocationNeedle(string $raw): string
+    {
+        $clean = preg_replace('/[^a-zA-Z0-9\s]/', ' ', mb_strtolower($raw)) ?? '';
+        $clean = trim((string) preg_replace('/\s+/', ' ', $clean));
+
+        while ($clean !== '') {
+            $stripped = preg_replace(
+                '/^(?:cabang|toko|store|gudang|kota|kabupaten|kab|daerah|wilayah|area|syihab|gsk|syb)\s+/i',
+                '',
+                $clean
+            ) ?? $clean;
+            $stripped = trim($stripped);
+            if ($stripped === $clean || mb_strlen($stripped) < 3) {
+                break;
+            }
+            $clean = $stripped;
+        }
+
+        return $clean;
+    }
+
+    /**
+     * @param  array<int, mixed>  $candidates
+     */
+    private function matchesLocationStrings(array $candidates, string $requestedLocation): bool
+    {
+        $needle = $this->normalizeLocationNeedle($requestedLocation);
+        if ($needle === '') {
+            return true;
+        }
+
+        foreach ($candidates as $rawCandidate) {
+            $cand = preg_replace('/[^a-zA-Z0-9\s]/', ' ', mb_strtolower((string) $rawCandidate)) ?? '';
+            $cand = trim((string) preg_replace('/\s+/', ' ', $cand));
+            if ($cand === '') {
+                continue;
+            }
+            if (str_contains($cand, $needle) || (mb_strlen($cand) >= 4 && str_contains($needle, $cand))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function warehouseMatchesLocation(Warehouse $wh, string $requestedLocation): bool
+    {
+        return $this->matchesLocationStrings([
+            $wh->name,
+            $wh->display_name ?? '',
+            $wh->resolvedDisplayName(),
+            $wh->slug ?? '',
+            $wh->city ?? '',
+        ], $requestedLocation);
+    }
+
+    /**
+     * @param  iterable<int, Warehouse>  $warehouses
+     * @return array<int, string>
+     */
+    private function getDynamicLocationPhrases(iterable $warehouses): array
+    {
+        $phrases = self::KNOWN_LOCATION_PHRASES;
+
+        foreach ($warehouses as $wh) {
+            foreach ([$wh->name, $wh->display_name ?? '', $wh->city ?? ''] as $raw) {
+                $normalized = $this->normalizeLocationNeedle((string) $raw);
+                if (mb_strlen($normalized) >= 4) {
+                    $phrases[] = $normalized;
+                }
+            }
+        }
+
+        $unique = array_values(array_unique(array_map(
+            static fn (string $p): string => mb_strtolower(trim($p)),
+            $phrases
+        )));
+
+        usort($unique, static fn (string $a, string $b): int => mb_strlen($b) <=> mb_strlen($a));
+
+        return $unique;
+    }
+
+    /**
+     * @param  iterable<int, Warehouse>  $warehouses
+     * @return array{clean_query: string, requested_location: string}
+     */
+    private function extractRequestedLocationAndCleanQuery(string $rawQuery, string $explicitCity, iterable $warehouses): array
+    {
+        $requestedLocation = trim($explicitCity);
+        $cleanQuery = $rawQuery;
+
+        foreach ($this->getDynamicLocationPhrases($warehouses) as $phrase) {
+            if ($phrase === '') {
+                continue;
+            }
+            $pattern = '/\b(?:di\s+)?(?:cabang\s+|toko\s+|store\s+|kota\s+)?(' . preg_quote($phrase, '/') . ')\b/iu';
+            if (preg_match($pattern, $cleanQuery, $matches) === 1) {
+                if ($requestedLocation === '') {
+                    $requestedLocation = trim((string) $matches[1]);
+                }
+                $candidateQuery = trim((string) (preg_replace($pattern, ' ', $cleanQuery, 1) ?? $cleanQuery));
+                if (!empty($this->tokenizeSearch($candidateQuery))) {
+                    $cleanQuery = $candidateQuery;
+                }
+                break;
+            }
+        }
+
+        return [
+            'clean_query' => $cleanQuery,
+            'requested_location' => $requestedLocation,
+        ];
+    }
+
     /**
      * @return array<int, string>
      */
@@ -966,13 +1290,24 @@ class CsChatAiToolRegistry
             'halo', 'hai', 'gan', 'lah', 'dong', 'aja', 'saja', 'sih', 'nih', 'deh',
             'ya', 'yaa', 'yah', 'kah', 'nya', 'tuh', 'mah', 'coba', 'tolong', 'info',
             'infonya', 'biasa', 'reguler', 'regular', 'standar', 'standard', 'polos',
+            'nah', 'itu', 'ini', 'tadi', 'berarti', 'jadi', 'kalau', 'kalo', 'gimana',
+            'bagaimana', 'benar', 'betul', 'bener', 'kan', 'kok', 'masih', 'memang',
+            'emang', 'udah', 'sudah', 'belum', 'apa', 'sama', 'dengan', 'untuk', 'buat',
+            'dari', 'pada', 'atau', 'dan', 'tapi', 'tetapi', 'ambil', 'beli', 'pesan',
+            'order', 'cek', 'dicek', 'lihat', 'cari', 'produk', 'barang', 'seri', 'tipe',
+            'type', 'model', 'varian', 'warna', 'hp', 'handphone', 'smartphone', 'toko',
+            'store', 'gudang', 'kota', 'lokasi', 'daerah', 'gb', 'ram', 'rom', 'internal',
+            'memori', 'memory',
         ];
         $clean = preg_replace('/[^a-zA-Z0-9\s]/', ' ', mb_strtolower($text)) ?? '';
         $parts = array_values(array_filter(preg_split('/\s+/', trim($clean)) ?: []));
 
         $filtered = [];
         foreach ($parts as $p) {
-            if (strlen($p) >= 2 && !in_array($p, $stopWords, true)) {
+            if (preg_match('/^(32|64|128|256|512)gb$/', $p, $capMatch) === 1) {
+                $p = $capMatch[1];
+            }
+            if (strlen($p) >= 2 && !in_array($p, $stopWords, true) && !in_array($p, $filtered, true)) {
                 $filtered[] = $p;
             }
         }

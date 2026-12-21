@@ -608,4 +608,121 @@ class CsChatAiAssistantTest extends TestCase
         $this->assertSame($sanitized, $result['reply']);
         Http::assertSent(fn($request) => $request['max_tokens'] === 450);
     }
+
+    public function test_catalog_tool_handles_branch_confirmation_null_warehouse_city_and_missing_brand_without_false_unavailable(): void
+    {
+        $this->whBjb->update([
+            'name' => 'Banjarbaru',
+            'city' => null,
+        ]);
+
+        Warehouse::create([
+            'warehouse_id' => 9203,
+            'name' => 'Veteran',
+            'business_unit_id' => $this->syihabBu->id,
+            'is_online_store' => true,
+            'allow_online_delivery' => true,
+            'allow_store_pickup' => true,
+            'city' => 'Banjarmasin',
+            'fulfillment_priority' => 3,
+        ]);
+
+        $s25Black = ProductAccurate::create([
+            'accurate_id' => 'ACC-S25-FE-BLK',
+            'database_source' => 'syihab',
+            'item_no' => 'SM-S25FE-256-BLK',
+            'name' => 'HP S25 FE - 8/256GB - JET BLACK',
+            'brandName' => null,
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 11999000,
+            'stock' => 2,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+        WarehouseStock::create([
+            'warehouse_id' => $this->whBjb->id,
+            'variant_id' => $s25Black->id,
+            'variant_type' => ProductAccurate::class,
+            'stock' => 2,
+        ]);
+
+        $s25Blue = ProductAccurate::create([
+            'accurate_id' => 'ACC-S25-FE-BLU',
+            'database_source' => 'syihab',
+            'item_no' => 'SM-S25FE-256-BLU',
+            'name' => 'HP S25 FE - 8/256GB - ICE BLUE',
+            'brandName' => null,
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 11999000,
+            'stock' => 1,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+        WarehouseStock::create([
+            'warehouse_id' => $this->whBjb->id,
+            'variant_id' => $s25Blue->id,
+            'variant_type' => ProductAccurate::class,
+            'stock' => 1,
+        ]);
+
+        $registry = app(CsChatAiToolRegistry::class);
+        $didEscalate = false;
+
+        // Case A: query menyertakan merek padahal brandName NULL, dan city = Banjarbaru saat kolom city NULL
+        $resA = json_decode($registry->executeTool(
+            'search_catalog_products',
+            ['query' => 'Samsung S25 FE 8/256 GB', 'city' => 'Banjarbaru'],
+            $this->conversation,
+            true,
+            $didEscalate
+        ), true);
+
+        $this->assertFalse($didEscalate);
+        $this->assertSame(1, $resA['found']);
+        $this->assertTrue($resA['products'][0]['is_available_at_requested_location']);
+        $this->assertContains('Banjarbaru', $resA['products'][0]['matched_requested_branches']);
+        $this->assertContains('Banjarbaru', $resA['products'][0]['available_branches']);
+        $this->assertNotContains('Veteran', $resA['products'][0]['available_branches']);
+        $this->assertContains('JET BLACK', $resA['products'][0]['colors']);
+        $this->assertContains('ICE BLUE', $resA['products'][0]['colors']);
+
+        // Case B: kalimat konfirmasi mentah pelanggan tanpa parameter city
+        $resB = json_decode($registry->executeTool(
+            'search_catalog_products',
+            ['query' => 'Nah itu ada kak S25 FE 8/256 di banjarbaru'],
+            $this->conversation,
+            true,
+            $didEscalate
+        ), true);
+
+        $this->assertSame(1, $resB['found']);
+        $this->assertTrue($resB['products'][0]['is_available_at_requested_location']);
+        $this->assertContains('Banjarbaru', $resB['products'][0]['available_branches']);
+
+        // Case C: cabang yang stoknya memang 0 tidak boleh mengembalikan found: 0
+        $resC = json_decode($registry->executeTool(
+            'search_catalog_products',
+            ['query' => 'S25 FE 8/256', 'city' => 'Veteran'],
+            $this->conversation,
+            true,
+            $didEscalate
+        ), true);
+
+        $this->assertSame(1, $resC['found']);
+        $this->assertFalse($resC['products'][0]['is_available_at_requested_location']);
+        $this->assertSame(['Banjarbaru'], $resC['products'][0]['available_branches']);
+        $this->assertStringContainsString('TIDAK tersedia di cabang Veteran', $resC['location_note']);
+
+        // Case D: lookup cabang dengan nama cabang (warehouses.name), bukan hanya kolom city
+        $resD = json_decode($registry->executeTool(
+            'get_store_branches_and_hours',
+            ['city' => 'Veteran'],
+            $this->conversation,
+            true,
+            $didEscalate
+        ), true);
+
+        $this->assertCount(1, $resD['branches']);
+        $this->assertSame('Veteran', $resD['branches'][0]['name']);
+    }
 }
