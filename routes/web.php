@@ -212,6 +212,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/products/exclusions/{exclusion}/toggle', [\App\Http\Controllers\Crm\ProductCurationController::class, 'toggleExclusion'])->whereNumber('exclusion')->name('products.exclusions.toggle');
         Route::delete('/products/exclusions/{exclusion}', [\App\Http\Controllers\Crm\ProductCurationController::class, 'destroyExclusion'])->whereNumber('exclusion')->name('products.exclusions.destroy');
         Route::post('/products/{product}/toggle-exclusion', [\App\Http\Controllers\Crm\ProductCurationController::class, 'toggleProductExclusion'])->whereNumber('product')->name('products.toggle-exclusion');
+        Route::post('/products/{product}/toggle-featured', [\App\Http\Controllers\Crm\ProductCurationController::class, 'toggleFeatured'])->whereNumber('product')->name('products.toggle-featured');
 
         // ─── Sub-Modul: Member Loyalty & Poin ───
         Route::get('/loyalty', [\App\Http\Controllers\Crm\LoyaltyController::class, 'index'])->name('loyalty');

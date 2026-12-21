@@ -207,6 +207,7 @@ export default function EcommerceSettingsIndex({
         default_handled_by_id: buSettings?.default_handled_by_id || '',
         active_categories: Array.isArray(buSettings?.active_categories) ? buSettings.active_categories : [],
         active_brands: Array.isArray(buSettings?.active_brands) ? buSettings.active_brands : [],
+        brand_priority: Array.isArray(buSettings?.brand_priority) ? buSettings.brand_priority : [],
     });
     const [isSavingBu, setIsSavingBu] = useState(false);
 
@@ -325,6 +326,7 @@ export default function EcommerceSettingsIndex({
             default_handled_by_id: buSettings?.default_handled_by_id || '',
             active_categories: Array.isArray(buSettings?.active_categories) ? buSettings.active_categories : [],
             active_brands: Array.isArray(buSettings?.active_brands) ? buSettings.active_brands : [],
+            brand_priority: Array.isArray(buSettings?.brand_priority) ? buSettings.brand_priority : [],
         });
     }, [buSettings, warehouses, activeBuId]);
 
@@ -473,11 +475,43 @@ export default function EcommerceSettingsIndex({
     const handleToggleBrand = (brandName) => {
         setBuForm((prev) => {
             const current = Array.isArray(prev.active_brands) ? prev.active_brands : [];
+            const upperName = String(brandName || '').trim().toUpperCase();
             if (current.includes(brandName)) {
                 return { ...prev, active_brands: current.filter((b) => b !== brandName) };
             } else {
-                return { ...prev, active_brands: [...current, brandName] };
+                const nextPriority = Array.isArray(prev.brand_priority) ? [...prev.brand_priority] : [];
+                if (upperName && !nextPriority.includes(upperName)) {
+                    nextPriority.push(upperName);
+                }
+                return { ...prev, active_brands: [...current, brandName], brand_priority: nextPriority };
             }
+        });
+    };
+
+    const handleMoveBrandPriority = (brandUpper, direction) => {
+        setBuForm((prev) => {
+            const list = Array.isArray(prev.brand_priority) ? [...prev.brand_priority] : [];
+            const idx = list.indexOf(brandUpper);
+            if (idx === -1) return prev;
+            const targetIdx = idx + direction;
+            if (targetIdx < 0 || targetIdx >= list.length) return prev;
+            const [item] = list.splice(idx, 1);
+            list.splice(targetIdx, 0, item);
+            return { ...prev, brand_priority: list };
+        });
+    };
+
+    const handleResetBrandPriority = () => {
+        const defaults = ['APPLE', 'SAMSUNG', 'XIAOMI', 'OPPO', 'VIVO', 'REALME', 'INFINIX', 'TECNO', 'HUAWEI', 'MOTOROLA', 'ITEL', 'LENOVO'];
+        setBuForm((prev) => {
+            const activeUpper = (Array.isArray(prev.active_brands) ? prev.active_brands : [])
+                .map((b) => String(b || '').trim().toUpperCase())
+                .filter(Boolean);
+            const merged = [...defaults];
+            for (const b of activeUpper) {
+                if (!merged.includes(b)) merged.push(b);
+            }
+            return { ...prev, brand_priority: merged };
         });
     };
 
@@ -1184,6 +1218,85 @@ export default function EcommerceSettingsIndex({
                                     })
                                 )}
                             </div>
+                        </div>
+
+                        {/* Urutan Prioritas Etalase Brand */}
+                        <div className="space-y-3 pt-4 border-t border-slate-100">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <div>
+                                    <h3 className="text-xs font-black uppercase text-slate-700 tracking-wider">
+                                        Urutan Prioritas Etalase Brand
+                                    </h3>
+                                    <p className="text-[11px] text-slate-500 mt-0.5">
+                                        Menentukan brand mana yang diprioritaskan di halaman depan &amp; tombol filter Web/App pada urutan default <strong>Unggulan</strong> (Gaya B).
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleResetBrandPriority}
+                                    className="self-start sm:self-auto text-[11px] font-bold text-indigo-600 hover:text-indigo-800 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/70 transition-colors"
+                                >
+                                    Reset Default
+                                </button>
+                            </div>
+
+                            {(() => {
+                                const activeUpperSet = new Set(
+                                    (Array.isArray(buForm.active_brands) ? buForm.active_brands : [])
+                                        .map((b) => String(b || '').trim().toUpperCase())
+                                        .filter(Boolean)
+                                );
+                                const rawPriority = Array.isArray(buForm.brand_priority) ? buForm.brand_priority : [];
+                                const displayPriority = rawPriority.filter((b) => activeUpperSet.size === 0 || activeUpperSet.has(b));
+
+                                if (displayPriority.length === 0) {
+                                    return (
+                                        <p className="text-xs text-slate-400 italic p-3 bg-slate-50 rounded-2xl border border-slate-100">
+                                            Pilih minimal satu brand aktif di atas untuk mengatur urutan prioritas.
+                                        </p>
+                                    );
+                                }
+
+                                return (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-2.5 bg-slate-50/70 border border-slate-200/70 rounded-2xl">
+                                        {displayPriority.map((brandUpper, idx) => (
+                                            <div
+                                                key={brandUpper}
+                                                className="flex items-center justify-between gap-2 px-3 py-2 bg-white border border-slate-200/80 rounded-xl shadow-2xs"
+                                            >
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <span className="w-5 h-5 rounded-md bg-indigo-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                                                        {idx + 1}
+                                                    </span>
+                                                    <span className="text-xs font-extrabold text-slate-800 truncate">
+                                                        {brandUpper}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center gap-1 shrink-0">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleMoveBrandPriority(brandUpper, -1)}
+                                                        disabled={idx === 0}
+                                                        aria-label={`Naikkan ${brandUpper}`}
+                                                        className="p-1 rounded-lg text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+                                                    >
+                                                        <ChevronUp className="w-3.5 h-3.5" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleMoveBrandPriority(brandUpper, 1)}
+                                                        disabled={idx === displayPriority.length - 1}
+                                                        aria-label={`Turunkan ${brandUpper}`}
+                                                        className="p-1 rounded-lg text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+                                                    >
+                                                        <ChevronDown className="w-3.5 h-3.5" />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                );
+                            })()}
                         </div>
 
                         <div className="pt-4 border-t border-slate-100 flex justify-end">

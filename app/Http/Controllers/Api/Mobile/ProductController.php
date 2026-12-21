@@ -15,6 +15,7 @@ use App\Services\EcommerceCatalogExclusionService;
 use App\Services\OnlineStockService;
 use App\Services\SecondUnitShowcaseService;
 use App\Services\SettingService;
+use App\Support\CatalogMerchandisingHelper;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -103,7 +104,12 @@ class ProductController extends Controller
                 'secondProductVariants.media',
             ]);
 
-        $this->applySorting($query, $filters['sort'], $ctx['filter_warehouse_ids']);
+        $this->applySorting(
+            $query,
+            $filters['sort'],
+            $ctx['filter_warehouse_ids'],
+            $filters['business_unit_ids'][0] ?? null
+        );
 
         $paginated = $query->paginate($perPage);
 
@@ -230,6 +236,8 @@ class ProductController extends Controller
                 'has_sn' => (bool) $product->has_sn,
                 'is_second_unit' => $isSecond,
                 'requires_unit_selection' => $isSecondSerialized,
+                'is_featured' => (bool) ($product->is_featured ?? false),
+                'featured_order' => $product->featured_order !== null ? (int) $product->featured_order : null,
                 'image_url' => $imageUrl,
                 'business_unit' => $this->formatBusinessUnit($product->businessUnit),
             ];
@@ -291,6 +299,10 @@ class ProductController extends Controller
             $brands = $this->aggregateStringFacet(
                 $this->buildCatalogQuery($ctx, $filters, ['brand']),
                 'brandName'
+            );
+            $brands = CatalogMerchandisingHelper::sortBrandFacetsByPriority(
+                $brands,
+                CatalogMerchandisingHelper::getBrandPriorityForBu($filters['business_unit_ids'][0] ?? null)
             );
         }
 
@@ -736,6 +748,10 @@ class ProductController extends Controller
             $this->buildCatalogQuery($ctx, $filters, ['brand']),
             'brandName'
         );
+        $facets = CatalogMerchandisingHelper::sortBrandFacetsByPriority(
+            $facets,
+            CatalogMerchandisingHelper::getBrandPriorityForBu($filters['business_unit_ids'][0] ?? null)
+        );
 
         return response()->json([
             'success' => true,
@@ -874,12 +890,17 @@ class ProductController extends Controller
         $ctx = $this->resolveWarehouseContext($filters);
         $perPage = max(1, min((int) ($request->query('per_page', $request->query('limit', 20))), 50));
 
-        $rawSort = strtolower(trim((string) $request->query('sort', 'latest')));
-        $sortAliases = ['price_low' => 'price_asc', 'price_high' => 'price_desc'];
+        $rawSort = strtolower(trim((string) $request->query('sort', 'recommended')));
+        $sortAliases = [
+            'price_low' => 'price_asc',
+            'price_high' => 'price_desc',
+            'featured' => 'recommended',
+            'unggulan' => 'recommended',
+        ];
         $unitSort = $sortAliases[$rawSort] ?? $rawSort;
-        $allowedUnitSorts = ['latest', 'newest', 'price_asc', 'price_desc', 'battery_desc', 'battery_asc', 'name_asc', 'name_desc'];
+        $allowedUnitSorts = ['recommended', 'latest', 'newest', 'price_asc', 'price_desc', 'battery_desc', 'battery_asc', 'name_asc', 'name_desc'];
         if (!in_array($unitSort, $allowedUnitSorts, true)) {
-            $unitSort = 'latest';
+            $unitSort = 'recommended';
         }
 
         $minBatteryHealth = is_numeric($request->query('min_battery_health'))
@@ -1043,13 +1064,17 @@ class ProductController extends Controller
             });
         }
 
-        match ($unitSort) {
-            'price_asc' => $snQuery->orderBy('product_serial_numbers.sell_price', 'asc')->orderByDesc('product_serial_numbers.id'),
-            'price_desc' => $snQuery->orderBy('product_serial_numbers.sell_price', 'desc')->orderByDesc('product_serial_numbers.id'),
-            'name_asc' => $snQuery->orderBy('pa_direct.name', 'asc')->orderByDesc('product_serial_numbers.id'),
-            'name_desc' => $snQuery->orderBy('pa_direct.name', 'desc')->orderByDesc('product_serial_numbers.id'),
-            default => $snQuery->orderByDesc('product_serial_numbers.id'),
-        };
+        if ($unitSort === 'recommended') {
+            $this->applySecondUnitRecommendedSort($snQuery, $filters['business_unit_ids'][0] ?? 2);
+        } else {
+            match ($unitSort) {
+                'price_asc' => $snQuery->orderBy('product_serial_numbers.sell_price', 'asc')->orderByDesc('product_serial_numbers.id'),
+                'price_desc' => $snQuery->orderBy('product_serial_numbers.sell_price', 'desc')->orderByDesc('product_serial_numbers.id'),
+                'name_asc' => $snQuery->orderBy('pa_direct.name', 'asc')->orderByDesc('product_serial_numbers.id'),
+                'name_desc' => $snQuery->orderBy('pa_direct.name', 'desc')->orderByDesc('product_serial_numbers.id'),
+                default => $snQuery->orderByDesc('product_serial_numbers.id'),
+            };
+        }
 
         $needsCollectionSortOrFilter = $minBatteryHealth !== null
             || !empty($qcStatuses)
@@ -1268,17 +1293,19 @@ class ProductController extends Controller
             $condition = null;
         }
 
-        $rawSort = strtolower(trim((string) $request->query('sort', 'latest')));
+        $rawSort = strtolower(trim((string) $request->query('sort', 'recommended')));
         // Alias backward-compatible untuk build Mobile App lama
         $sortAliases = [
             'price_low' => 'price_asc',
             'price_high' => 'price_desc',
             'popular' => 'best_seller',
+            'featured' => 'recommended',
+            'unggulan' => 'recommended',
         ];
         $sort = $sortAliases[$rawSort] ?? $rawSort;
-        $allowedSorts = ['latest', 'price_asc', 'price_desc', 'name_asc', 'name_desc', 'stock_desc', 'best_seller'];
+        $allowedSorts = ['recommended', 'latest', 'price_asc', 'price_desc', 'name_asc', 'name_desc', 'stock_desc', 'best_seller'];
         if (!in_array($sort, $allowedSorts, true)) {
-            $sort = 'latest';
+            $sort = 'recommended';
         }
 
         return [
@@ -1744,6 +1771,8 @@ class ProductController extends Controller
                     'qc_status' => $sn->qc_status,
                     'sell_phone_minus' => $sellPhone?->minus_desc,
                 ]),
+                'is_featured' => (bool) ($product->is_featured ?? false),
+                'featured_order' => $product->featured_order !== null ? (int) $product->featured_order : null,
                 'image_url' => $primaryImage,
                 'business_unit' => $this->formatBusinessUnit($product->businessUnit),
             ];
@@ -1771,38 +1800,117 @@ class ProductController extends Controller
         }
     }
 
-    protected function applySorting(Builder $query, string $sort, array $warehouseIds): void
+    protected function buildEffectivePriceSqlExpression(array $warehouseIds): array
+    {
+        if (empty($warehouseIds)) {
+            return [
+                'sql' => 'COALESCE(product_accurates.base_price, 0)',
+                'bindings' => [],
+            ];
+        }
+
+        $whPlaceholders = implode(',', array_fill(0, count($warehouseIds), '?'));
+        $secondSerSql = $this->getSecondSerializedSqlCondition('product_accurates');
+        $nowStr = now()->toDateTimeString();
+        $priceExpr = "CASE
+            WHEN {$secondSerSql} THEN COALESCE((
+                SELECT MIN(psn_s.sell_price)
+                FROM product_serial_numbers psn_s
+                WHERE psn_s.status = 'Available'
+                  AND psn_s.sell_price IS NOT NULL
+                  AND psn_s.sell_price > 0
+                  AND psn_s.warehouse_id IN ({$whPlaceholders})
+                  AND (
+                      psn_s.product_accurate_id = product_accurates.id
+                      OR (psn_s.product_accurate_id IS NULL AND psn_s.item_no = product_accurates.item_no AND (psn_s.business_unit_id = product_accurates.business_unit_id OR psn_s.business_unit_id IS NULL))
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM online_stock_reservations osr_s
+                      WHERE osr_s.product_serial_number_id = psn_s.id
+                        AND UPPER(osr_s.status) = 'ACTIVE'
+                        AND (osr_s.expires_at IS NULL OR osr_s.expires_at > ?)
+                  )
+            ), product_accurates.base_price)
+            ELSE product_accurates.base_price
+        END";
+
+        return [
+            'sql' => $priceExpr,
+            'bindings' => array_merge($warehouseIds, [$nowStr]),
+        ];
+    }
+
+    protected function applySecondUnitRecommendedSort(Builder $snQuery, ?int $primaryBuId = 2): void
+    {
+        if (Schema::hasTable('product_accurates')) {
+            if (Schema::hasColumn('product_accurates', 'is_featured')) {
+                $snQuery->orderByRaw('CASE WHEN COALESCE(pa_direct.is_featured, 0) = 1 THEN 0 ELSE 1 END ASC');
+            }
+            if (Schema::hasColumn('product_accurates', 'featured_order')) {
+                $snQuery->orderByRaw('COALESCE(pa_direct.featured_order, 9999) ASC');
+            }
+        }
+
+        $priorityOrder = CatalogMerchandisingHelper::getBrandPriorityForBu($primaryBuId);
+        if (!empty($priorityOrder)) {
+            $whenParts = [];
+            foreach ($priorityOrder as $idx => $brand) {
+                $whenParts[] = "WHEN ? THEN {$idx}";
+            }
+            $whenSql = implode(' ', $whenParts);
+            $snQuery->orderByRaw(
+                "CASE UPPER(TRIM(COALESCE(pa_direct.brandName, ''))) {$whenSql} ELSE 999 END ASC",
+                $priorityOrder
+            );
+        }
+
+        $photoConds = [];
+        $photoBindings = [];
+        if (Schema::hasTable('device_inspections')) {
+            $photoConds[] = 'EXISTS (SELECT 1 FROM device_inspections di_ord WHERE di_ord.imei = product_serial_numbers.serial_number)';
+        }
+        if (Schema::hasTable('media')) {
+            $photoConds[] = 'EXISTS (SELECT 1 FROM media m_ord WHERE m_ord.model_id = pa_direct.id AND m_ord.model_type IN (?, ?))';
+            $photoBindings[] = ProductAccurate::class;
+            $photoBindings[] = 'ProductAccurate';
+        }
+        if (Schema::hasTable('product_accurates') && Schema::hasColumn('product_accurates', 'media_source_product_id')) {
+            $photoConds[] = 'pa_direct.media_source_product_id IS NOT NULL';
+        }
+        if (!empty($photoConds)) {
+            $snQuery->orderByRaw('CASE WHEN (' . implode(' OR ', $photoConds) . ') THEN 0 ELSE 1 END ASC', $photoBindings);
+        }
+
+        $snQuery->orderByRaw("CASE
+            WHEN UPPER(COALESCE(pa_direct.categoryName, '')) LIKE '%TABLET%'
+              OR UPPER(COALESCE(pa_direct.categoryName, '')) LIKE '%TAB%'
+              OR UPPER(COALESCE(pa_direct.name, '')) LIKE 'TAB%'
+              OR UPPER(COALESCE(pa_direct.name, '')) LIKE 'IPAD%'
+            THEN 1 ELSE 0 END ASC");
+
+        $snQuery->orderByDesc('product_serial_numbers.sell_price')
+            ->orderByDesc('product_serial_numbers.id');
+    }
+
+    protected function applySorting(Builder $query, string $sort, array $warehouseIds, ?int $primaryBuId = null): void
     {
         switch ($sort) {
+            case 'recommended':
+                $priceSql = $this->buildEffectivePriceSqlExpression($warehouseIds);
+                CatalogMerchandisingHelper::applyRecommendedSqlOrder(
+                    $query,
+                    CatalogMerchandisingHelper::getBrandPriorityForBu($primaryBuId),
+                    $priceSql['sql'],
+                    $priceSql['bindings'],
+                    'product_accurates'
+                );
+                break;
             case 'price_asc':
             case 'price_desc':
                 $dir = $sort === 'price_desc' ? 'DESC' : 'ASC';
                 if (!empty($warehouseIds)) {
-                    $whPlaceholders = implode(',', array_fill(0, count($warehouseIds), '?'));
-                    $secondSerSql = $this->getSecondSerializedSqlCondition('product_accurates');
-                    $nowStr = now()->toDateTimeString();
-                    $priceExpr = "CASE
-                        WHEN {$secondSerSql} THEN COALESCE((
-                            SELECT MIN(psn_s.sell_price)
-                            FROM product_serial_numbers psn_s
-                            WHERE psn_s.status = 'Available'
-                              AND psn_s.sell_price IS NOT NULL
-                              AND psn_s.sell_price > 0
-                              AND psn_s.warehouse_id IN ({$whPlaceholders})
-                              AND (
-                                  psn_s.product_accurate_id = product_accurates.id
-                                  OR (psn_s.product_accurate_id IS NULL AND psn_s.item_no = product_accurates.item_no AND (psn_s.business_unit_id = product_accurates.business_unit_id OR psn_s.business_unit_id IS NULL))
-                              )
-                              AND NOT EXISTS (
-                                  SELECT 1 FROM online_stock_reservations osr_s
-                                  WHERE osr_s.product_serial_number_id = psn_s.id
-                                    AND UPPER(osr_s.status) = 'ACTIVE'
-                                    AND (osr_s.expires_at IS NULL OR osr_s.expires_at > ?)
-                              )
-                        ), product_accurates.base_price)
-                        ELSE product_accurates.base_price
-                    END";
-                    $query->orderByRaw("{$priceExpr} {$dir}", array_merge($warehouseIds, [$nowStr]))
+                    $priceSql = $this->buildEffectivePriceSqlExpression($warehouseIds);
+                    $query->orderByRaw("{$priceSql['sql']} {$dir}", $priceSql['bindings'])
                         ->orderByDesc('product_accurates.id');
                 } else {
                     $query->orderBy('product_accurates.base_price', $sort === 'price_desc' ? 'desc' : 'asc')
@@ -1847,6 +1955,7 @@ class ProductController extends Controller
                 $query->orderByRaw("{$soldSub} DESC", self::VARIANT_TYPES)
                     ->orderByDesc('product_accurates.id');
                 break;
+            case 'latest':
             default:
                 $query->orderByDesc('product_accurates.id');
                 break;
@@ -2043,6 +2152,7 @@ class ProductController extends Controller
     protected function getSortOptions(): array
     {
         return [
+            ['value' => 'recommended', 'label' => 'Unggulan'],
             ['value' => 'latest', 'label' => 'Terbaru'],
             ['value' => 'best_seller', 'label' => 'Terlaris'],
             ['value' => 'price_asc', 'label' => 'Harga Terendah'],

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Mobile;
 
 use App\Http\Controllers\Controller;
 use App\Services\SettingService;
+use App\Support\CatalogMerchandisingHelper;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -35,6 +36,10 @@ class ConfigController extends Controller
                     'manual_transfer_enabled' => true,
                     'guest_checkout_enabled' => true,
                     'trade_in_enabled' => true,
+                ],
+                'brand_priority' => [
+                    'new' => CatalogMerchandisingHelper::getBrandPriorityForBu(1, $settingService),
+                    'second' => CatalogMerchandisingHelper::getBrandPriorityForBu(2, $settingService),
                 ],
                 'shipping' => [
                     'active_mode' => $dynamicShipping ? 'DYNAMIC_COURIER' : 'MANUAL_OR_PICKUP',

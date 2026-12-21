@@ -9,6 +9,7 @@ use App\Models\ProductAccurate;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\SettingService;
+use App\Support\CatalogMerchandisingHelper;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -507,6 +508,10 @@ class EcommerceSettingsController extends Controller
                     'active_categories' => $activeCategories,
                     'all_brands' => $allBrands->values()->all(),
                     'active_brands' => $activeBrands,
+                    'brand_priority' => CatalogMerchandisingHelper::normalizeBrandList(array_merge(
+                        CatalogMerchandisingHelper::getBrandPriorityForBu($selectedBuId ? (int) $selectedBuId : null, $settingService),
+                        $activeBrands
+                    )),
                 ],
                 'warehouses' => $warehouses->values()->all(),
                 'employees' => $employees->values()->all(),
@@ -562,6 +567,7 @@ class EcommerceSettingsController extends Controller
                     'active_categories' => [],
                     'all_brands' => [],
                     'active_brands' => [],
+                    'brand_priority' => CatalogMerchandisingHelper::DEFAULT_BRAND_PRIORITY,
                 ],
                 'warehouses' => [],
                 'employees' => [],
@@ -742,6 +748,8 @@ class EcommerceSettingsController extends Controller
             'default_handled_by_id' => 'nullable|exists:users,id',
             'active_categories' => 'array',
             'active_brands' => 'array',
+            'brand_priority' => 'nullable|array',
+            'brand_priority.*' => 'nullable|string|max:100',
         ]);
 
         $buId = $validated['business_unit_id'];
@@ -810,6 +818,10 @@ class EcommerceSettingsController extends Controller
         // Key legacy tetap disinkronkan agar kompatibel ke belakang
         $settingService->set("ecommerce_categories_{$buId}", $activeCategories, 'json');
         $settingService->set("ecommerce_brands_{$buId}", $activeBrands, 'json');
+
+        if (array_key_exists('brand_priority', $validated) && !empty($validated['brand_priority'])) {
+            CatalogMerchandisingHelper::saveBrandPriorityForBu((int) $buId, $validated['brand_priority'], $settingService);
+        }
 
         return redirect()->back()->with('success', 'Pengaturan unit bisnis toko berhasil disimpan.');
     }

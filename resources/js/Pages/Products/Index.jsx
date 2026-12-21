@@ -23,7 +23,8 @@ import {
     Eye,
     Shield,
     SlidersHorizontal,
-    Download
+    Download,
+    Star
 } from 'lucide-react';
 
 export default function ProductCurationIndex({
@@ -60,6 +61,7 @@ export default function ProductCurationIndex({
     const [mediaFilter, setMediaFilter] = useState(filters?.media || 'all');
     const [specFilter, setSpecFilter] = useState(filters?.spec || 'all');
     const [visibilityFilter, setVisibilityFilter] = useState(filters?.visibility || 'all');
+    const [featuredFilter, setFeaturedFilter] = useState(filters?.featured || 'all');
 
     // Modal Upload Foto State
     const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -73,6 +75,7 @@ export default function ProductCurationIndex({
     const [isExclusionModalOpen, setIsExclusionModalOpen] = useState(false);
     const [exclusionModalTab, setExclusionModalTab] = useState('keyword');
     const [togglingExclusionId, setTogglingExclusionId] = useState(null);
+    const [togglingFeaturedId, setTogglingFeaturedId] = useState(null);
 
     // Debounced search
     useEffect(() => {
@@ -96,6 +99,7 @@ export default function ProductCurationIndex({
                 media: mediaFilter,
                 spec: specFilter,
                 visibility: visibilityFilter,
+                featured: featuredFilter,
                 ...newFilters,
             },
             {
@@ -129,6 +133,19 @@ export default function ProductCurationIndex({
             {
                 preserveScroll: true,
                 onFinish: () => setTogglingExclusionId(null),
+            }
+        );
+    };
+
+    const handleToggleFeatured = (prod) => {
+        if (togglingFeaturedId) return;
+        setTogglingFeaturedId(prod.id);
+        router.post(
+            `/crm/products/${prod.id}/toggle-featured`,
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => setTogglingFeaturedId(null),
             }
         );
     };
@@ -392,6 +409,33 @@ export default function ProductCurationIndex({
                                     </button>
                                 ))}
                             </div>
+
+                            {/* Featured Pin Filter Tabs */}
+                            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl font-bold text-slate-600">
+                                {[
+                                    { key: 'all', label: 'Semua' },
+                                    { key: 'featured', label: 'Unggulan', icon: true },
+                                ].map((tab) => (
+                                    <button
+                                        key={tab.key}
+                                        type="button"
+                                        onClick={() => {
+                                            setFeaturedFilter(tab.key);
+                                            applyFilters({ featured: tab.key });
+                                        }}
+                                        className={`px-3 py-1 rounded-lg transition-all inline-flex items-center gap-1 ${
+                                            featuredFilter === tab.key
+                                                ? tab.key === 'featured'
+                                                    ? 'bg-white text-amber-600 shadow-2xs'
+                                                    : 'bg-white text-slate-800 shadow-2xs'
+                                                : 'hover:text-slate-900'
+                                        }`}
+                                    >
+                                        {tab.icon && <Star className={`w-3 h-3 ${featuredFilter === 'featured' ? 'fill-amber-400 text-amber-500' : ''}`} />}
+                                        <span>{tab.label}</span>
+                                    </button>
+                                ))}
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -413,6 +457,8 @@ export default function ProductCurationIndex({
                                 className={`bg-white rounded-2xl border overflow-hidden shadow-2xs hover:shadow-md transition-all duration-200 flex flex-col justify-between group ${
                                     prod.is_excluded
                                         ? 'border-rose-300 ring-1 ring-rose-100'
+                                        : prod.is_featured
+                                        ? 'border-amber-300 ring-1 ring-amber-100'
                                         : 'border-slate-200/80'
                                 }`}
                             >
@@ -425,7 +471,7 @@ export default function ProductCurationIndex({
                                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                                         />
                                         {/* Status Tag */}
-                                        <div className="absolute top-2 left-2 flex flex-wrap gap-1">
+                                        <div className="absolute top-2 left-2 right-10 flex flex-wrap gap-1">
                                             {prod.is_borrowed_media ? (
                                                 <span className="px-1.5 py-0.5 rounded-md bg-sky-600 text-white font-extrabold text-[9px] shadow-2xs" title={prod.media_source_name || ''}>
                                                     Tautan HD
@@ -458,6 +504,26 @@ export default function ProductCurationIndex({
                                                 </span>
                                             )}
                                         </div>
+
+                                        {/* Floating Pin Unggulan Button */}
+                                        <button
+                                            type="button"
+                                            disabled={togglingFeaturedId === prod.id}
+                                            onClick={() => handleToggleFeatured(prod)}
+                                            title={prod.is_featured ? 'Lepas Pin Unggulan' : 'Pin sebagai Produk Unggulan (Tampil Paling Atas)'}
+                                            aria-label={prod.is_featured ? 'Lepas Pin Unggulan' : 'Pin Unggulan'}
+                                            className={`absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center shadow-sm border transition-all disabled:opacity-60 ${
+                                                prod.is_featured
+                                                    ? 'bg-amber-400 border-amber-500 text-white hover:bg-amber-500'
+                                                    : 'bg-white/85 border-slate-200/80 text-slate-400 hover:text-amber-500 hover:bg-white'
+                                            }`}
+                                        >
+                                            {togglingFeaturedId === prod.id ? (
+                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                            ) : (
+                                                <Star className={`w-3.5 h-3.5 ${prod.is_featured ? 'fill-white text-white' : ''}`} />
+                                            )}
+                                        </button>
                                     </div>
 
                                     <div className="p-3">

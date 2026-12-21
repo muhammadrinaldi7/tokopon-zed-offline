@@ -42,6 +42,10 @@ class ProductCurationController extends Controller
         if (!in_array($visibilityFilter, ['all', 'visible', 'excluded'], true)) {
             $visibilityFilter = 'all';
         }
+        $featuredFilter = (string) $request->input('featured', 'all');
+        if (!in_array($featuredFilter, ['all', 'featured'], true)) {
+            $featuredFilter = 'all';
+        }
 
         $onlineWarehouseIds = Warehouse::where('is_online_store', true)->pluck('id')->toArray();
 
@@ -92,6 +96,8 @@ class ProductCurationController extends Controller
                 'direct_exclusion_id' => $exclusionInfo['direct_exclusion_id'],
                 'matched_keywords' => $exclusionInfo['matched_keywords'],
                 'exclusion_reasons' => $exclusionInfo['reasons'],
+                'is_featured' => (bool) ($prod->is_featured ?? false),
+                'featured_order' => $prod->featured_order !== null ? (int) $prod->featured_order : null,
             ];
         });
 
@@ -187,12 +193,36 @@ class ProductCurationController extends Controller
                 'media' => $mediaFilter,
                 'spec' => $specFilter,
                 'visibility' => $visibilityFilter,
+                'featured' => $featuredFilter,
             ],
             'onlineWarehouseCount' => count($onlineWarehouseIds),
             'specPresets' => ProductSpecificationHelper::PRESETS,
             'exclusions' => $exclusions,
             'exclusionStats' => $exclusionStats,
         ]);
+    }
+
+    /**
+     * Pin / lepas pin produk unggulan (is_featured) untuk etalase Web & Mobile.
+     */
+    public function toggleFeatured(Request $request, ProductAccurate $product): RedirectResponse
+    {
+        if (!Schema::hasColumn('product_accurates', 'is_featured')) {
+            return redirect()->back()->with('error', 'Kolom is_featured belum tersedia. Jalankan migrasi terlebih dahulu.');
+        }
+
+        $next = !(bool) $product->is_featured;
+        $product->is_featured = $next;
+        if (!$next) {
+            $product->featured_order = null;
+        }
+        $product->save();
+
+        $msg = $next
+            ? "Produk '{$product->name}' berhasil dipin sebagai Unggulan."
+            : "Pin Unggulan pada '{$product->name}' berhasil dilepas.";
+
+        return redirect()->back()->with('success', $msg);
     }
 
     /**
@@ -759,6 +789,10 @@ class ProductCurationController extends Controller
         if (!in_array($visibilityFilter, ['all', 'visible', 'excluded'], true)) {
             $visibilityFilter = 'all';
         }
+        $featuredFilter = (string) ($overrides['featured'] ?? $request->input('featured', 'all'));
+        if (!in_array($featuredFilter, ['all', 'featured'], true)) {
+            $featuredFilter = 'all';
+        }
 
         $query = ProductAccurate::query()
             ->where(function ($pq) {
@@ -902,6 +936,19 @@ class ProductCurationController extends Controller
             $this->applyStorefrontCurationRules($query, $selectedBu);
         } elseif ($visibilityFilter === 'excluded') {
             $exclusionService->applyOnlyExcludedFilter($query, 'product_accurates');
+        }
+
+        $hasFeaturedCol = Schema::hasTable('product_accurates') && Schema::hasColumn('product_accurates', 'is_featured');
+        if ($featuredFilter === 'featured' && $hasFeaturedCol) {
+            $query->where('product_accurates.is_featured', true);
+        }
+
+        if ($hasFeaturedCol) {
+            $query->orderByDesc('product_accurates.is_featured');
+            if (Schema::hasColumn('product_accurates', 'featured_order')) {
+                $query->orderByRaw('COALESCE(product_accurates.featured_order, 9999) ASC');
+            }
+            $query->orderByDesc('product_accurates.id');
         }
 
         return $query;

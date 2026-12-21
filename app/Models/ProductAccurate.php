@@ -23,6 +23,8 @@ class ProductAccurate extends Model implements HasMedia
         'custom_sell_price' => 'integer',
         'has_sn' => 'boolean',
         'is_addon' => 'boolean',
+        'is_featured' => 'boolean',
+        'featured_order' => 'integer',
         'business_unit_id' => 'integer',
         'media_source_product_id' => 'integer',
     ];
