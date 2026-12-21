@@ -73,6 +73,7 @@ export default function ChatStream({
     const [copiedContextImei, setCopiedContextImei] = useState(false);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isQuickReplyOpen, setIsQuickReplyOpen] = useState(false);
+    const [isActionMenuOpen, setIsActionMenuOpen] = useState(false);
     const [quickReplySearch, setQuickReplySearch] = useState('');
     const [highlightedQrIdx, setHighlightedQrIdx] = useState(0);
     const [isGeneratingDraft, setIsGeneratingDraft] = useState(false);
@@ -83,6 +84,7 @@ export default function ChatStream({
     const fileInputRef = useRef(null);
     const menuRef = useRef(null);
     const qrPopoverRef = useRef(null);
+    const actionMenuRef = useRef(null);
 
     const clearFileInput = () => {
         if (fileInputRef.current) {
@@ -136,6 +138,7 @@ export default function ChatStream({
     useEffect(() => {
         setIsMenuOpen(false);
         setIsQuickReplyOpen(false);
+        setIsActionMenuOpen(false);
         setQuickReplySearch('');
         setInputText('');
         setAttachment(null);
@@ -143,6 +146,14 @@ export default function ChatStream({
         setAiDraftHint('');
         clearFileInput();
     }, [activeConv?.id]);
+
+    // Auto-expand textarea pesan (1 - 4 baris)
+    useEffect(() => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.style.height = 'auto';
+        el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+    }, [inputText]);
 
     const handleGenerateAiDraft = async () => {
         if (!activeConv?.id || isGeneratingDraft) return;
@@ -164,7 +175,7 @@ export default function ChatStream({
         }
     };
 
-    // Click outside handler untuk Overflow Menu & Quick Reply Popover
+    // Click outside & Escape handler untuk Overflow Menu, Quick Reply Popover, dan Action Menu (+)
     useEffect(() => {
         const handleClickOutside = (e) => {
             if (menuRef.current && !menuRef.current.contains(e.target)) {
@@ -173,9 +184,21 @@ export default function ChatStream({
             if (qrPopoverRef.current && !qrPopoverRef.current.contains(e.target)) {
                 setIsQuickReplyOpen(false);
             }
+            if (actionMenuRef.current && !actionMenuRef.current.contains(e.target)) {
+                setIsActionMenuOpen(false);
+            }
+        };
+        const handleEscape = (e) => {
+            if (e.key === 'Escape') {
+                setIsActionMenuOpen(false);
+            }
         };
         document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
+        document.addEventListener('keydown', handleEscape);
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+            document.removeEventListener('keydown', handleEscape);
+        };
     }, []);
 
     // Deteksi slash command di awal input (contoh: "/", "/rek", "/stok")
@@ -258,24 +281,36 @@ export default function ChatStream({
     };
 
     const handleInputKeyDown = (e) => {
-        if (!showQrPopover || filteredQuickReplies.length === 0) return;
+        if (showQrPopover && filteredQuickReplies.length > 0) {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setHighlightedQrIdx((prev) => (prev + 1) % filteredQuickReplies.length);
+                return;
+            }
+            if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setHighlightedQrIdx((prev) =>
+                    prev === 0 ? filteredQuickReplies.length - 1 : prev - 1
+                );
+                return;
+            }
+            if (e.key === 'Enter' && isSlashActive && !e.shiftKey) {
+                e.preventDefault();
+                const picked = filteredQuickReplies[highlightedQrIdx];
+                if (picked) handleSelectQuickReply(picked);
+                return;
+            }
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                setIsQuickReplyOpen(false);
+                if (isSlashActive) setInputText('');
+                return;
+            }
+        }
 
-        if (e.key === 'ArrowDown') {
+        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
             e.preventDefault();
-            setHighlightedQrIdx((prev) => (prev + 1) % filteredQuickReplies.length);
-        } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setHighlightedQrIdx((prev) =>
-                prev === 0 ? filteredQuickReplies.length - 1 : prev - 1
-            );
-        } else if (e.key === 'Enter' && isSlashActive) {
-            e.preventDefault();
-            const picked = filteredQuickReplies[highlightedQrIdx];
-            if (picked) handleSelectQuickReply(picked);
-        } else if (e.key === 'Escape') {
-            e.preventDefault();
-            setIsQuickReplyOpen(false);
-            if (isSlashActive) setInputText('');
+            handleSend(e);
         }
     };
 
@@ -1227,14 +1262,177 @@ export default function ChatStream({
                     </div>
                 )}
 
-                <form onSubmit={handleSend} className="flex items-center gap-1.5">
-                    {/* Toolbar Ikon Seragam */}
+                <form onSubmit={handleSend} className="flex items-end gap-1.5">
+                    {/* Input file tetap ter-mount di luar popover agar onChange tidak hilang saat menu ditutup */}
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        id="chat-file-input"
+                        className="hidden"
+                        accept="image/*,application/pdf"
+                        onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                                setAttachment(file);
+                            }
+                            e.target.value = '';
+                        }}
+                    />
+
+                    {/* Toolbar Ringkas (Opsi A): + Menu Aksi, AI Draft, Balas Cepat */}
                     <div className="flex items-center gap-1 shrink-0">
+                        <div className="relative" ref={actionMenuRef}>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setIsQuickReplyOpen(false);
+                                    setIsActionMenuOpen((prev) => !prev);
+                                }}
+                                className={`p-2 rounded-lg border transition-colors cursor-pointer ${
+                                    isActionMenuOpen
+                                        ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+                                        : 'bg-white border-slate-200 text-slate-600 hover:text-indigo-600 hover:bg-slate-50'
+                                }`}
+                                title="Menu Aksi & Lampiran CS"
+                                aria-expanded={isActionMenuOpen}
+                            >
+                                <Plus
+                                    className={`w-4 h-4 transition-transform duration-150 ${
+                                        isActionMenuOpen ? 'rotate-45' : ''
+                                    }`}
+                                />
+                            </button>
+
+                            {isActionMenuOpen && (
+                                <div className="absolute bottom-full left-0 mb-2.5 w-72 sm:w-80 bg-white rounded-2xl shadow-2xl border border-slate-200 p-2.5 z-30">
+                                    <div className="px-1.5 pb-2 mb-1.5 border-b border-slate-100 flex items-center justify-between">
+                                        <span className="text-[11px] font-bold text-slate-700">
+                                            Aksi &amp; Lampiran CS
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsActionMenuOpen(false)}
+                                            className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                                            title="Tutup menu"
+                                        >
+                                            <X className="w-3.5 h-3.5" />
+                                        </button>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setIsActionMenuOpen(false);
+                                                fileInputRef.current?.click();
+                                            }}
+                                            className="flex items-center gap-2.5 p-2 rounded-xl text-left hover:bg-slate-50 border border-transparent hover:border-slate-200 transition-colors cursor-pointer"
+                                        >
+                                            <span className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                                                <Paperclip className="w-4 h-4" />
+                                            </span>
+                                            <span className="text-[11px] font-semibold text-slate-800 leading-tight">
+                                                Foto / PDF
+                                            </span>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setIsActionMenuOpen(false);
+                                                onOpenProductPicker?.();
+                                            }}
+                                            className="flex items-center gap-2.5 p-2 rounded-xl text-left hover:bg-indigo-50/70 border border-transparent hover:border-indigo-200/70 transition-colors cursor-pointer"
+                                        >
+                                            <span className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                                                <ShoppingBag className="w-4 h-4" />
+                                            </span>
+                                            <span className="text-[11px] font-semibold text-slate-800 leading-tight">
+                                                Produk Katalog
+                                            </span>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setIsActionMenuOpen(false);
+                                                onOpenVoucherModal?.();
+                                            }}
+                                            className="flex items-center gap-2.5 p-2 rounded-xl text-left hover:bg-amber-50/70 border border-transparent hover:border-amber-200/70 transition-colors cursor-pointer"
+                                        >
+                                            <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                                                <Ticket className="w-4 h-4" />
+                                            </span>
+                                            <span className="text-[11px] font-semibold text-slate-800 leading-tight">
+                                                Voucher Diskon
+                                            </span>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setIsActionMenuOpen(false);
+                                                onOpenBuybackModal?.();
+                                            }}
+                                            className="flex items-center gap-2.5 p-2 rounded-xl text-left hover:bg-emerald-50/70 border border-transparent hover:border-emerald-200/70 transition-colors cursor-pointer"
+                                        >
+                                            <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                                                <Calculator className="w-4 h-4" />
+                                            </span>
+                                            <span className="text-[11px] font-semibold text-slate-800 leading-tight">
+                                                Simulasi Trade-In
+                                            </span>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setIsActionMenuOpen(false);
+                                                onOpenWaHandoffModal?.();
+                                            }}
+                                            className="flex items-center gap-2.5 p-2 rounded-xl text-left hover:bg-emerald-50/70 border border-transparent hover:border-emerald-200/70 transition-colors cursor-pointer"
+                                        >
+                                            <span className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                                                <PhoneForwarded className="w-4 h-4" />
+                                            </span>
+                                            <span className="text-[11px] font-semibold text-slate-800 leading-tight">
+                                                Closing WhatsApp
+                                            </span>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            disabled={isSendingContactRequest}
+                                            onClick={() => {
+                                                setIsActionMenuOpen(false);
+                                                onSendContactRequest?.();
+                                            }}
+                                            className="flex items-center gap-2.5 p-2 rounded-xl text-left hover:bg-sky-50/70 border border-transparent hover:border-sky-200/70 disabled:opacity-50 transition-colors cursor-pointer"
+                                        >
+                                            <span className="w-8 h-8 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+                                                {isSendingContactRequest ? (
+                                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                                ) : (
+                                                    <UserPlus className="w-4 h-4" />
+                                                )}
+                                            </span>
+                                            <span className="text-[11px] font-semibold text-slate-800 leading-tight">
+                                                Minta Data &amp; WA
+                                            </span>
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
                         {(aiCsConfig?.has_api_key || aiCsConfig?.enabled) && (
                             <button
                                 type="button"
                                 disabled={isGeneratingDraft}
-                                onClick={handleGenerateAiDraft}
+                                onClick={() => {
+                                    setIsActionMenuOpen(false);
+                                    handleGenerateAiDraft();
+                                }}
                                 className="p-2 rounded-lg bg-violet-50 border border-violet-200 text-violet-700 hover:bg-violet-600 hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
                                 title="Buat Draft Balasan AI (berbasis database)"
                             >
@@ -1248,7 +1446,10 @@ export default function ChatStream({
 
                         <button
                             type="button"
-                            onClick={() => setIsQuickReplyOpen((prev) => !prev)}
+                            onClick={() => {
+                                setIsActionMenuOpen(false);
+                                setIsQuickReplyOpen((prev) => !prev);
+                            }}
                             className={`p-2 rounded-lg border transition-colors cursor-pointer ${
                                 showQrPopover
                                     ? 'bg-indigo-50 border-indigo-200 text-indigo-600'
@@ -1258,90 +1459,18 @@ export default function ChatStream({
                         >
                             <Zap className="w-4 h-4" />
                         </button>
-
-                        <button
-                            type="button"
-                            onClick={onOpenProductPicker}
-                            className="p-2 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-indigo-600 hover:bg-slate-50 transition-colors cursor-pointer"
-                            title="Sematkan Produk Katalog"
-                        >
-                            <ShoppingBag className="w-4 h-4" />
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={onOpenVoucherModal}
-                            className="p-2 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-amber-600 hover:bg-amber-50/70 transition-colors cursor-pointer"
-                            title="Kirim Voucher / Kupon Diskon"
-                        >
-                            <Ticket className="w-4 h-4" />
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={onOpenBuybackModal}
-                            className="p-2 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50/70 transition-colors cursor-pointer"
-                            title="Simulasi Taksiran Buyback / Trade-In"
-                        >
-                            <Calculator className="w-4 h-4" />
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={onOpenWaHandoffModal}
-                            className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-600 hover:text-white transition-colors cursor-pointer"
-                            title="Kirim Kartu Closing ke WhatsApp"
-                        >
-                            <PhoneForwarded className="w-4 h-4" />
-                        </button>
-
-                        <button
-                            type="button"
-                            disabled={isSendingContactRequest}
-                            onClick={onSendContactRequest}
-                            className="p-2 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 hover:bg-sky-600 hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
-                            title="Minta No. WA & Data Order Pelanggan"
-                        >
-                            {isSendingContactRequest ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                                <UserPlus className="w-4 h-4" />
-                            )}
-                        </button>
-
-                        <label
-                            htmlFor="chat-file-input"
-                            className="p-2 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-indigo-600 hover:bg-slate-50 transition-colors cursor-pointer"
-                            title="Lampirkan Foto / Dokumen"
-                        >
-                            <Paperclip className="w-4 h-4" />
-                        </label>
-                        <input
-                            ref={fileInputRef}
-                            type="file"
-                            id="chat-file-input"
-                            className="hidden"
-                            accept="image/*,application/pdf"
-                            onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (file) {
-                                    setAttachment(file);
-                                }
-                                e.target.value = '';
-                            }}
-                        />
                     </div>
 
-                    {/* Text Input (Mendukung "/" Slash Command & Ctrl+V Paste Screenshot) */}
-                    <input
+                    {/* Textarea Auto-Expand (Mendukung "/", Shift+Enter Baris Baru & Ctrl+V Paste Screenshot) */}
+                    <textarea
                         ref={inputRef}
-                        type="text"
+                        rows={1}
                         value={inputText}
                         onChange={(e) => setInputText(e.target.value)}
                         onKeyDown={handleInputKeyDown}
                         onPaste={handlePaste}
-                        placeholder='Ketik pesan, "/" balas cepat, atau Ctrl+V tempel gambar...'
-                        className="flex-1 px-3.5 py-2 bg-slate-100/90 border border-slate-200/80 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30 transition-all outline-none"
+                        placeholder='Ketik pesan, "/" balas cepat, Shift+Enter baris baru, Ctrl+V gambar...'
+                        className="flex-1 px-3.5 py-2 bg-slate-100/90 border border-slate-200/80 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30 transition-all outline-none resize-none max-h-28 overflow-y-auto leading-relaxed"
                     />
 
                     {/* Send Button */}
