@@ -551,7 +551,7 @@ class ChatController extends Controller
 
         $data = $messages->getCollection()->map(function ($msg) use ($hasMsgSnCol, $precomputed) {
             $attachmentUrls = [];
-            foreach ($msg->getMedia('attachments') as $media) {
+            foreach ($msg->getValidAttachments() as $media) {
                 $attachmentUrls[] = [
                     'id' => $media->id,
                     'file_name' => $media->file_name,
@@ -745,7 +745,7 @@ class ChatController extends Controller
 
         // Kumpulkan URL lampiran
         $attachmentUrls = [];
-        foreach ($message->getMedia('attachments') as $media) {
+        foreach ($message->getValidAttachments() as $media) {
             $attachmentUrls[] = [
                 'id' => $media->id,
                 'file_name' => $media->file_name,

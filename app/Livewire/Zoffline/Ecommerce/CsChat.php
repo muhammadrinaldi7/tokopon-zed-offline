@@ -294,7 +294,7 @@ class CsChat extends Component
             }
 
             $attachmentUrls = [];
-            foreach ($msg->getMedia('attachments') as $media) {
+            foreach ($msg->getValidAttachments() as $media) {
                 $attachmentUrls[] = [
                     'id' => $media->id,
                     'file_name' => $media->file_name,

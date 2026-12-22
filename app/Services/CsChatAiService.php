@@ -157,7 +157,7 @@ class CsChatAiService
             }
         }
 
-        if ($triggerMessage && $triggerMessage->getMedia('attachments')->isNotEmpty()) {
+        if ($triggerMessage && $triggerMessage->getValidAttachments()->isNotEmpty()) {
             $this->pauseAiForConversation($conv, 'customer_sent_attachment');
             return ['allowed' => false, 'reason' => 'customer_sent_attachment'];
         }

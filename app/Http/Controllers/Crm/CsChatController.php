@@ -581,7 +581,7 @@ class CsChatController extends Controller
     protected function formatMessageAttachments(Message $msg): array
     {
         $attachmentUrls = [];
-        foreach ($msg->getMedia('attachments') as $media) {
+        foreach ($msg->getValidAttachments() as $media) {
             $mime = (string) ($media->mime_type ?? '');
             $attachmentUrls[] = [
                 'id' => $media->id,

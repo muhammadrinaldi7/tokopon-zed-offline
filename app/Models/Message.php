@@ -3,12 +3,20 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
 
 class Message extends Model implements HasMedia
 {
     use InteractsWithMedia;
+
+    public const MEDIA_MODEL_TYPES = [
+        self::class,
+        'Message',
+    ];
 
     protected $fillable = [
         'conversation_id',
@@ -29,6 +37,37 @@ class Message extends Model implements HasMedia
     public function registerMediaCollections(): void
     {
         $this->addMediaCollection('attachments');
+    }
+
+    protected static function booted(): void
+    {
+        static::created(function (self $message): void {
+            if (!$message->id || !Schema::hasTable('media')) {
+                return;
+            }
+
+            DB::table('media')
+                ->whereIn('model_type', self::MEDIA_MODEL_TYPES)
+                ->where('model_id', $message->id)
+                ->delete();
+
+            $message->unsetRelation('media');
+        });
+    }
+
+    public function getValidAttachments(): Collection
+    {
+        $msgCreatedAt = $this->created_at;
+
+        return $this->getMedia('attachments')
+            ->filter(function ($media) use ($msgCreatedAt): bool {
+                if ($msgCreatedAt && $media->created_at) {
+                    return $media->created_at->gte($msgCreatedAt->copy()->subMinutes(5));
+                }
+
+                return true;
+            })
+            ->values();
     }
 
     public function user()
