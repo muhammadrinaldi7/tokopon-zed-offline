@@ -118,7 +118,7 @@ class ExpoPushService
         int|string $conversationId,
         array $extraData = []
     ): array {
-        $title = $senderName ?: 'Admin CS Tokopon';
+        $title = $senderName ?: 'Admin CS Syihab Store';
         $body = $messageText;
 
         $data = array_merge([

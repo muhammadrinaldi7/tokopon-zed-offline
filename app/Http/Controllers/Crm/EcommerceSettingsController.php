@@ -79,6 +79,14 @@ class EcommerceSettingsController extends Controller
                         'crm_away_autoreply_message',
                         'Terima kasih sudah menghubungi kami! Saat ini tim CS sedang di luar jam operasional (09:00 - 21:00 WITA). Pesan Anda sudah kami terima dan akan kami balas prioritas saat toko buka kembali.'
                     ),
+                    'ecommerce_chat_autogreeting_enabled' => filter_var($settingService->get('ecommerce_chat_autogreeting_enabled', true), FILTER_VALIDATE_BOOLEAN),
+                    'ecommerce_chat_autogreeting_message' => (static function () use ($settingService): string {
+                        $defaultGreeting = "Halo! Selamat datang di Syihab Store 👋\nTim Customer Service kami telah menerima sesi obrolan Anda dan siap membantu. Silakan sampaikan pertanyaan Anda ya kak!";
+                        $raw = (string) $settingService->get('ecommerce_chat_autogreeting_message', $defaultGreeting);
+                        $raw = (string) preg_replace('/\bTokopon(?:\s+(?:Gadget|Store))?\b/iu', 'Syihab Store', $raw);
+                        $raw = (string) preg_replace('/\bSyihab\s*(?:&|\/|dan)\s*GSK(?:\s+(?:Store|Second))?\b/iu', 'Syihab Store', $raw);
+                        return str_replace('Selamat Syihab Store', 'Selamat datang di Syihab Store', $raw);
+                    })(),
                     'crm_daily_digest_enabled' => filter_var($settingService->get('crm_daily_digest_enabled', false), FILTER_VALIDATE_BOOLEAN),
                     'crm_daily_digest_time' => (string) $settingService->get('crm_daily_digest_time', '21:00'),
                     'crm_daily_digest_telegram_bot_token' => (string) $settingService->get('crm_daily_digest_telegram_bot_token', ''),
@@ -598,6 +606,8 @@ class EcommerceSettingsController extends Controller
             'crm_operational_days.*' => 'integer|min:1|max:7',
             'crm_away_autoreply_enabled' => 'nullable|boolean',
             'crm_away_autoreply_message' => 'nullable|string|max:1000',
+            'ecommerce_chat_autogreeting_enabled' => 'nullable|boolean',
+            'ecommerce_chat_autogreeting_message' => 'nullable|string|max:1000',
             'crm_daily_digest_enabled' => 'nullable|boolean',
             'crm_daily_digest_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
             'crm_daily_digest_telegram_bot_token' => 'nullable|string|max:255',
@@ -645,6 +655,12 @@ class EcommerceSettingsController extends Controller
         }
         if (array_key_exists('crm_away_autoreply_message', $validated) && $validated['crm_away_autoreply_message'] !== null) {
             $settingService->set('crm_away_autoreply_message', trim((string) $validated['crm_away_autoreply_message']), 'string', 'crm');
+        }
+        if (array_key_exists('ecommerce_chat_autogreeting_enabled', $validated)) {
+            $settingService->set('ecommerce_chat_autogreeting_enabled', $validated['ecommerce_chat_autogreeting_enabled'] ? '1' : '0', 'boolean', 'ecommerce');
+        }
+        if (array_key_exists('ecommerce_chat_autogreeting_message', $validated) && $validated['ecommerce_chat_autogreeting_message'] !== null) {
+            $settingService->set('ecommerce_chat_autogreeting_message', trim((string) $validated['ecommerce_chat_autogreeting_message']), 'string', 'ecommerce');
         }
         if (array_key_exists('crm_daily_digest_enabled', $validated)) {
             $settingService->set('crm_daily_digest_enabled', $validated['crm_daily_digest_enabled'] ? '1' : '0', 'boolean', 'crm');

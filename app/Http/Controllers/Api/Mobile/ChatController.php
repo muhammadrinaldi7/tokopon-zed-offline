@@ -8,6 +8,7 @@ use App\Models\Message;
 use App\Models\ProductAccurate;
 use App\Models\ProductSerialNumber;
 use App\Services\ChatProductService;
+use App\Services\CsChatWhatsAppHandoffService;
 use App\Support\InputSanitizer;
 use Exception;
 use Illuminate\Http\JsonResponse;
@@ -498,6 +499,7 @@ class ChatController extends Controller
                 'is_reused' => (bool) $isReused,
                 'product_context' => $productInfo,
                 'product' => $productInfo,
+                'whatsapp_handoff_enabled' => true,
             ]
         ]);
     }
@@ -770,7 +772,7 @@ class ChatController extends Controller
                 try {
                     \App\Jobs\SendExpoPushNotificationJob::dispatch(
                         $recipientPushToken,
-                        $user?->name ?: 'Admin CS Tokopon',
+                        $user?->name ?: 'Admin CS Syihab Store',
                         $message->message ?: 'Mengirim lampiran...',
                         [
                             'url' => '/(tabs)/chat',
@@ -970,6 +972,93 @@ class ChatController extends Controller
     }
 
     /**
+     * Pratinjau link WhatsApp & ringkasan chat terakhir (read-only, tanpa menambah pesan di ruang chat).
+     */
+    public function previewWhatsappHandoff(
+        Request $request,
+        int $conversationId,
+        CsChatWhatsAppHandoffService $handoffService
+    ): JsonResponse {
+        $conversation = Conversation::find($conversationId);
+        if (!$conversation) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Percakapan tidak ditemukan.',
+            ], 404);
+        }
+
+        $this->authorizeConversationAccess($request, $conversation);
+
+        $validated = $request->validate([
+            'warehouse_id' => 'nullable|integer',
+            'branch' => 'nullable|string|max:100',
+        ]);
+
+        $payload = $handoffService->buildHandoffPayload($conversation, [
+            'warehouse_id' => $validated['warehouse_id'] ?? null,
+            'branch' => $validated['branch'] ?? null,
+            'source' => 'customer',
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                ...$payload,
+                'available_branches' => $handoffService->getAvailableBranchContacts($conversation),
+            ],
+        ]);
+    }
+
+    /**
+     * Buat tautan click-to-chat WhatsApp berisi ringkasan chat terakhir & catat jejak di CRM.
+     */
+    public function createWhatsappHandoff(
+        Request $request,
+        int $conversationId,
+        CsChatWhatsAppHandoffService $handoffService
+    ): JsonResponse {
+        $conversation = Conversation::find($conversationId);
+        if (!$conversation) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Percakapan tidak ditemukan.',
+            ], 404);
+        }
+
+        $this->authorizeConversationAccess($request, $conversation);
+
+        $validated = $request->validate([
+            'warehouse_id' => 'nullable|integer',
+            'branch' => 'nullable|string|max:100',
+            'product_name' => 'nullable|string|max:200',
+            'notes' => 'nullable|string|max:300',
+            'record_message' => 'nullable|boolean',
+        ]);
+
+        $payload = $handoffService->buildHandoffPayload($conversation, [
+            'warehouse_id' => $validated['warehouse_id'] ?? null,
+            'branch' => $validated['branch'] ?? null,
+            'product_name' => $validated['product_name'] ?? null,
+            'notes' => $validated['notes'] ?? null,
+            'source' => 'customer',
+        ]);
+
+        $recordedMessage = null;
+        if ($request->boolean('record_message', true)) {
+            $recordedMessage = $handoffService->recordCustomerOrAiHandoff($conversation, $payload, 'customer');
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Ringkasan chat siap dilanjutkan ke WhatsApp.',
+            'data' => [
+                ...$payload,
+                'recorded_message_id' => $recordedMessage?->id,
+            ],
+        ]);
+    }
+
+    /**
      * Endpoint Publik: Status Online/Offline CS sesuai Jam Operasional di Pengaturan CRM.
      */
     public function publicStatus(): JsonResponse
@@ -1013,8 +1102,11 @@ class ChatController extends Controller
                 $isEnabled = filter_var($settingService->get('ecommerce_chat_autogreeting_enabled', true), FILTER_VALIDATE_BOOLEAN);
 
                 if ($isEnabled) {
-                    $defaultGreeting = "Halo! Selamat Syihab Store 👋\nTim Customer Service kami telah menerima sesi obrolan Anda dan siap membantu. Silakan sampaikan pertanyaan Anda ya kak! (Jam operasional toko: {$op['hours_label']})";
+                    $defaultGreeting = "Halo! Selamat datang di Syihab Store 👋\nTim Customer Service kami telah menerima sesi obrolan Anda dan siap membantu. Silakan sampaikan pertanyaan Anda ya kak! (Jam operasional toko: {$op['hours_label']})";
                     $greetingText = (string) $settingService->get('ecommerce_chat_autogreeting_message', $defaultGreeting);
+                    $greetingText = (string) preg_replace('/\bTokopon(?:\s+(?:Gadget|Store))?\b/iu', 'Syihab Store', $greetingText);
+                    $greetingText = (string) preg_replace('/\bSyihab\s*(?:&|\/|dan)\s*GSK(?:\s+(?:Store|Second))?\b/iu', 'Syihab Store', $greetingText);
+                    $greetingText = str_replace('Selamat Syihab Store', 'Selamat datang di Syihab Store', $greetingText);
 
                     Message::create([
                         'conversation_id' => $conversation->id,

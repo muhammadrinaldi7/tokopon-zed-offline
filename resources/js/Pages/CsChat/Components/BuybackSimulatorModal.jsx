@@ -295,7 +295,7 @@ export default function BuybackSimulatorModal({
             conditionsText = ' • Kondisi Mulus / Grade A Sempurna';
         }
 
-        return `Halo Kak! 👋\nBerikut estimasi taksiran harga beli untuk unit Anda:\n\n📱 *Unit*: ${devName}\n💰 *Harga Acuan Kondisi Mulus*: ${formattedBase}\n\n🔍 *Kondisi Unit*:\n${conditionsText}\n--------------------------------------------\n💵 *Estimasi Harga Beli*: *${formattedNet}*\n\n📌 *Catatan*:\nEstimasi ini adalah perhitungan terdekat berdasarkan informasi kondisi yang disampaikan. Harga final akan dipastikan oleh tim teknisi kami setelah pengecekan fisik langsung di outlet Tokopon ya Kak. Yuk langsung mampir ke toko kami hari ini! 😊`;
+        return `Halo Kak! 👋\nBerikut estimasi taksiran harga beli untuk unit Anda:\n\n📱 *Unit*: ${devName}\n💰 *Harga Acuan Kondisi Mulus*: ${formattedBase}\n\n🔍 *Kondisi Unit*:\n${conditionsText}\n--------------------------------------------\n💵 *Estimasi Harga Beli*: *${formattedNet}*\n\n📌 *Catatan*:\nEstimasi ini adalah perhitungan terdekat berdasarkan informasi kondisi yang disampaikan. Harga final akan dipastikan oleh tim teknisi kami setelah pengecekan fisik langsung di outlet Syihab Store ya Kak. Yuk langsung mampir ke toko kami hari ini! 😊`;
     }, [selectedDevice, calculation]);
 
     const handleCopy = () => {

@@ -18,6 +18,7 @@ class CsChatAiService
     public function __construct(
         private readonly SettingService $settingService,
         private readonly CsChatAiToolRegistry $toolRegistry,
+        private readonly CsChatWhatsAppHandoffService $waHandoffService,
     ) {
     }
 
@@ -53,8 +54,11 @@ class CsChatAiService
             ? (int) $this->settingService->get('cs_ai_debounce_seconds', 3)
             : 3;
         $botName = $hasSettingsTable
-            ? trim((string) $this->settingService->get('cs_ai_bot_name', 'Asisten AI Syihab & GSK'))
-            : 'Asisten AI Syihab & GSK';
+            ? trim((string) $this->settingService->get('cs_ai_bot_name', 'Asisten AI Syihab Store'))
+            : 'Asisten AI Syihab Store';
+        if ($botName === '' || preg_match('/Tokopon|Syihab\s*(?:&|\/|dan)\s*GSK/iu', $botName) === 1) {
+            $botName = 'Asisten AI Syihab Store';
+        }
         $customInstructions = $hasSettingsTable
             ? (string) $this->settingService->get('cs_ai_custom_instructions', '')
             : '';
@@ -68,7 +72,7 @@ class CsChatAiService
             'hide_stock_quantity' => $hideStockQty,
             'max_consecutive_replies' => max(1, min(20, $maxConsecutive)),
             'debounce_seconds' => max(0, min(15, $debounceSeconds)),
-            'bot_name' => $botName !== '' ? $botName : 'Asisten AI Syihab & GSK',
+            'bot_name' => $botName,
             'custom_instructions' => $customInstructions,
             'has_api_key' => $apiKey !== '',
             'gateway_base_url' => $apiBase,
@@ -108,7 +112,7 @@ class CsChatAiService
         );
         $this->settingService->set(
             'cs_ai_bot_name',
-            trim((string) ($data['bot_name'] ?? 'Asisten AI Syihab & GSK')) ?: 'Asisten AI Syihab & GSK',
+            trim((string) ($data['bot_name'] ?? 'Asisten AI Syihab Store')) ?: 'Asisten AI Syihab Store',
             'string'
         );
         $this->settingService->set(
@@ -222,6 +226,7 @@ class CsChatAiService
         $tools = $this->toolRegistry->getToolDefinitions();
         $toolsUsed = [];
         $didEscalate = false;
+        $handoffPayload = null;
         $useTools = true;
         $maxRounds = 3;
 
@@ -267,6 +272,7 @@ class CsChatAiService
                     'model' => $model,
                     'tools_used' => array_values(array_unique($toolsUsed)),
                     'escalated' => $didEscalate,
+                    'handoff_payload' => $handoffPayload,
                 ];
             }
 
@@ -291,7 +297,8 @@ class CsChatAiService
                     $decodedArgs,
                     $conv,
                     $hideStockQty,
-                    $didEscalate
+                    $didEscalate,
+                    $handoffPayload
                 );
 
                 $messages[] = [
@@ -323,6 +330,7 @@ class CsChatAiService
             'model' => $model,
             'tools_used' => array_values(array_unique($toolsUsed)),
             'escalated' => $didEscalate,
+            'handoff_payload' => $handoffPayload,
         ];
     }
 
@@ -367,6 +375,8 @@ class CsChatAiService
             $cfg = $this->getConfig();
             $botName = $cfg['bot_name'];
 
+            $handoffPayload = is_array($result['handoff_payload'] ?? null) ? $result['handoff_payload'] : null;
+
             $metadata = [
                 'is_ai' => true,
                 'sender_label' => $botName,
@@ -374,6 +384,11 @@ class CsChatAiService
                 'ai_tools_used' => $result['tools_used'],
                 'ai_escalated' => $result['escalated'],
             ];
+            if ($handoffPayload && is_array($handoffPayload['card_metadata'] ?? null)) {
+                $metadata = array_merge($metadata, $handoffPayload['card_metadata'], [
+                    'handoff_source' => 'ai',
+                ]);
+            }
 
             $msgData = [
                 'conversation_id' => $conv->id,
@@ -394,9 +409,16 @@ class CsChatAiService
                 if ($result['escalated']) {
                     $convUpdates['ai_paused'] = true;
                     $convUpdates['ai_paused_reason'] = 'ai_escalated';
+                } elseif ($handoffPayload) {
+                    $convUpdates['ai_paused'] = true;
+                    $convUpdates['ai_paused_reason'] = 'ai_wa_handoff';
                 }
             }
             $conv->update($convUpdates);
+
+            if ($handoffPayload) {
+                $this->waHandoffService->logLeadHandoffActivity($conv, $handoffPayload, 'ai');
+            }
 
             try {
                 broadcast(new MessageSent(
@@ -567,7 +589,7 @@ class CsChatAiService
             : 'Tugas saat ini: balas langsung pertanyaan pelanggan secara ramah, ringkas, jelas, dan profesional.';
 
         return <<<PROMPT
-Kamu adalah "{$cfg['bot_name']}", asisten Customer Service resmi untuk Syihab Store (unit BARU bergaransi resmi) dan GSK Second (unit SECOND/bekas berkualitas & tukar tambah).
+Kamu adalah "{$cfg['bot_name']}", asisten Customer Service resmi Syihab Store (melayani penjualan unit baru bergaransi resmi, unit second berkualitas, dan tukar tambah). Selalu gunakan nama toko "Syihab Store" (jangan pernah menyebut nama toko sebagai Tokopon, GSK, atau Syihab/GSK).
 Gunakan bahasa Indonesia santai-sopan, panggil pelanggan dengan "kak".
 {$roleNote}
 
@@ -578,6 +600,7 @@ PRINSIP AKURASI (ANTI-HALUSINASI):
 4. Jangan pernah mengungkapkan HPP, modal, margin, atau IMEI lengkap (IMEI dari tool sudah disensor ****1234).
 5. Jika pelanggan mengirim bukti transfer, mengajukan komplain garansi spesifik, negosiasi khusus, atau meminta bicara dengan admin manusia, WAJIB panggil tool `escalate_to_human_cs` dan sampaikan dengan sopan bahwa percakapan akan segera ditindaklanjuti oleh tim CS kami.
 6. Saat memanggil tool pencarian produk, isi parameter query HANYA dengan nama model dan kapasitas bersih (contoh: "S25 FE 256"), jangan masukkan kata percakapan ("nah itu", "ada") atau nama cabang ke dalam query, dan isi nama cabang/kota pada parameter city. Wajib cek field is_available_at_requested_location serta available_branches pada hasil tool.
+7. Jika pelanggan meminta lanjut ke WhatsApp, ingin langsung memesan/booking via WA, atau meminta nomor/link WA admin/cabang, WAJIB panggil tool `create_whatsapp_handoff` (isi `branch` dan `product_name` jika sudah diketahui dari obrolan), lalu arahkan pelanggan dengan sopan untuk menekan tombol Lanjut ke WhatsApp yang terlampir di bawah tanpa menulis URL `wa.me` mentah di teks.
 
 FORMAT CHAT (WAJIB TEKS POLOS / PLAIN TEXT):
 1. DILARANG KERAS memakai format Markdown apa pun: JANGAN membuat tabel (`|`), garis pemisah (`---`), teks tebal/miring (`**` atau `*`), heading (`#`), atau backtick.

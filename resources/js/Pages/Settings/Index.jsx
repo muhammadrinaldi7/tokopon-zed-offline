@@ -87,7 +87,7 @@ export default function EcommerceSettingsIndex({
         hide_stock_quantity: aiCsSettings?.hide_stock_quantity ?? true,
         max_consecutive_replies: Number(aiCsSettings?.max_consecutive_replies ?? 6),
         debounce_seconds: Number(aiCsSettings?.debounce_seconds ?? 3),
-        bot_name: aiCsSettings?.bot_name || 'Asisten AI Syihab & GSK',
+        bot_name: aiCsSettings?.bot_name || 'Asisten AI Syihab Store',
         custom_instructions: aiCsSettings?.custom_instructions || '',
     });
     const [isSavingAiCs, setIsSavingAiCs] = useState(false);
@@ -101,7 +101,7 @@ export default function EcommerceSettingsIndex({
                 hide_stock_quantity: aiCsSettings?.hide_stock_quantity ?? true,
                 max_consecutive_replies: Number(aiCsSettings?.max_consecutive_replies ?? 6),
                 debounce_seconds: Number(aiCsSettings?.debounce_seconds ?? 3),
-                bot_name: aiCsSettings?.bot_name || 'Asisten AI Syihab & GSK',
+                bot_name: aiCsSettings?.bot_name || 'Asisten AI Syihab Store',
                 custom_instructions: aiCsSettings?.custom_instructions || '',
             });
         }
@@ -138,6 +138,10 @@ export default function EcommerceSettingsIndex({
         crm_away_autoreply_message:
             globalSettings?.crm_away_autoreply_message ||
             'Terima kasih sudah menghubungi kami! Saat ini tim CS sedang di luar jam operasional (09:00 - 21:00 WITA). Pesan Anda sudah kami terima dan akan kami balas prioritas saat toko buka kembali.',
+        ecommerce_chat_autogreeting_enabled: globalSettings?.ecommerce_chat_autogreeting_enabled ?? true,
+        ecommerce_chat_autogreeting_message:
+            globalSettings?.ecommerce_chat_autogreeting_message ||
+            "Halo! Selamat datang di Syihab Store 👋\nTim Customer Service kami telah menerima sesi obrolan Anda dan siap membantu. Silakan sampaikan pertanyaan Anda ya kak!",
         crm_daily_digest_enabled: Boolean(globalSettings?.crm_daily_digest_enabled ?? false),
         crm_daily_digest_time: globalSettings?.crm_daily_digest_time || '21:00',
         crm_daily_digest_telegram_bot_token: globalSettings?.crm_daily_digest_telegram_bot_token || '',
@@ -293,6 +297,10 @@ export default function EcommerceSettingsIndex({
                 crm_away_autoreply_message:
                     globalSettings?.crm_away_autoreply_message ||
                     'Terima kasih sudah menghubungi kami! Saat ini tim CS sedang di luar jam operasional (09:00 - 21:00 WITA). Pesan Anda sudah kami terima dan akan kami balas prioritas saat toko buka kembali.',
+                ecommerce_chat_autogreeting_enabled: globalSettings?.ecommerce_chat_autogreeting_enabled ?? true,
+                ecommerce_chat_autogreeting_message:
+                    globalSettings?.ecommerce_chat_autogreeting_message ||
+                    "Halo! Selamat datang di Syihab Store 👋\nTim Customer Service kami telah menerima sesi obrolan Anda dan siap membantu. Silakan sampaikan pertanyaan Anda ya kak!",
                 crm_daily_digest_enabled: Boolean(globalSettings?.crm_daily_digest_enabled ?? false),
                 crm_daily_digest_time: globalSettings?.crm_daily_digest_time || '21:00',
                 crm_daily_digest_telegram_bot_token: globalSettings?.crm_daily_digest_telegram_bot_token || '',
@@ -1325,7 +1333,7 @@ export default function EcommerceSettingsIndex({
                                     Pengaturan Fitur Global & WhatsApp CS
                                 </h2>
                                 <p className="text-xs text-slate-500">
-                                    Berlaku untuk seluruh operasional aplikasi mobile Tokopon.
+                                    Berlaku untuk seluruh operasional toko online &amp; aplikasi Syihab Store.
                                 </p>
                             </div>
                         </div>
@@ -1691,6 +1699,35 @@ export default function EcommerceSettingsIndex({
                                                 );
                                             })}
                                         </div>
+                                    </div>
+
+                                    <div className="pt-2 border-t border-slate-100 space-y-2">
+                                        <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={Boolean(globalForm.ecommerce_chat_autogreeting_enabled)}
+                                                onChange={(e) =>
+                                                    setGlobalForm({
+                                                        ...globalForm,
+                                                        ecommerce_chat_autogreeting_enabled: e.target.checked,
+                                                    })
+                                                }
+                                                className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300"
+                                            />
+                                            <span>Kirim Sapaan Pembuka Otomatis (Auto-Greeting) Saat Chat Baru Dimulai</span>
+                                        </label>
+                                        <textarea
+                                            rows={3}
+                                            value={globalForm.ecommerce_chat_autogreeting_message}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    ecommerce_chat_autogreeting_message: e.target.value,
+                                                })
+                                            }
+                                            placeholder="Halo! Selamat datang di Syihab Store..."
+                                            className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-500 outline-none leading-relaxed"
+                                        />
                                     </div>
 
                                     <div className="pt-2 border-t border-slate-100 space-y-2">

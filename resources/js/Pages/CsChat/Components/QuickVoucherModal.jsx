@@ -31,7 +31,7 @@ export default function QuickVoucherModal({
         const isPercent = coupon.discount_type === 'PERCENTAGE' || (coupon.type && coupon.type.includes('PERCENT'));
         const amount = coupon.discount_amount ?? coupon.discount_value ?? 0;
         const discText = isPercent ? `${amount}%` : `Rp ${Number(amount).toLocaleString('id-ID')}`;
-        const text = `🎉 Halo kak! Khusus untuk kakak hari ini, kakak bisa menggunakan kupon promo *${coupon.code}* untuk mendapatkan diskon ${discText} saat checkout di aplikasi Tokopon ya!`;
+        const text = `🎉 Halo kak! Khusus untuk kakak hari ini, kakak bisa menggunakan kupon promo *${coupon.code}* untuk mendapatkan diskon ${discText} saat checkout di Syihab Store ya!`;
         onSendCouponText(text);
         onClose();
     };

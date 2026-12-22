@@ -255,7 +255,7 @@ export default function ChatStream({
             rawCustomerName.toLowerCase().includes('tamu') ||
             rawCustomerName.toLowerCase().includes('pengunjung');
         const customerName = isGenericGuest ? 'Kak' : rawCustomerName.trim();
-        const storeName = activeConv?.businessUnitName || 'Tokopon';
+        const storeName = 'Syihab Store';
         const csName = currentUserName || 'CS';
 
         return rawText
@@ -997,40 +997,80 @@ export default function ChatStream({
 
                             {/* Message Bubble or Structured CRM Cards */}
                             {msg.metadata?.card_type === 'wa_closing_handoff' ? (
-                                <div className="max-w-sm rounded-2xl border border-emerald-200 bg-white p-3.5 shadow-2xs space-y-2">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
-                                            <PhoneForwarded className="w-3.5 h-3.5" />
-                                            Kartu Closing WhatsApp
-                                        </span>
-                                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 font-mono text-[10px] font-bold text-emerald-800">
-                                            #{msg.metadata.ref_code}
-                                        </span>
-                                    </div>
-                                    <div className="text-xs font-extrabold text-slate-900 leading-snug">
-                                        {msg.metadata.product_name}
-                                    </div>
-                                    {msg.metadata.formatted_price && (
-                                        <div className="text-sm font-black text-emerald-700">
-                                            {msg.metadata.formatted_price}
+                                <div className="space-y-1.5 max-w-md">
+                                    {msg.metadata?.handoff_source === 'ai' && (msg.text || msg.message) && (
+                                        <div className="px-3.5 py-2.5 rounded-2xl bg-indigo-600 text-white rounded-tr-sm text-[12.5px] leading-relaxed whitespace-pre-line shadow-2xs">
+                                            {msg.text || msg.message}
                                         </div>
                                     )}
-                                    <div className="text-[11px] text-slate-600 space-y-0.5">
-                                        {msg.metadata.payment_method && (
-                                            <div>Pembayaran: <strong>{msg.metadata.payment_method}</strong></div>
+                                    <div className="max-w-sm rounded-2xl border border-emerald-200 bg-white p-3.5 shadow-2xs space-y-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                                                <PhoneForwarded className="w-3.5 h-3.5" />
+                                                {msg.metadata?.handoff_source === 'customer'
+                                                    ? 'Pelanggan Lanjut ke WhatsApp'
+                                                    : msg.metadata?.handoff_source === 'ai'
+                                                        ? 'Handoff WhatsApp (AI CS)'
+                                                        : 'Kartu Closing WhatsApp'}
+                                            </span>
+                                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 font-mono text-[10px] font-bold text-emerald-800">
+                                                #{msg.metadata.ref_code}
+                                            </span>
+                                        </div>
+                                        {msg.metadata.product_name && (
+                                            <div className="text-xs font-extrabold text-slate-900 leading-snug">
+                                                {msg.metadata.product_name}
+                                            </div>
                                         )}
-                                        {msg.metadata.fulfillment && (
-                                            <div>Pengambilan: <strong>{msg.metadata.fulfillment}</strong></div>
+                                        {msg.metadata.formatted_price && (
+                                            <div className="text-sm font-black text-emerald-700">
+                                                {msg.metadata.formatted_price}
+                                            </div>
                                         )}
-                                        {msg.metadata.voucher_code && (
-                                            <div>Voucher: <strong className="font-mono">{msg.metadata.voucher_code}</strong></div>
+                                        <div className="text-[11px] text-slate-600 space-y-0.5">
+                                            {msg.metadata.branch_name && (
+                                                <div>Cabang: <strong>{msg.metadata.branch_name}</strong></div>
+                                            )}
+                                            {msg.metadata.payment_method && (
+                                                <div>Pembayaran: <strong>{msg.metadata.payment_method}</strong></div>
+                                            )}
+                                            {msg.metadata.fulfillment && (
+                                                <div>Pengambilan: <strong>{msg.metadata.fulfillment}</strong></div>
+                                            )}
+                                            {msg.metadata.voucher_code && (
+                                                <div>Voucher: <strong className="font-mono">{msg.metadata.voucher_code}</strong></div>
+                                            )}
+                                            {msg.metadata.notes && (
+                                                <div>Catatan: {msg.metadata.notes}</div>
+                                            )}
+                                        </div>
+                                        {Array.isArray(msg.metadata?.summary_preview) && msg.metadata.summary_preview.length > 0 && (
+                                            <details className="rounded-xl bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 text-[10.5px] text-slate-600">
+                                                <summary className="font-bold text-slate-700 cursor-pointer select-none">
+                                                    Ringkasan chat dikirim ({msg.metadata.summary_preview.length} pesan)
+                                                </summary>
+                                                <div className="mt-1.5 space-y-1">
+                                                    {msg.metadata.summary_preview.map((turn, idx) => (
+                                                        <div key={idx} className="leading-snug">
+                                                            <strong className="text-slate-800">{turn.speaker}:</strong>{' '}
+                                                            <span>{turn.text}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </details>
                                         )}
-                                        {msg.metadata.notes && (
-                                            <div>Catatan: {msg.metadata.notes}</div>
-                                        )}
-                                    </div>
-                                    <div className="pt-1.5 border-t border-slate-100 text-[10px] text-slate-400 flex items-center justify-between gap-2">
-                                        <span>Tujuan: {msg.metadata.wa_label} ({msg.metadata.wa_phone})</span>
+                                        <div className="pt-1.5 border-t border-slate-100 text-[10px] text-slate-400 flex items-center justify-between gap-2 flex-wrap">
+                                            <span>Tujuan: {msg.metadata.wa_label} ({msg.metadata.wa_phone})</span>
+                                            {msg.metadata.target_type && (
+                                                <span className={`px-1.5 py-0.5 rounded font-bold ${
+                                                    msg.metadata.target_type === 'branch'
+                                                        ? 'bg-emerald-50 text-emerald-700'
+                                                        : 'bg-amber-50 text-amber-700'
+                                                }`}>
+                                                    {msg.metadata.target_type === 'branch' ? 'Cabang' : 'Fallback CS Pusat'}
+                                                </span>
+                                            )}
+                                        </div>
                                     </div>
                                 </div>
                             ) : (

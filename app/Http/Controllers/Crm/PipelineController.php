@@ -714,7 +714,7 @@ class PipelineController extends Controller
                 $clean = '62' . $clean;
             }
             if (strlen($clean) >= 9) {
-                $msg = "Halo {$lead->customer_name}, saya " . (Auth::user()?->name ?: 'CS Tokopon') . ' dari Tokopon Gadget.';
+                $msg = "Halo {$lead->customer_name}, saya " . (Auth::user()?->name ?: 'CS Syihab Store') . ' dari Syihab Store.';
                 $waUrl = 'https://wa.me/' . $clean . '?text=' . urlencode($msg);
             }
         }

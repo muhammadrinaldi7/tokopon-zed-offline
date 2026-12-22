@@ -49,6 +49,7 @@ class CsChatAiToolRegistry
         private readonly EcommerceCatalogExclusionService $exclusionService,
         private readonly PaylaterSimulationService $paylaterService,
         private readonly SettingService $settingService,
+        private readonly CsChatWhatsAppHandoffService $waHandoffService,
     ) {
     }
 
@@ -222,6 +223,30 @@ class CsChatAiToolRegistry
                     ],
                 ],
             ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'create_whatsapp_handoff',
+                    'description' => 'Siapkan kartu tombol Lanjut ke WhatsApp berisi ringkasan chat terakhir otomatis. Panggil saat pelanggan ingin lanjut ke WA, booking/pesan lewat WhatsApp, atau meminta nomor WA admin/cabang.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'branch' => [
+                                'type' => 'string',
+                                'description' => 'Nama cabang atau kota tujuan jika disebut pelanggan (opsional), contoh: Banjarbaru, Veteran.',
+                            ],
+                            'product_name' => [
+                                'type' => 'string',
+                                'description' => 'Nama produk/varian yang diminati pelanggan jika sudah jelas (opsional).',
+                            ],
+                            'notes' => [
+                                'type' => 'string',
+                                'description' => 'Catatan singkat tambahan untuk admin WA (opsional).',
+                            ],
+                        ],
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -233,7 +258,8 @@ class CsChatAiToolRegistry
         array $args,
         Conversation $conv,
         bool $hideStockQty,
-        bool &$didEscalate
+        bool &$didEscalate,
+        ?array &$handoffPayload = null
     ): string {
         $result = match ($name) {
             'search_catalog_products' => $this->searchCatalogProducts($args, $conv, $hideStockQty),
@@ -244,6 +270,7 @@ class CsChatAiToolRegistry
             'simulate_paylater_installment' => $this->simulatePaylater($args),
             'estimate_tradein_buyback' => $this->estimateTradeInBuyback($args),
             'escalate_to_human_cs' => $this->escalateToHuman($args, $didEscalate),
+            'create_whatsapp_handoff' => $this->createWhatsappHandoff($args, $conv, $handoffPayload),
             default => ['error' => "Tool '{$name}' tidak dikenali."],
         };
 
@@ -1013,6 +1040,31 @@ class CsChatAiToolRegistry
         return [
             'escalated' => true,
             'reason' => trim((string) ($args['reason'] ?? 'Pelanggan membutuhkan bantuan langsung CS manusia.')),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $handoffPayload
+     * @return array<string, mixed>
+     */
+    private function createWhatsappHandoff(array $args, Conversation $conv, ?array &$handoffPayload): array
+    {
+        $payload = $this->waHandoffService->buildHandoffPayload($conv, [
+            'branch' => $args['branch'] ?? null,
+            'product_name' => $args['product_name'] ?? null,
+            'notes' => $args['notes'] ?? null,
+            'source' => 'ai',
+        ]);
+
+        $handoffPayload = $payload;
+
+        return [
+            'handoff_ready' => true,
+            'ref_code' => $payload['ref_code'],
+            'wa_label' => $payload['wa_label'],
+            'target_type' => $payload['target_type'],
+            'branch_name' => $payload['branch_name'],
+            'instruction' => 'Kartu tombol Lanjut ke WhatsApp sudah otomatis dilampirkan pada pesan ini. Beritahu pelanggan secara singkat & ramah untuk menekan tombol Lanjut ke WhatsApp di bawah (jangan tempel URL panjang mentah di teks).',
         ];
     }
 

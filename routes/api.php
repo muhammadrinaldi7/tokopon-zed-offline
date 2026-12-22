@@ -288,6 +288,11 @@ Route::prefix('v1/mobile')->middleware(['api.client.key', 'throttle:120,1'])->gr
     Route::post('/chat/conversations/{conversationId}/contact', [\App\Http\Controllers\Api\Mobile\ChatController::class, 'updateContact'])
         ->middleware('throttle:20,1,mobile_chat_contact')
         ->name('api.mobile.chat.contact');
+    Route::get('/chat/conversations/{conversationId}/whatsapp-handoff', [\App\Http\Controllers\Api\Mobile\ChatController::class, 'previewWhatsappHandoff'])
+        ->name('api.mobile.chat.whatsapp-handoff.preview');
+    Route::post('/chat/conversations/{conversationId}/whatsapp-handoff', [\App\Http\Controllers\Api\Mobile\ChatController::class, 'createWhatsappHandoff'])
+        ->middleware('throttle:20,1,mobile_chat_wa_handoff')
+        ->name('api.mobile.chat.whatsapp-handoff');
     Route::post('/broadcasting/auth', [\App\Http\Controllers\Api\Mobile\ChatController::class, 'broadcastAuth'])
         ->name('api.mobile.broadcasting.auth');
 

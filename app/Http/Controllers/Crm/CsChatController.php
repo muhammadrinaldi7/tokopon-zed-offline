@@ -451,7 +451,7 @@ class CsChatController extends Controller
             } elseif (str_starts_with($cleanPhone, '8')) {
                 $cleanPhone = '62' . $cleanPhone;
             }
-            $text = "Halo {$userName}, saya " . (Auth::user()?->name ?: 'Admin CS Tokopon') . " dari Tokopon.";
+            $text = "Halo {$userName}, saya " . (Auth::user()?->name ?: 'Admin CS Syihab Store') . " dari Syihab Store.";
             if ($conv->productAccurate) {
                 $text .= " Terkait pertanyaan Anda mengenai produk *{$conv->productAccurate->name}*:";
             }
@@ -808,7 +808,7 @@ class CsChatController extends Controller
                 try {
                     SendExpoPushNotificationJob::dispatch(
                         $pushToken,
-                        $user->name ?: 'Admin CS Tokopon',
+                        $user->name ?: 'Admin CS Syihab Store',
                         $pushBody,
                         [
                             'url' => '/(tabs)/chat',
@@ -1688,7 +1688,7 @@ class CsChatController extends Controller
         $coupon = EcommerceCoupon::create([
             'code' => $code,
             'title' => $request->input('title') ?: 'Kupon Spesial Closing CS',
-            'description' => 'Voucher diskon khusus dari Customer Service Tokopon',
+            'description' => 'Voucher diskon khusus dari Customer Service Syihab Store',
             'type' => $type,
             'discount_value' => $request->input('discount_amount'),
             'min_purchase_amount' => $request->input('min_order_amount', 0),

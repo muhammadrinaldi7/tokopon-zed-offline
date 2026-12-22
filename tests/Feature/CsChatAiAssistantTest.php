@@ -725,4 +725,212 @@ class CsChatAiAssistantTest extends TestCase
         $this->assertCount(1, $resD['branches']);
         $this->assertSame('Veteran', $resD['branches'][0]['name']);
     }
+
+    public function test_customer_whatsapp_handoff_uses_branch_wa_when_configured_and_falls_back_to_central_cs_phone(): void
+    {
+        app(SettingService::class)->set('ecommerce_cs_phone', '081156006464', 'string');
+
+        $this->whBjb->update([
+            'name' => 'Banjarbaru',
+            'whatsapp' => '081234567890',
+        ]);
+        $this->whBjm->update([
+            'name' => 'Veteran',
+            'whatsapp' => null,
+            'phone' => null,
+        ]);
+
+        Message::create([
+            'conversation_id' => $this->conversation->id,
+            'sender_type' => 'cs',
+            'user_id' => null,
+            'message' => 'Halo! Selamat datang di Syihab Store. Ada yang bisa kami bantu?',
+        ]);
+        Message::create([
+            'conversation_id' => $this->conversation->id,
+            'sender_type' => 'guest',
+            'message' => 'Kak S25 FE 8/256 di Banjarbaru ready?',
+        ]);
+        Message::create([
+            'conversation_id' => $this->conversation->id,
+            'sender_type' => 'cs',
+            'user_id' => null,
+            'metadata' => ['is_ai' => true],
+            'message' => 'Ready di cabang Banjarbaru ya kak seharga Rp 11.999.000.',
+        ]);
+
+        $countBeforePreview = Message::where('conversation_id', $this->conversation->id)->count();
+
+        // Preview bersifat read-only (tidak menambah pesan ke database)
+        $previewResp = $this->withHeaders(['X-Guest-Token' => $this->conversation->guest_token])
+            ->getJson("/api/v1/mobile/chat/conversations/{$this->conversation->id}/whatsapp-handoff")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.target_type', 'branch')
+            ->assertJsonPath('data.wa_phone', '6281234567890');
+
+        $this->assertNotEmpty($previewResp->json('data.available_branches'));
+        $this->assertSame($countBeforePreview, Message::where('conversation_id', $this->conversation->id)->count());
+
+        // POST tanpa parameter cabang -> auto-deteksi Banjarbaru dari riwayat chat
+        $postResp = $this->withHeaders(['X-Guest-Token' => $this->conversation->guest_token])
+            ->postJson("/api/v1/mobile/chat/conversations/{$this->conversation->id}/whatsapp-handoff")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.target_type', 'branch')
+            ->assertJsonPath('data.wa_phone', '6281234567890');
+
+        $waUrl = (string) $postResp->json('data.wa_url');
+        $summaryText = (string) $postResp->json('data.summary_text');
+        $firstRecordedMsgId = (int) $postResp->json('data.recorded_message_id');
+
+        $this->assertStringStartsWith('https://wa.me/6281234567890?text=', $waUrl);
+        $this->assertStringContainsString("#CHAT-{$this->conversation->id}", $summaryText);
+        $this->assertStringNotContainsString('Selamat datang', $summaryText);
+        $this->assertStringContainsString('Kak S25 FE 8/256 di Banjarbaru ready?', $summaryText);
+
+        $freshConv = $this->conversation->fresh();
+        $this->assertTrue((bool) $freshConv->ai_paused);
+        $this->assertSame('customer_wa_handoff', $freshConv->ai_paused_reason);
+
+        $savedMsg = Message::find($firstRecordedMsgId);
+        $this->assertNotNull($savedMsg);
+        $this->assertSame('wa_closing_handoff', data_get($savedMsg->metadata, 'card_type'));
+        $this->assertSame('customer', data_get($savedMsg->metadata, 'handoff_source'));
+
+        // Anti-spam: klik ulang dalam 2 menit memperbarui pesan yang sama (tidak duplikat)
+        $repeatResp = $this->withHeaders(['X-Guest-Token' => $this->conversation->guest_token])
+            ->postJson("/api/v1/mobile/chat/conversations/{$this->conversation->id}/whatsapp-handoff")
+            ->assertOk();
+
+        $this->assertSame($firstRecordedMsgId, (int) $repeatResp->json('data.recorded_message_id'));
+
+        // Cabang Veteran tidak punya WA -> otomatis fallback ke ecommerce_cs_phone (CS Pusat)
+        $fallbackResp = $this->withHeaders(['X-Guest-Token' => $this->conversation->guest_token])
+            ->postJson("/api/v1/mobile/chat/conversations/{$this->conversation->id}/whatsapp-handoff", [
+                'branch' => 'Veteran',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.target_type', 'central_fallback')
+            ->assertJsonPath('data.wa_phone', '6281156006464');
+
+        $this->assertStringStartsWith('https://wa.me/6281156006464?text=', (string) $fallbackResp->json('data.wa_url'));
+    }
+
+    public function test_ai_cs_create_whatsapp_handoff_tool_attaches_card_metadata_and_pauses_ai(): void
+    {
+        $settings = app(SettingService::class);
+        $settings->set('cs_ai_enabled', true, 'boolean');
+        $settings->set('cs_ai_mode', 'unassigned_auto', 'string');
+        $settings->set('ecommerce_cs_phone', '081156006464', 'string');
+
+        $this->whBjb->update([
+            'name' => 'Banjarbaru',
+            'whatsapp' => '081234567890',
+        ]);
+
+        $customerMsg = Message::create([
+            'conversation_id' => $this->conversation->id,
+            'sender_type' => 'guest',
+            'message' => 'Kak saya mau lanjut ke WA buat pesan S25 FE di Banjarbaru ya.',
+        ]);
+
+        Http::fake([
+            'https://api.9router.test/v1/chat/completions' => Http::sequence()
+                ->push([
+                    'choices' => [
+                        [
+                            'message' => [
+                                'role' => 'assistant',
+                                'content' => '',
+                                'tool_calls' => [
+                                    [
+                                        'id' => 'call_wa_1',
+                                        'type' => 'function',
+                                        'function' => [
+                                            'name' => 'create_whatsapp_handoff',
+                                            'arguments' => json_encode([
+                                                'branch' => 'Banjarbaru',
+                                                'product_name' => 'Samsung S25 FE 8/256GB',
+                                            ]),
+                                        ],
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                ], 200)
+                ->push([
+                    'choices' => [
+                        [
+                            'message' => [
+                                'role' => 'assistant',
+                                'content' => 'Baik kak, silakan tekan tombol Lanjut ke WhatsApp di bawah ya agar langsung terhubung ke cabang Banjarbaru dengan ringkasan chat kakak.',
+                            ],
+                        ],
+                    ],
+                ], 200),
+        ]);
+
+        $aiMsg = app(CsChatAiService::class)->sendAutoReplyForConversation($this->conversation->id, $customerMsg->id);
+
+        $this->assertNotNull($aiMsg);
+        $this->assertSame('wa_closing_handoff', data_get($aiMsg->metadata, 'card_type'));
+        $this->assertSame('ai', data_get($aiMsg->metadata, 'handoff_source'));
+        $this->assertSame('6281234567890', data_get($aiMsg->metadata, 'wa_phone'));
+        $this->assertStringStartsWith('https://wa.me/6281234567890?text=', (string) data_get($aiMsg->metadata, 'wa_url'));
+
+        $fresh = $this->conversation->fresh();
+        $this->assertTrue((bool) $fresh->ai_paused);
+        $this->assertSame('ai_wa_handoff', $fresh->ai_paused_reason);
+    }
+
+    public function test_auto_greeting_and_ai_bot_name_always_use_syihab_store_branding(): void
+    {
+        $settings = app(SettingService::class);
+        $settings->set('ecommerce_chat_autogreeting_enabled', true, 'boolean');
+        $settings->set('ecommerce_chat_autogreeting_message', 'Halo! Selamat datang di Tokopon Store 👋', 'string');
+        $settings->set('cs_ai_bot_name', 'Asisten AI Syihab & GSK', 'string');
+
+        $initResp = $this->postJson('/api/v1/mobile/chat/init', [
+            'guest_name' => 'Rani Tamu',
+            'force_new' => true,
+        ])->assertOk();
+
+        $newConvId = (int) $initResp->json('data.conversation_id');
+        $greeting = Message::where('conversation_id', $newConvId)->first();
+
+        $this->assertNotNull($greeting);
+        $this->assertStringContainsString('Selamat datang di Syihab Store', (string) $greeting->message);
+        $this->assertStringNotContainsString('Tokopon', (string) $greeting->message);
+        $this->assertStringNotContainsString('GSK', (string) $greeting->message);
+
+        $cfg = app(CsChatAiService::class)->getConfig();
+        $this->assertSame('Asisten AI Syihab Store', $cfg['bot_name']);
+
+        // Pastikan WA handoff pada BU 2 (GSK Second) tetap memakai nama toko Syihab Store
+        $secondBu = BusinessUnit::updateOrCreate(
+            ['code' => 'second'],
+            [
+                'name' => 'GSK Second',
+                'is_active' => true,
+                'is_visible_mobile' => true,
+                'mobile_category' => 'SECOND',
+            ]
+        );
+        $secondConv = Conversation::create([
+            'guest_token' => 'guest_' . str_repeat('c', 48),
+            'guest_name' => 'Dedi',
+            'business_unit_id' => $secondBu->id,
+            'status' => 'open',
+        ]);
+        $handoff = app(\App\Services\CsChatWhatsAppHandoffService::class)->buildHandoffPayload($secondConv, [
+            'source' => 'customer',
+        ]);
+
+        $this->assertSame('CS Pusat Syihab Store', $handoff['wa_label']);
+        $this->assertStringContainsString('Halo Admin Syihab Store', $handoff['summary_text']);
+        $this->assertStringNotContainsString('GSK', $handoff['wa_label']);
+        $this->assertStringNotContainsString('GSK', $handoff['summary_text']);
+    }
 }

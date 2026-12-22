@@ -33,7 +33,7 @@ class CsChat extends Component
     public array $quickReplies = [
         [
             'label' => '👋 Sapaan',
-            'text' => 'Halo kak! Ada yang bisa kami bantu seputar produk atau promo Tokopon hari ini?',
+            'text' => 'Halo kak! Ada yang bisa kami bantu seputar produk atau promo Syihab Store hari ini?',
         ],
         [
             'label' => '📦 Stok Ready',
@@ -41,7 +41,7 @@ class CsChat extends Component
         ],
         [
             'label' => '🏦 Info Rekening',
-            'text' => 'Pembayaran resmi Tokopon hanya melalui Rekening BCA: 123-456-7890 a/n PT Tokopon Indonesia. Mohon konfirmasi bukti transfer jika sudah ya kak.',
+            'text' => 'Pembayaran resmi Syihab Store hanya melalui rekening resmi toko kami. Mohon konfirmasi bukti transfer jika sudah ya kak.',
         ],
         [
             'label' => '🛡️ Garansi Unit',
@@ -422,14 +422,14 @@ class CsChat extends Component
         }
 
         $custName = $conv->user?->name ?? ($conv->guest_name ?: 'Kak');
-        $csName = Auth::user()?->name ?: 'Admin CS Tokopon';
+        $csName = Auth::user()?->name ?: 'Admin CS Syihab Store';
         $prodName = $conv->productAccurate?->name ?? '';
 
-        $text = "Halo {$custName}, saya {$csName} dari Customer Service Tokopon.";
+        $text = "Halo {$custName}, saya {$csName} dari Customer Service Syihab Store.";
         if (!empty($prodName)) {
-            $text .= " Terkait pertanyaan Anda mengenai produk *{$prodName}* di Tokopon:";
+            $text .= " Terkait pertanyaan Anda mengenai produk *{$prodName}* di Syihab Store:";
         } else {
-            $text .= " Terkait konsultasi Anda di Tokopon:";
+            $text .= " Terkait konsultasi Anda di Syihab Store:";
         }
 
         return 'https://wa.me/' . $cleanPhone . '?text=' . urlencode($text);
@@ -491,7 +491,7 @@ class CsChat extends Component
                 try {
                     \App\Jobs\SendExpoPushNotificationJob::dispatch(
                         $recipientPushToken,
-                        $user->name ?: 'Admin CS Tokopon',
+                        $user->name ?: 'Admin CS Syihab Store',
                         $pushBody,
                         [
                             'url' => '/(tabs)/chat',

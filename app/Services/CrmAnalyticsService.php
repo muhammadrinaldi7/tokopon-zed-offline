@@ -948,6 +948,8 @@ class CrmAnalyticsService
         $awayEnabled = filter_var($settingService->get('crm_away_autoreply_enabled', true), FILTER_VALIDATE_BOOLEAN);
         $defaultAwayMsg = "Terima kasih sudah menghubungi kami! Saat ini tim CS sedang di luar jam operasional ({$openTime} - {$closeTime} WITA). Pesan Anda sudah kami terima dan akan kami balas prioritas saat toko buka kembali.";
         $awayMessage = (string) $settingService->get('crm_away_autoreply_message', $defaultAwayMsg);
+        $awayMessage = (string) preg_replace('/\bTokopon(?:\s+(?:Gadget|Store))?\b/iu', 'Syihab Store', $awayMessage);
+        $awayMessage = (string) preg_replace('/\bSyihab\s*(?:&|\/|dan)\s*GSK(?:\s+(?:Store|Second))?\b/iu', 'Syihab Store', $awayMessage);
 
         $tzLabel = match ($timezone) {
             'Asia/Jakarta' => 'WIB',
