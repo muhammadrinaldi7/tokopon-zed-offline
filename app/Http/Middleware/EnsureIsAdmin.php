@@ -22,8 +22,10 @@ class EnsureIsAdmin
         /** @var \App\Models\User $user */
         $user = Auth::user();
 
-        // Memeriksa apakah user memiliki setidaknya 1 permission apa saja, atau merupakan superadmin
-        if ($user->getAllPermissions()->isEmpty() && !$user->hasRole('superadmin')) {
+        \App\Support\CrmPermissionRegistrar::ensureSynced();
+
+        // Memeriksa apakah user memiliki setidaknya 1 permission apa saja, atau merupakan superadmin/admin
+        if ($user->getAllPermissions()->isEmpty() && !$user->hasAnyRole(['superadmin', 'admin'])) {
             return redirect('/')->with('error', 'Anda tidak memiliki akses ke halaman admin.');
         }
 
