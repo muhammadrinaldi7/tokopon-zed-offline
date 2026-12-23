@@ -8,6 +8,7 @@ use App\Models\BusinessUnit;
 use App\Models\EcommerceProductExclusion;
 use App\Models\ProductAccurate;
 use App\Models\Warehouse;
+use App\Services\BannerImageService;
 use App\Services\EcommerceCatalogExclusionService;
 use App\Services\SettingService;
 use App\Support\ProductMediaHelper;
@@ -244,17 +245,33 @@ class ProductCurationController extends Controller
             $product->save();
         }
 
+        $imageService = app(BannerImageService::class);
+
         if ($request->hasFile('coverPhoto')) {
-            $product->addMedia($request->file('coverPhoto')->getRealPath())
-                ->usingFileName($request->file('coverPhoto')->getClientOriginalName())
-                ->toMediaCollection('cover');
+            $prepared = $imageService->compressUploadedFileToTemp($request->file('coverPhoto'), 1400, 1400, 82);
+            try {
+                $product->addMedia($prepared['path'])
+                    ->usingFileName($prepared['file_name'])
+                    ->toMediaCollection('cover');
+            } finally {
+                if (!empty($prepared['is_temp']) && is_file($prepared['path'])) {
+                    @unlink($prepared['path']);
+                }
+            }
         }
 
         if ($request->hasFile('galleryPhotos')) {
             foreach ($request->file('galleryPhotos') as $photo) {
-                $product->addMedia($photo->getRealPath())
-                    ->usingFileName($photo->getClientOriginalName())
-                    ->toMediaCollection('gallery');
+                $prepared = $imageService->compressUploadedFileToTemp($photo, 1400, 1400, 82);
+                try {
+                    $product->addMedia($prepared['path'])
+                        ->usingFileName($prepared['file_name'])
+                        ->toMediaCollection('gallery');
+                } finally {
+                    if (!empty($prepared['is_temp']) && is_file($prepared['path'])) {
+                        @unlink($prepared['path']);
+                    }
+                }
             }
         }
 

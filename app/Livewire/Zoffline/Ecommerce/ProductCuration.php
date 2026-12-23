@@ -5,6 +5,7 @@ namespace App\Livewire\Zoffline\Ecommerce;
 use App\Models\BusinessUnit;
 use App\Models\ProductAccurate;
 use App\Models\Warehouse;
+use App\Services\BannerImageService;
 use App\Support\ProductSpecificationHelper;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
@@ -158,19 +159,35 @@ class ProductCuration extends Component
 
         $prod = ProductAccurate::findOrFail($this->selectedProductId);
 
-        // Upload Cover Baru
+        $imageService = app(BannerImageService::class);
+
+        // Upload Cover Baru (otomatis kompres WebP)
         if ($this->coverPhoto) {
-            $prod->addMedia($this->coverPhoto->getRealPath())
-                ->usingFileName($this->coverPhoto->getClientOriginalName())
-                ->toMediaCollection('cover');
+            $prepared = $imageService->compressUploadedFileToTemp($this->coverPhoto, 1400, 1400, 82);
+            try {
+                $prod->addMedia($prepared['path'])
+                    ->usingFileName($prepared['file_name'])
+                    ->toMediaCollection('cover');
+            } finally {
+                if (!empty($prepared['is_temp']) && is_file($prepared['path'])) {
+                    @unlink($prepared['path']);
+                }
+            }
         }
 
-        // Upload Galeri Foto Tambahan
+        // Upload Galeri Foto Tambahan (otomatis kompres WebP)
         if (!empty($this->galleryPhotos)) {
             foreach ($this->galleryPhotos as $photo) {
-                $prod->addMedia($photo->getRealPath())
-                    ->usingFileName($photo->getClientOriginalName())
-                    ->toMediaCollection('gallery');
+                $prepared = $imageService->compressUploadedFileToTemp($photo, 1400, 1400, 82);
+                try {
+                    $prod->addMedia($prepared['path'])
+                        ->usingFileName($prepared['file_name'])
+                        ->toMediaCollection('gallery');
+                } finally {
+                    if (!empty($prepared['is_temp']) && is_file($prepared['path'])) {
+                        @unlink($prepared['path']);
+                    }
+                }
             }
         }
 
