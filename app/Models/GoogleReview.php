@@ -9,6 +9,7 @@ class GoogleReview extends Model
 {
     public const SOURCE_LABELS = [
         'google' => 'Google Maps',
+        'google_screenshot' => 'Screenshot Google Review',
         'manual' => 'Testimoni Pelanggan',
         'whatsapp' => 'Testimoni WhatsApp',
         'instagram' => 'Testimoni Instagram',
@@ -19,6 +20,7 @@ class GoogleReview extends Model
     ];
 
     public const MANUAL_SOURCES = [
+        'google_screenshot',
         'manual',
         'whatsapp',
         'instagram',

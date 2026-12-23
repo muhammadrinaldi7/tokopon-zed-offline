@@ -219,4 +219,96 @@ class ManualReviewsTest extends TestCase
 
         $this->assertStringContainsString('/reviews/review-', $url);
     }
+
+    public function test_bulk_screenshot_upload_creates_multiple_reviews_and_exposes_in_public_api(): void
+    {
+        // Pastikan route menolak request tanpa screenshots (validasi aktif)
+        $this->actingAs($this->marketingUser)
+            ->postJson('/crm/google-reviews/reviews/bulk-screenshots', [])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['screenshots']);
+
+        $tmp1 = storage_path('framework/testing_ss_1.jpg');
+        $tmp2 = storage_path('framework/testing_ss_2.jpg');
+
+        $img1 = imagecreatetruecolor(240, 420);
+        imagejpeg($img1, $tmp1, 90);
+        imagedestroy($img1);
+
+        $img2 = imagecreatetruecolor(240, 420);
+        imagejpeg($img2, $tmp2, 90);
+        imagedestroy($img2);
+
+        $file1 = new UploadedFile($tmp1, 'ss1.jpg', 'image/jpeg', null, true);
+        $file2 = new UploadedFile($tmp2, 'ss2.jpg', 'image/jpeg', null, true);
+
+        // Windows sandbox membuat is_readable() false di Symfony FileinfoMimeTypeGuesser saat HTTP upload;
+        // eksekusi controller secara langsung menggunakan file nyata agar tetap menguji kompresi BannerImageService & simpan DB.
+        $request = \Mockery::mock(\Illuminate\Http\Request::class)->makePartial();
+        $request->initialize(
+            [],
+            [
+                'source' => 'google_screenshot',
+                'google_review_location_id' => $this->location->id,
+                'rating' => 5,
+                'is_visible' => true,
+            ],
+            [],
+            [],
+            ['screenshots' => [$file1, $file2]],
+            ['HTTP_ACCEPT' => 'application/json']
+        );
+        $request->shouldReceive('validate')->once()->andReturn([
+            'source' => 'google_screenshot',
+            'google_review_location_id' => $this->location->id,
+            'rating' => 5,
+            'is_visible' => true,
+        ]);
+
+        $controller = app(\App\Http\Controllers\Crm\GoogleReviewController::class);
+        $resp = $controller->storeBulkScreenshots(
+            $request,
+            app(\App\Services\GoogleReviewService::class),
+            app(BannerImageService::class)
+        );
+
+        @unlink($tmp1);
+        @unlink($tmp2);
+
+        $this->assertSame(200, $resp->getStatusCode());
+        $payload = $resp->getData(true);
+        $this->assertTrue($payload['success']);
+        $this->assertSame(2, $payload['created_count']);
+
+        $created = GoogleReview::where('source', 'google_screenshot')->get();
+        $this->assertCount(2, $created);
+        foreach ($created as $rev) {
+            $this->assertSame('Screenshot Syihab Banjarmasin', $rev->author_name);
+            $this->assertSame($this->syihabBu->id, $rev->business_unit_id);
+            $this->assertCount(1, $rev->normalizedPhotos());
+            $this->assertStringContainsString('/reviews/screenshots/review-ss-', $rev->normalizedPhotos()[0]);
+        }
+
+        // Endpoint publik mengekspos screenshot-only reviews dengan flag is_screenshot_only = true
+        $publicResp = $this->getJson('/api/v1/public/reviews?source=google_screenshot&has_photo=1');
+        $publicResp->assertOk()
+            ->assertJsonCount(2, 'reviews')
+            ->assertJsonPath('reviews.0.is_screenshot_only', true)
+            ->assertJsonPath('reviews.0.source', 'google_screenshot');
+
+        // Edit screenshot-only review tanpa teks tetap diizinkan
+        $first = $created->first();
+        $this->actingAs($this->marketingUser)
+            ->post('/crm/google-reviews/reviews/' . $first->id, [
+                'author_name' => 'Review Cabang BJM',
+                'rating' => 5,
+                'source' => 'google_screenshot',
+                'text' => '',
+                'existing_photos' => $first->normalizedPhotos(),
+                'is_visible' => true,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('Review Cabang BJM', $first->fresh()->author_name);
+    }
 }

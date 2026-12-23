@@ -168,8 +168,87 @@ export default function GoogleReviewsIndex({
     const [deletingReviewId, setDeletingReviewId] = useState(null);
     const [lightboxUrl, setLightboxUrl] = useState(null);
 
+    // Bulk Screenshot Upload Modal
+    const [isBulkSsModalOpen, setIsBulkSsModalOpen] = useState(false);
+    const [bulkSsFiles, setBulkSsFiles] = useState([]);
+    const [bulkSsForm, setBulkSsForm] = useState({
+        source: 'google_screenshot',
+        google_review_location_id: '',
+        business_unit_id: '',
+        rating: 5,
+        author_label: '',
+        caption: '',
+        is_visible: true,
+        is_featured: false,
+    });
+    const [bulkSsErrors, setBulkSsErrors] = useState({});
+    const [isUploadingBulkSs, setIsUploadingBulkSs] = useState(false);
+    const [isDraggingBulkSs, setIsDraggingBulkSs] = useState(false);
+
+    const openBulkScreenshotModal = () => {
+        setBulkSsErrors({});
+        setBulkSsFiles([]);
+        setBulkSsForm({
+            source: 'google_screenshot',
+            google_review_location_id: '',
+            business_unit_id: '',
+            rating: 5,
+            author_label: '',
+            caption: '',
+            is_visible: true,
+            is_featured: false,
+        });
+        setIsBulkSsModalOpen(true);
+    };
+
+    const handleAddBulkScreenshots = (fileList) => {
+        const incoming = Array.from(fileList || []).filter((f) => f && f.type?.startsWith('image/'));
+        if (incoming.length === 0) return;
+        setBulkSsFiles((prev) => [...prev, ...incoming].slice(0, 20));
+    };
+
+    const handleSubmitBulkScreenshots = (e) => {
+        e.preventDefault();
+        if (bulkSsFiles.length === 0) {
+            setBulkSsErrors({ screenshots: 'Pilih minimal 1 gambar screenshot terlebih dahulu.' });
+            return;
+        }
+        setIsUploadingBulkSs(true);
+        setBulkSsErrors({});
+
+        router.post(
+            '/crm/google-reviews/reviews/bulk-screenshots',
+            {
+                screenshots: bulkSsFiles,
+                source: bulkSsForm.source,
+                google_review_location_id: bulkSsForm.google_review_location_id || null,
+                business_unit_id: bulkSsForm.business_unit_id || null,
+                rating: bulkSsForm.rating,
+                author_label: bulkSsForm.author_label || null,
+                caption: bulkSsForm.caption || null,
+                is_visible: bulkSsForm.is_visible ? 1 : 0,
+                is_featured: bulkSsForm.is_featured ? 1 : 0,
+            },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                onSuccess: () => {
+                    setIsUploadingBulkSs(false);
+                    setIsBulkSsModalOpen(false);
+                    setBulkSsFiles([]);
+                    setActiveTab('reviews');
+                },
+                onError: (errors) => {
+                    setBulkSsErrors(errors || {});
+                    setIsUploadingBulkSs(false);
+                },
+            }
+        );
+    };
+
     const manualSourceEntries = useMemo(() => {
         const defaults = {
+            google_screenshot: 'Screenshot Google Review',
             manual: 'Testimoni Pelanggan',
             whatsapp: 'Testimoni WhatsApp',
             instagram: 'Testimoni Instagram',
@@ -631,6 +710,15 @@ export default function GoogleReviewsIndex({
                                     <RefreshCw className="w-4 h-4 text-[#455A7C]" />
                                 )}
                                 <span>{isSyncingAll ? 'Menyinkronkan...' : 'Sinkron Semua Cabang'}</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={openBulkScreenshotModal}
+                                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#455A7C] hover:bg-[#374864] text-white font-semibold text-xs sm:text-sm shadow-xs transition-all"
+                            >
+                                <Upload className="w-4 h-4" />
+                                <span>Upload Screenshot Massal</span>
                             </button>
 
                             <button
@@ -1847,10 +1935,15 @@ export default function GoogleReviewsIndex({
 
                             <div className="space-y-1">
                                 <label className="block text-xs font-bold text-[#2B2A26]">
-                                    Isi Testimoni <span className="text-[#9A3F30]">*</span>
+                                    Isi Testimoni{' '}
+                                    {manualForm.existing_photos.length + manualForm.photo_files.length === 0 ? (
+                                        <span className="text-[#9A3F30]">*</span>
+                                    ) : (
+                                        <span className="text-[11px] font-normal text-[#7C818B]">(Opsional jika ada foto/screenshot)</span>
+                                    )}
                                 </label>
                                 <textarea
-                                    required
+                                    required={manualForm.existing_photos.length + manualForm.photo_files.length === 0}
                                     rows={4}
                                     maxLength={2000}
                                     value={manualForm.text}
@@ -2043,6 +2136,235 @@ export default function GoogleReviewsIndex({
                             </div>
                         </form>
                     </div>
+                </div>
+            )}
+
+            {/* ─── MODAL: UPLOAD SCREENSHOT REVIEW MASSAL ─── */}
+            {isBulkSsModalOpen && (
+                <div className="fixed inset-0 z-50 bg-[#1F242D]/50 backdrop-blur-[2px] overflow-y-auto p-4 flex items-start sm:items-center justify-center">
+                    <form
+                        onSubmit={handleSubmitBulkScreenshots}
+                        className="bg-white w-full max-w-2xl my-auto max-h-[90vh] flex flex-col rounded-2xl border border-[#E6E3DA] shadow-2xl overflow-hidden"
+                    >
+                        <div className="px-5 py-4 border-b border-[#EAE6DF] bg-[#FCFBF8] flex items-center justify-between gap-3 shrink-0">
+                            <div>
+                                <h3 className="text-sm font-bold text-[#1F242D]">
+                                    Upload Screenshot Ulasan Massal
+                                </h3>
+                                <p className="text-[11px] text-[#6B685E]">
+                                    Unggah hingga 20 screenshot sekaligus (1 gambar = 1 kartu testimoni). Tidak perlu isi nama/teks satu per satu.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsBulkSsModalOpen(false)}
+                                className="p-1.5 rounded-lg text-[#6B685E] hover:bg-[#F0EFEA]"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <div className="p-5 overflow-y-auto flex-1 space-y-4">
+                            {/* Multi-file Dropzone */}
+                            <div className="space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <label className="text-xs font-bold text-[#2B2A26]">
+                                        Pilih Gambar Screenshot <span className="text-[#9A3F30]">*</span>
+                                    </label>
+                                    <span className="text-[11px] font-semibold text-[#5E646F]">
+                                        {bulkSsFiles.length} / 20 gambar
+                                    </span>
+                                </div>
+
+                                <label
+                                    onDragOver={(e) => {
+                                        e.preventDefault();
+                                        setIsDraggingBulkSs(true);
+                                    }}
+                                    onDragLeave={() => setIsDraggingBulkSs(false)}
+                                    onDrop={(e) => {
+                                        e.preventDefault();
+                                        setIsDraggingBulkSs(false);
+                                        handleAddBulkScreenshots(e.dataTransfer?.files);
+                                    }}
+                                    className={`flex flex-col items-center justify-center gap-1.5 p-6 rounded-2xl border-2 border-dashed cursor-pointer transition-all ${
+                                        isDraggingBulkSs
+                                            ? 'border-[#455A7C] bg-[#EEF2F7]'
+                                            : 'border-[#D8D4C9] bg-[#FCFBF8] hover:border-[#455A7C] hover:bg-[#F5F7FA]'
+                                    }`}
+                                >
+                                    <Upload className="w-7 h-7 text-[#455A7C]" />
+                                    <div className="text-xs font-bold text-[#1F242D]">
+                                        Klik untuk pilih banyak gambar sekaligus
+                                    </div>
+                                    <div className="text-[11px] text-[#7C818B]">
+                                        atau seret &amp; lepas ke sini (JPG, PNG, WebP · maks. 10MB/gambar, otomatis dikompres WebP)
+                                    </div>
+                                    <input
+                                        type="file"
+                                        multiple
+                                        accept="image/jpeg,image/png,image/webp"
+                                        className="hidden"
+                                        onChange={(e) => {
+                                            handleAddBulkScreenshots(e.target.files);
+                                            e.target.value = '';
+                                        }}
+                                    />
+                                </label>
+
+                                {bulkSsErrors.screenshots && (
+                                    <p className="text-[11px] text-[#9A3F30]">{bulkSsErrors.screenshots}</p>
+                                )}
+
+                                {bulkSsFiles.length > 0 && (
+                                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 pt-1">
+                                        {bulkSsFiles.map((file, idx) => (
+                                            <div key={`${file.name}-${idx}`} className="relative aspect-square rounded-xl overflow-hidden border border-[#E2DFD5] bg-[#F5F4F0] group">
+                                                <img
+                                                    src={URL.createObjectURL(file)}
+                                                    alt={file.name}
+                                                    className="w-full h-full object-cover"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setBulkSsFiles((prev) => prev.filter((_, i) => i !== idx))}
+                                                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-sm"
+                                                    title="Hapus gambar"
+                                                >
+                                                    <X className="w-3 h-3" />
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Shared Optional Metadata */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#EAE6DF]">
+                                <div>
+                                    <label className="block text-xs font-bold text-[#2B2A26] mb-1">Sumber</label>
+                                    <select
+                                        value={bulkSsForm.source}
+                                        onChange={(e) => setBulkSsForm((prev) => ({ ...prev, source: e.target.value }))}
+                                        className="w-full px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs font-semibold text-[#1F242D]"
+                                    >
+                                        {manualSourceEntries.map(([val, label]) => (
+                                            <option key={val} value={val}>{label}</option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-[#2B2A26] mb-1">Rating Default</label>
+                                    <select
+                                        value={bulkSsForm.rating}
+                                        onChange={(e) => setBulkSsForm((prev) => ({ ...prev, rating: Number(e.target.value) }))}
+                                        className="w-full px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs font-semibold text-[#1F242D]"
+                                    >
+                                        {[5, 4, 3, 2, 1].map((r) => (
+                                            <option key={r} value={r}>★ {r} Bintang</option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-[#2B2A26] mb-1">Cabang (Opsional)</label>
+                                    <select
+                                        value={bulkSsForm.google_review_location_id}
+                                        onChange={(e) => setBulkSsForm((prev) => ({ ...prev, google_review_location_id: e.target.value }))}
+                                        className="w-full px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#1F242D]"
+                                    >
+                                        <option value="">Tidak spesifik / Online</option>
+                                        {locationList.map((loc) => (
+                                            <option key={loc.id} value={loc.id}>{loc.name}</option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-[#2B2A26] mb-1">Unit Bisnis (Opsional)</label>
+                                    <select
+                                        value={bulkSsForm.business_unit_id}
+                                        onChange={(e) => setBulkSsForm((prev) => ({ ...prev, business_unit_id: e.target.value }))}
+                                        className="w-full px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#1F242D]"
+                                    >
+                                        <option value="">Otomatis / Semua Store</option>
+                                        {(businessUnitsList || []).map((bu) => (
+                                            <option key={bu.id} value={bu.id}>{bu.mobile_display_name || bu.name}</option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-[#2B2A26] mb-1">Label Nama (Opsional)</label>
+                                    <input
+                                        type="text"
+                                        maxLength={120}
+                                        value={bulkSsForm.author_label}
+                                        onChange={(e) => setBulkSsForm((prev) => ({ ...prev, author_label: e.target.value }))}
+                                        placeholder="Otomatis: Screenshot <Nama Cabang>"
+                                        className="w-full px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#1F242D]"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-[#2B2A26] mb-1">Keterangan Singkat (Opsional)</label>
+                                    <input
+                                        type="text"
+                                        maxLength={500}
+                                        value={bulkSsForm.caption}
+                                        onChange={(e) => setBulkSsForm((prev) => ({ ...prev, caption: e.target.value }))}
+                                        placeholder="Boleh dikosongkan"
+                                        className="w-full px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#1F242D]"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-4 pt-1">
+                                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#2B2A26] cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={bulkSsForm.is_visible}
+                                        onChange={(e) => setBulkSsForm((prev) => ({ ...prev, is_visible: e.target.checked }))}
+                                        className="rounded border-[#DBD7CC]"
+                                    />
+                                    <span>Langsung Tayang di Web / API</span>
+                                </label>
+                                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#2B2A26] cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={bulkSsForm.is_featured}
+                                        onChange={(e) => setBulkSsForm((prev) => ({ ...prev, is_featured: e.target.checked }))}
+                                        className="rounded border-[#EADBC0]"
+                                    />
+                                    <span>Tandai Sorotan (Featured)</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div className="px-5 py-3.5 border-t border-[#EAE6DF] bg-[#FCFBF8] flex items-center justify-between gap-2 shrink-0">
+                            <span className="text-[11px] font-semibold text-[#6B685E]">
+                                {bulkSsFiles.length > 0 ? `${bulkSsFiles.length} ulasan screenshot akan dibuat` : 'Belum ada gambar dipilih'}
+                            </span>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsBulkSsModalOpen(false)}
+                                    className="px-4 py-2 rounded-xl border border-[#E2DFD5] text-xs font-semibold text-[#5E646F] hover:bg-[#F5F4F0]"
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={isUploadingBulkSs || bulkSsFiles.length === 0}
+                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#455A7C] hover:bg-[#374864] text-white text-xs font-semibold disabled:opacity-60"
+                                >
+                                    {isUploadingBulkSs && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                    <span>{isUploadingBulkSs ? 'Mengunggah...' : `Unggah (${bulkSsFiles.length})`}</span>
+                                </button>
+                            </div>
+                        </div>
+                    </form>
                 </div>
             )}
 

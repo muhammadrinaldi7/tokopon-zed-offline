@@ -889,6 +889,7 @@ class GoogleReviewService
                     'text' => $rev->text,
                     'photos' => $photos,
                     'photo_count' => count($photos),
+                    'is_screenshot_only' => trim((string) ($rev->text ?? '')) === '' && count($photos) > 0,
                     'relative_time' => $rev->relative_publish_time_description,
                     'published_at' => $rev->published_at?->toIso8601String(),
                     'is_featured' => (bool) $rev->is_featured,

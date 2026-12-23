@@ -484,6 +484,90 @@ class GoogleReviewController extends Controller
         return redirect()->back()->with('success', 'Review testimoni manual berhasil ditambahkan & tayang di API publik.');
     }
 
+    /**
+     * Unggah banyak screenshot ulasan sekaligus (1 gambar = 1 record review) tanpa wajib mengisi teks/nama per ulasan.
+     */
+    public function storeBulkScreenshots(
+        Request $request,
+        GoogleReviewService $googleReviewService,
+        BannerImageService $imageService
+    ): RedirectResponse|JsonResponse {
+        $validated = $request->validate([
+            'screenshots' => 'required|array|min:1|max:20',
+            'screenshots.*' => 'required|image|mimes:jpg,jpeg,png,webp|max:10240',
+            'source' => 'nullable|string|in:' . implode(',', GoogleReview::MANUAL_SOURCES),
+            'google_review_location_id' => 'nullable|integer|exists:google_review_locations,id',
+            'business_unit_id' => 'nullable|integer|exists:business_units,id',
+            'rating' => 'nullable|integer|min:1|max:5',
+            'author_label' => 'nullable|string|max:120',
+            'caption' => 'nullable|string|max:500',
+            'is_visible' => 'nullable|boolean',
+            'is_featured' => 'nullable|boolean',
+        ]);
+
+        $source = !empty($validated['source']) ? $validated['source'] : 'google_screenshot';
+        $locationId = !empty($validated['google_review_location_id']) ? (int) $validated['google_review_location_id'] : null;
+        $businessUnitId = !empty($validated['business_unit_id']) ? (int) $validated['business_unit_id'] : null;
+        $location = $locationId ? GoogleReviewLocation::find($locationId) : null;
+
+        if ($businessUnitId === null && $location) {
+            $businessUnitId = $location->business_unit_id;
+        }
+
+        $authorName = !empty($validated['author_label'])
+            ? trim($validated['author_label'])
+            : ($location
+                ? 'Screenshot ' . $location->name
+                : (GoogleReview::SOURCE_LABELS[$source] ?? 'Screenshot Google Review'));
+
+        $caption = isset($validated['caption']) ? trim((string) $validated['caption']) : '';
+        $rating = isset($validated['rating']) ? (int) $validated['rating'] : 5;
+        $isVisible = array_key_exists('is_visible', $validated) && $validated['is_visible'] !== null
+            ? (bool) $validated['is_visible']
+            : true;
+        $isFeatured = !empty($validated['is_featured']);
+
+        $createdCount = 0;
+        $now = now();
+
+        foreach ($request->file('screenshots', []) as $file) {
+            if (!$file) {
+                continue;
+            }
+            $photoUrl = $imageService->storeCompressed($file, 'public', 'reviews/screenshots', 'review-ss');
+
+            GoogleReview::create([
+                'google_review_location_id' => $locationId,
+                'business_unit_id' => $businessUnitId,
+                'google_review_id' => 'manual_ss_' . Str::uuid(),
+                'source' => $source,
+                'author_name' => $authorName,
+                'rating' => $rating,
+                'text' => $caption !== '' ? $caption : '',
+                'original_text' => $caption !== '' ? $caption : '',
+                'language_code' => 'id',
+                'published_at' => $now,
+                'photos' => [$photoUrl],
+                'is_visible' => $isVisible,
+                'is_featured' => $isFeatured,
+            ]);
+            $createdCount++;
+        }
+
+        $googleReviewService->bumpCacheVersion();
+
+        $msg = "{$createdCount} screenshot ulasan berhasil diunggah & disimpan.";
+        if ($request->wantsJson() && !$request->header('X-Inertia')) {
+            return response()->json([
+                'success' => true,
+                'created_count' => $createdCount,
+                'message' => $msg,
+            ]);
+        }
+
+        return redirect()->back()->with('success', $msg);
+    }
+
     public function updateManualReview(
         Request $request,
         GoogleReview $review,
@@ -497,7 +581,7 @@ class GoogleReviewController extends Controller
         $validated = $request->validate([
             'author_name' => 'required|string|max:150',
             'rating' => 'required|integer|min:1|max:5',
-            'text' => 'required|string|max:2000',
+            'text' => 'nullable|required_without_all:existing_photos,photo_files|string|max:2000',
             'source' => 'required|string|in:' . implode(',', GoogleReview::MANUAL_SOURCES),
             'product_name' => 'nullable|string|max:180',
             'google_review_location_id' => 'nullable|integer|exists:google_review_locations,id',
@@ -548,8 +632,8 @@ class GoogleReviewController extends Controller
             'author_name' => trim($validated['author_name']),
             'author_photo_uri' => $avatarUrl,
             'rating' => (int) $validated['rating'],
-            'text' => trim($validated['text']),
-            'original_text' => trim($validated['text']),
+            'text' => trim((string) ($validated['text'] ?? '')),
+            'original_text' => trim((string) ($validated['text'] ?? '')),
             'published_at' => !empty($validated['published_at'])
                 ? Carbon::parse($validated['published_at'])
                 : ($review->published_at ?: now()),
