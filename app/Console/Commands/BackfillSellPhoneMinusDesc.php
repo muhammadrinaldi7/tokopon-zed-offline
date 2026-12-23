@@ -8,14 +8,14 @@ use Illuminate\Support\Facades\File;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use Throwable;
 
-class BackfillSellPhoneCatatanHarga extends Command
+class BackfillSellPhoneMinusDesc extends Command
 {
     /**
      * The name and signature of the console command.
      *
      * @var string
      */
-    protected $signature = 'sell-phones:backfill-catatan-harga
+    protected $signature = 'sell-phones:backfill-minus-desc
         {file : Path ke file Excel (.xlsx/.xls/.csv)}
         {--business-unit=2 : Target business_unit_id yang di-update}
         {--dry-run : Simulasi tanpa menulis ke database}
@@ -23,11 +23,18 @@ class BackfillSellPhoneCatatanHarga extends Command
         {--no-backup : Lewati pembuatan file backup CSV sebelum update}';
 
     /**
+     * Console command aliases for backwards compatibility.
+     *
+     * @var string[]
+     */
+    protected $aliases = ['sell-phones:backfill-catatan-harga'];
+
+    /**
      * The console command description.
      *
      * @var string
      */
-    protected $description = 'Mengisi kolom catatan_harga pada sell_phones yang masih NULL dari kolom Deskripsi file Excel.';
+    protected $description = 'Memperbarui kolom minus_desc pada sell_phones dari kolom Deskripsi file Excel.';
 
     /**
      * Execute the console command.
@@ -73,11 +80,11 @@ class BackfillSellPhoneCatatanHarga extends Command
         $pass1Count = $result['pass1'];
         $pass2Count = $result['pass2'];
         $pass3Count = $result['pass3'];
-        $skippedAlreadyFilled = $result['skipped_already_filled'];
+        $skippedAlreadySame = $result['skipped_already_same'];
         $ambiguousCount = $result['ambiguous'];
         $unmatchedCount = $unmatchedEmptyImei + $result['unmatched'];
         $diagnosticRows = array_merge($diagnosticRows, $result['diagnostics']);
-        $remainingDbNull = $result['remaining_db_null'];
+        $untouchedDbRows = $result['untouched_db_rows'];
 
         $this->renderSummaryTable(
             $isDryRun,
@@ -87,11 +94,11 @@ class BackfillSellPhoneCatatanHarga extends Command
             $pass1Count,
             $pass2Count,
             $pass3Count,
-            $skippedAlreadyFilled,
+            $skippedAlreadySame,
             $skippedEmptyDeskripsi,
             $ambiguousCount,
             $unmatchedCount,
-            $remainingDbNull
+            $untouchedDbRows
         );
 
         if ($isDryRun) {
@@ -108,7 +115,7 @@ class BackfillSellPhoneCatatanHarga extends Command
         }
 
         $updateTotal = count($matchedPlans);
-        if (!$force && !$this->confirm("Lanjutkan update {$updateTotal} baris sell_phones (business_unit_id={$buId})?")) {
+        if (!$force && !$this->confirm("Lanjutkan update minus_desc pada {$updateTotal} baris sell_phones (business_unit_id={$buId})?")) {
             $this->warn('Eksekusi dibatalkan oleh user.');
             return self::SUCCESS;
         }
@@ -245,14 +252,12 @@ class BackfillSellPhoneCatatanHarga extends Command
     }
 
     /**
-     * Load sell_phones for the target business unit and build in-memory lookup indexes.
+     * Load all sell_phones for the target business unit and build in-memory lookup indexes.
      *
      * @return array{
-     *   eligible_null: array<int, object>,
-     *   null_by_imei: array<string, array<int, object>>,
-     *   filled_by_imei: array<string, array<int, object>>,
-     *   null_by_pref15: array<string, array<int, object>>,
-     *   filled_by_pref15: array<string, array<int, object>>
+     *   total_db_rows: int,
+     *   by_imei: array<string, array<int, object>>,
+     *   by_pref15: array<string, array<int, object>>
      * }
      */
     protected function loadSellPhonesIndex(int $buId): array
@@ -265,103 +270,84 @@ class BackfillSellPhoneCatatanHarga extends Command
                 'invoice_number',
                 'imei',
                 'minus_desc',
-                'catatan_harga',
                 'business_unit_id',
                 'status',
                 'created_at',
             ]);
 
-        $eligibleNull = [];
-        $nullByImei = [];
-        $filledByImei = [];
-        $nullByPref15 = [];
-        $filledByPref15 = [];
+        $byImei = [];
+        $byPref15 = [];
 
         foreach ($records as $record) {
             $trimImei = trim((string) ($record->imei ?? ''));
             $record->imei_trimmed = $trimImei;
             $record->minus_desc_norm = $this->normalizeText($record->minus_desc ?? '');
 
-            $isNullOrEmpty = $record->catatan_harga === null || trim((string) $record->catatan_harga) === '';
-
-            if ($isNullOrEmpty) {
-                $eligibleNull[$record->id] = $record;
-                if ($trimImei !== '') {
-                    $nullByImei[$trimImei][] = $record;
-                    if (strlen($trimImei) > 15) {
-                        $nullByPref15[substr($trimImei, 0, 15)][] = $record;
-                    }
-                }
-            } elseif ($trimImei !== '') {
-                $filledByImei[$trimImei][] = $record;
+            if ($trimImei !== '') {
+                $byImei[$trimImei][] = $record;
                 if (strlen($trimImei) > 15) {
-                    $filledByPref15[substr($trimImei, 0, 15)][] = $record;
+                    $byPref15[substr($trimImei, 0, 15)][] = $record;
                 }
             }
         }
 
         return [
-            'eligible_null' => $eligibleNull,
-            'null_by_imei' => $nullByImei,
-            'filled_by_imei' => $filledByImei,
-            'null_by_pref15' => $nullByPref15,
-            'filled_by_pref15' => $filledByPref15,
+            'total_db_rows' => $records->count(),
+            'by_imei' => $byImei,
+            'by_pref15' => $byPref15,
         ];
     }
 
     /**
-     * Match Excel rows against sell_phones deterministically across 3 passes.
+     * Match Excel rows against sell_phones deterministically and idempotently.
      *
      * @param array<int, array{row_num: int, imei: string, minus_desc_norm: string, deskripsi: string}> $excelRows
-     * @param array<string, mixed> $dbData
+     * @param array{total_db_rows: int, by_imei: array<string, array<int, object>>, by_pref15: array<string, array<int, object>>} $dbData
      * @return array<string, mixed>
      */
     protected function matchRows(array $excelRows, array $dbData, int $buId): array
     {
-        $nullByImei = $dbData['null_by_imei'];
-        $filledByImei = $dbData['filled_by_imei'];
-        $nullByPref15 = $dbData['null_by_pref15'];
-        $filledByPref15 = $dbData['filled_by_pref15'];
+        $byImei = $dbData['by_imei'];
+        $byPref15 = $dbData['by_pref15'];
 
         $consumedExcel = [];
         $usedDbIds = [];
-        $usedFilledIds = [];
         $matchedPlans = [];
         $diagnostics = [];
 
         $pass1Count = 0;
         $pass2Count = 0;
         $pass3Count = 0;
-        $skippedAlreadyFilled = 0;
+        $skippedAlreadySame = 0;
         $ambiguousCount = 0;
         $unmatchedCount = 0;
 
         // Pass 1: Exact TRIM(imei) + normalized minus_desc == Excel Col B
         foreach ($excelRows as $idx => $excelRow) {
             $imei = $excelRow['imei'];
-            $cand = $this->findFirstUnusedMatch($nullByImei[$imei] ?? [], $usedDbIds, $excelRow['minus_desc_norm']);
-            if ($cand !== null) {
-                $consumedExcel[$idx] = true;
-                $usedDbIds[$cand->id] = true;
-                $matchedPlans[] = [
-                    'db_row' => $cand,
-                    'excel_row_num' => $excelRow['row_num'],
-                    'new_value' => $excelRow['deskripsi'],
-                    'match_type' => 'exact_imei_minus_desc',
-                ];
-                $pass1Count++;
+            $cand = $this->findFirstUnusedMatch($byImei[$imei] ?? [], $usedDbIds, $excelRow['minus_desc_norm']);
+            if ($cand === null) {
                 continue;
             }
 
-            $filledCand = $this->findFirstUnusedMatch($filledByImei[$imei] ?? [], $usedFilledIds, $excelRow['minus_desc_norm']);
-            if ($filledCand !== null) {
-                $consumedExcel[$idx] = true;
-                $usedFilledIds[$filledCand->id] = true;
-                $skippedAlreadyFilled++;
+            $consumedExcel[$idx] = true;
+            $usedDbIds[$cand->id] = true;
+
+            if ($cand->minus_desc_norm === $excelRow['deskripsi']) {
+                $skippedAlreadySame++;
+                continue;
             }
+
+            $matchedPlans[] = [
+                'db_row' => $cand,
+                'excel_row_num' => $excelRow['row_num'],
+                'new_value' => $excelRow['deskripsi'],
+                'match_type' => 'exact_imei_minus_desc',
+            ];
+            $pass1Count++;
         }
 
-        // Pass 2: Recover >15-digit IMEIs rounded by Excel (15-digit prefix + normalized minus_desc)
+        // Pass 2: Recover >15-digit IMEIs rounded by Excel (15-digit prefix + exact length + normalized minus_desc)
         foreach ($excelRows as $idx => $excelRow) {
             if (isset($consumedExcel[$idx])) {
                 continue;
@@ -374,35 +360,57 @@ class BackfillSellPhoneCatatanHarga extends Command
 
             $pref15 = substr($imei, 0, 15);
             $cand = $this->findFirstUnusedMatch(
-                $nullByPref15[$pref15] ?? [],
+                $byPref15[$pref15] ?? [],
                 $usedDbIds,
                 $excelRow['minus_desc_norm'],
                 strlen($imei)
             );
-            if ($cand !== null) {
-                $consumedExcel[$idx] = true;
-                $usedDbIds[$cand->id] = true;
-                $matchedPlans[] = [
-                    'db_row' => $cand,
-                    'excel_row_num' => $excelRow['row_num'],
-                    'new_value' => $excelRow['deskripsi'],
-                    'match_type' => 'prefix15_minus_desc',
-                ];
-                $pass2Count++;
+            if ($cand === null) {
                 continue;
             }
 
-            $filledCand = $this->findFirstUnusedMatch(
-                $filledByPref15[$pref15] ?? [],
-                $usedFilledIds,
-                $excelRow['minus_desc_norm'],
-                strlen($imei)
-            );
-            if ($filledCand !== null) {
-                $consumedExcel[$idx] = true;
-                $usedFilledIds[$filledCand->id] = true;
-                $skippedAlreadyFilled++;
+            $consumedExcel[$idx] = true;
+            $usedDbIds[$cand->id] = true;
+
+            if ($cand->minus_desc_norm === $excelRow['deskripsi']) {
+                $skippedAlreadySame++;
+                continue;
             }
+
+            $matchedPlans[] = [
+                'db_row' => $cand,
+                'excel_row_num' => $excelRow['row_num'],
+                'new_value' => $excelRow['deskripsi'],
+                'match_type' => 'prefix15_minus_desc',
+            ];
+            $pass2Count++;
+        }
+
+        // Pass 2b: Idempotency check (DB minus_desc already equals Excel Deskripsi / Col D)
+        foreach ($excelRows as $idx => $excelRow) {
+            if (isset($consumedExcel[$idx])) {
+                continue;
+            }
+
+            $imei = $excelRow['imei'];
+            $cand = $this->findFirstUnusedMatch($byImei[$imei] ?? [], $usedDbIds, $excelRow['deskripsi']);
+            if ($cand === null && ctype_digit($imei) && strlen($imei) > 15 && str_ends_with($imei, '0')) {
+                $pref15 = substr($imei, 0, 15);
+                $cand = $this->findFirstUnusedMatch(
+                    $byPref15[$pref15] ?? [],
+                    $usedDbIds,
+                    $excelRow['deskripsi'],
+                    strlen($imei)
+                );
+            }
+
+            if ($cand === null) {
+                continue;
+            }
+
+            $consumedExcel[$idx] = true;
+            $usedDbIds[$cand->id] = true;
+            $skippedAlreadySame++;
         }
 
         // Pass 3: Safe 1-to-1 unique IMEI fallback on remaining rows
@@ -414,15 +422,21 @@ class BackfillSellPhoneCatatanHarga extends Command
         }
 
         foreach ($remainingByImei as $imei => $remExcelRows) {
-            $remNullDb = array_values(array_filter(
-                $nullByImei[$imei] ?? [],
+            $remDb = array_values(array_filter(
+                $byImei[$imei] ?? [],
                 fn(object $row) => !isset($usedDbIds[$row->id])
             ));
 
-            if (count($remExcelRows) === 1 && count($remNullDb) === 1) {
-                $cand = $remNullDb[0];
+            if (count($remExcelRows) === 1 && count($remDb) === 1) {
+                $cand = $remDb[0];
                 $excelRow = $remExcelRows[0];
                 $usedDbIds[$cand->id] = true;
+
+                if ($cand->minus_desc_norm === $excelRow['deskripsi']) {
+                    $skippedAlreadySame++;
+                    continue;
+                }
+
                 $matchedPlans[] = [
                     'db_row' => $cand,
                     'excel_row_num' => $excelRow['row_num'],
@@ -433,20 +447,14 @@ class BackfillSellPhoneCatatanHarga extends Command
                 continue;
             }
 
-            $hasFilledInDb = !empty($filledByImei[$imei]);
-            if (count($remNullDb) === 0 && $hasFilledInDb) {
-                $skippedAlreadyFilled += count($remExcelRows);
-                continue;
-            }
-
-            if (count($remNullDb) > 0) {
+            if (count($remDb) > 0) {
                 foreach ($remExcelRows as $excelRow) {
                     $ambiguousCount++;
                     $diagnostics[] = [
                         'row_num' => $excelRow['row_num'],
                         'imei' => $imei,
                         'status' => 'ambiguous',
-                        'reason' => count($remExcelRows) . ' baris Excel vs ' . count($remNullDb) . ' baris DB NULL tersisa dengan minus_desc tidak cocok persis.',
+                        'reason' => count($remExcelRows) . ' baris Excel vs ' . count($remDb) . ' baris DB tersisa dengan minus_desc tidak cocok persis.',
                     ];
                 }
                 continue;
@@ -463,18 +471,18 @@ class BackfillSellPhoneCatatanHarga extends Command
             }
         }
 
-        $remainingDbNull = count($dbData['eligible_null']) - count($usedDbIds);
+        $untouchedDbRows = $dbData['total_db_rows'] - count($usedDbIds);
 
         return [
             'matched_plans' => $matchedPlans,
             'pass1' => $pass1Count,
             'pass2' => $pass2Count,
             'pass3' => $pass3Count,
-            'skipped_already_filled' => $skippedAlreadyFilled,
+            'skipped_already_same' => $skippedAlreadySame,
             'ambiguous' => $ambiguousCount,
             'unmatched' => $unmatchedCount,
             'diagnostics' => $diagnostics,
-            'remaining_db_null' => max(0, $remainingDbNull),
+            'untouched_db_rows' => max(0, $untouchedDbRows),
         ];
     }
 
@@ -529,14 +537,14 @@ class BackfillSellPhoneCatatanHarga extends Command
         int $pass1Count,
         int $pass2Count,
         int $pass3Count,
-        int $skippedAlreadyFilled,
+        int $skippedAlreadySame,
         int $skippedEmptyDeskripsi,
         int $ambiguousCount,
         int $unmatchedCount,
-        int $remainingDbNull
+        int $untouchedDbRows
     ): void {
         $this->newLine();
-        $this->info('Ringkasan Backfill sell_phones.catatan_harga');
+        $this->info('Ringkasan Backfill sell_phones.minus_desc');
         $this->table(
             ['Metric', 'Nilai'],
             [
@@ -547,11 +555,11 @@ class BackfillSellPhoneCatatanHarga extends Command
                 ['  - Pass 1 (Exact IMEI + minus_desc)', (string) $pass1Count],
                 ['  - Pass 2 (Recovery IMEI >15 digit + minus_desc)', (string) $pass2Count],
                 ['  - Pass 3 (Unique IMEI fallback)', (string) $pass3Count],
-                ['Dilewati: catatan_harga sudah terisi', (string) $skippedAlreadyFilled],
+                ['Dilewati: minus_desc sudah sama', (string) $skippedAlreadySame],
                 ['Dilewati: kolom Deskripsi Excel kosong', (string) $skippedEmptyDeskripsi],
                 ['Ambigu (tidak di-update)', (string) $ambiguousCount],
                 ['Tidak ditemukan di DB BU terkait', (string) $unmatchedCount],
-                ['Sisa sell_phones NULL (tidak ada di Excel)', (string) $remainingDbNull],
+                ['Baris DB BU terkait tidak tersentuh Excel', (string) $untouchedDbRows],
             ]
         );
     }
@@ -568,18 +576,18 @@ class BackfillSellPhoneCatatanHarga extends Command
             $previewRows = [];
             foreach (array_slice($matchedPlans, 0, 5) as $plan) {
                 $dbRow = $plan['db_row'];
-                $previewValue = str_replace("\n", ' | ', $plan['new_value']);
-                if (mb_strlen($previewValue) > 80) {
-                    $previewValue = mb_substr($previewValue, 0, 77) . '...';
-                }
                 $previewRows[] = [
                     $dbRow->id,
                     $dbRow->imei_trimmed,
                     $plan['match_type'],
-                    $previewValue,
+                    $this->truncatePreview((string) ($dbRow->minus_desc ?? ''), 55),
+                    $this->truncatePreview($plan['new_value'], 55),
                 ];
             }
-            $this->table(['ID', 'IMEI', 'Match Type', 'catatan_harga (preview 80 char)'], $previewRows);
+            $this->table(
+                ['ID', 'IMEI', 'Match Type', 'minus_desc lama (55 char)', 'minus_desc baru (55 char)'],
+                $previewRows
+            );
         }
 
         if (!empty($diagnosticRows)) {
@@ -593,6 +601,15 @@ class BackfillSellPhoneCatatanHarga extends Command
         }
     }
 
+    protected function truncatePreview(string $text, int $maxLength): string
+    {
+        $singleLine = trim(str_replace(["\r\n", "\r", "\n"], ' | ', $text));
+        if (mb_strlen($singleLine) > $maxLength) {
+            return mb_substr($singleLine, 0, max(0, $maxLength - 3)) . '...';
+        }
+        return $singleLine;
+    }
+
     /**
      * @param array<int, array{db_row: object, excel_row_num: int, new_value: string, match_type: string}> $matchedPlans
      */
@@ -601,7 +618,7 @@ class BackfillSellPhoneCatatanHarga extends Command
         $dir = storage_path('app/backups');
         File::ensureDirectoryExists($dir);
 
-        $path = $dir . DIRECTORY_SEPARATOR . 'sell_phones_catatan_harga_backup_' . now()->format('Ymd_His') . '.csv';
+        $path = $dir . DIRECTORY_SEPARATOR . 'sell_phones_minus_desc_backup_' . now()->format('Ymd_His') . '.csv';
         $handle = fopen($path, 'wb');
         if ($handle === false) {
             throw new \RuntimeException("Tidak dapat membuat file backup: {$path}");
@@ -614,8 +631,8 @@ class BackfillSellPhoneCatatanHarga extends Command
                 'imei',
                 'business_unit_id',
                 'status',
-                'old_catatan_harga',
-                'new_catatan_harga',
+                'old_minus_desc',
+                'new_minus_desc',
                 'match_type',
             ]);
 
@@ -627,7 +644,7 @@ class BackfillSellPhoneCatatanHarga extends Command
                     $dbRow->imei,
                     $dbRow->business_unit_id,
                     $dbRow->status,
-                    $dbRow->catatan_harga,
+                    $dbRow->minus_desc,
                     $plan['new_value'],
                     $plan['match_type'],
                 ]);
@@ -663,11 +680,10 @@ class BackfillSellPhoneCatatanHarga extends Command
 
                 $placeholders = implode(', ', array_fill(0, count($ids), '?'));
                 $sql = 'UPDATE sell_phones SET '
-                    . 'catatan_harga = CASE id ' . implode(' ', $cases) . ' END, '
+                    . 'minus_desc = CASE id ' . implode(' ', $cases) . ' END, '
                     . 'updated_at = ? '
                     . "WHERE id IN ({$placeholders}) "
-                    . 'AND business_unit_id = ? '
-                    . "AND (catatan_harga IS NULL OR TRIM(catatan_harga) = '')";
+                    . 'AND business_unit_id = ?';
 
                 $bindings = array_merge($caseBindings, [$now], $ids, [$buId]);
                 $affectedTotal += DB::update($sql, $bindings);
@@ -689,7 +705,7 @@ class BackfillSellPhoneCatatanHarga extends Command
         $dir = storage_path('app/logs');
         File::ensureDirectoryExists($dir);
 
-        $path = $dir . DIRECTORY_SEPARATOR . 'sell_phones_backfill_issues_' . now()->format('Ymd_His') . '.csv';
+        $path = $dir . DIRECTORY_SEPARATOR . 'sell_phones_backfill_minus_desc_issues_' . now()->format('Ymd_His') . '.csv';
         $handle = fopen($path, 'wb');
         if ($handle === false) {
             $this->warn("Gagal menulis file diagnostic issues: {$path}");
