@@ -33,8 +33,9 @@ class GoogleReviewsTest extends TestCase
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
 
         $accessCsChat = Permission::firstOrCreate(['name' => 'access-cs-chat', 'guard_name' => 'web']);
+        $manageReviews = Permission::firstOrCreate(['name' => 'manage-google-reviews', 'guard_name' => 'web']);
         $csRole = Role::firstOrCreate(['name' => 'cs', 'guard_name' => 'web']);
-        $csRole->syncPermissions([$accessCsChat]);
+        $csRole->syncPermissions([$accessCsChat, $manageReviews]);
 
         $this->syihabBu = BusinessUnit::where('code', 'syihab')->first()
             ?? BusinessUnit::create([

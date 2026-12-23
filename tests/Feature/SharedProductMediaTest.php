@@ -35,7 +35,7 @@ class SharedProductMediaTest extends TestCase
         ]);
 
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
-        $perm = Permission::firstOrCreate(['name' => 'access-cs-chat', 'guard_name' => 'web']);
+        $perm = Permission::firstOrCreate(['name' => 'manage-ecommerce-catalog', 'guard_name' => 'web']);
 
         $this->retailBu = BusinessUnit::updateOrCreate(
             ['code' => 'syihab'],

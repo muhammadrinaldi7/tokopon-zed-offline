@@ -31,7 +31,7 @@ class PipelineController extends Controller
     public function index(Request $request): Response
     {
         $user = Auth::user();
-        if (!$user || (!$user->hasRole('superadmin') && !$user->can('view-crm-pipeline') && !$user->can('access-cs-chat'))) {
+        if (!$user || (!$user->hasAnyRole(['superadmin', 'admin']) && !$user->can('view-crm-pipeline'))) {
             abort(403, 'Anda tidak memiliki izin mengakses CRM Pipeline.');
         }
 
@@ -390,6 +390,11 @@ class PipelineController extends Controller
      */
     public function syncConversations(): JsonResponse
     {
+        $user = Auth::user();
+        if (!$user || (!$user->hasAnyRole(['superadmin', 'admin']) && !$user->can('view-all-crm-leads'))) {
+            abort(403, 'Anda tidak memiliki izin melakukan sinkronisasi massal seluruh percakapan.');
+        }
+
         $count = $this->pipelineService->backfillFromConversations(300);
 
         return response()->json([
@@ -407,7 +412,10 @@ class PipelineController extends Controller
     public function exportCsv(Request $request): StreamedResponse
     {
         $user = Auth::user();
-        $canViewAll = $user->hasRole('superadmin') || $user->can('view-all-crm-leads');
+        if (!$user || (!$user->hasAnyRole(['superadmin', 'admin']) && !$user->can('view-all-crm-leads'))) {
+            abort(403, 'Anda tidak memiliki izin mengekspor seluruh lead pipeline.');
+        }
+        $canViewAll = $user->hasAnyRole(['superadmin', 'admin']) || $user->can('view-all-crm-leads');
 
         $filters = [
             'search' => trim((string) $request->input('search', '')),

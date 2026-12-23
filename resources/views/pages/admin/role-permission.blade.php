@@ -5,7 +5,7 @@ use Spatie\Permission\Models\Role;
 use Spatie\Permission\Models\Permission;
 use Livewire\Attributes\On;
 
-new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - TokoPun'])] class extends Component {
+new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])] class extends Component {
     public $roles = [];
     public $permissions = [];
 
@@ -24,6 +24,8 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - TokoPun'])] cla
         if (!$user->hasAnyRole(['admin', 'superadmin'])) {
             return redirect('/admin/dashboard');
         }
+
+        \App\Support\CrmPermissionRegistrar::ensureSynced();
 
         $this->loadData();
 
@@ -48,7 +50,9 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - TokoPun'])] cla
 
     private function groupPermissions()
     {
+        $crmKeys = array_keys(\App\Support\CrmPermissionRegistrar::CRM_PERMISSIONS);
         $groups = [
+            'CS, CRM & Toko Online' => ['icon' => '💬', 'items' => []],
             'Laporan' => ['icon' => '📊', 'items' => []],
             'Katalog Pusat' => ['icon' => '📦', 'items' => []],
             'Transaksi & Komunikasi' => ['icon' => '🛒', 'items' => []],
@@ -58,7 +62,9 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - TokoPun'])] cla
 
         foreach ($this->permissions as $p) {
             $name = $p->name;
-            if (str_contains($name, 'report') || str_contains($name, 'laporan') || str_contains($name, 'closing') || str_contains($name, 'message') || str_contains($name, 'laba-rugi')) {
+            if (in_array($name, $crmKeys, true)) {
+                $groups['CS, CRM & Toko Online']['items'][] = $p;
+            } elseif (str_contains($name, 'report') || str_contains($name, 'laporan') || str_contains($name, 'closing') || str_contains($name, 'message') || str_contains($name, 'laba-rugi')) {
                 $groups['Laporan']['items'][] = $p;
             } elseif (str_contains($name, 'catalog') || str_contains($name, 'product') || str_contains($name, 'categories') || str_contains($name, 'brands') || str_contains($name, 'accurate') || str_contains($name, 'stock')) {
                 $groups['Katalog Pusat']['items'][] = $p;
@@ -276,11 +282,12 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - TokoPun'])] cla
                                             @foreach ($group['items'] as $perm)
                                                 @php
                                                     $hasPerm = $activeRole->hasPermissionTo($perm->name);
-                                                    $permDisplayName = ucwords(
+                                                    $crmMeta = \App\Support\CrmPermissionRegistrar::CRM_PERMISSIONS[$perm->name] ?? null;
+                                                    $permDisplayName = $crmMeta['label'] ?? ucwords(
                                                         str_replace(['-', '_'], ' ', $perm->name),
                                                     );
                                                 @endphp
-                                                <div class="flex items-center justify-between p-3.5 rounded-2xl hover:bg-white hover:shadow-sm transition-all border border-transparent hover:border-gray-100 group/item cursor-pointer"
+                                                <div class="flex items-center justify-between gap-3 p-3.5 rounded-2xl hover:bg-white hover:shadow-sm transition-all border border-transparent hover:border-gray-100 group/item cursor-pointer"
                                                     wire:click="togglePermission('{{ $perm->name }}')">
                                                     <div>
                                                         <p
@@ -288,6 +295,10 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - TokoPun'])] cla
                                                             {{ $permDisplayName }}</p>
                                                         <p class="text-[10px] font-mono text-gray-400 mt-0.5">
                                                             {{ $perm->name }}</p>
+                                                        @if (!empty($crmMeta['description']))
+                                                            <p class="text-[11px] text-gray-500 mt-0.5 leading-snug">
+                                                                {{ $crmMeta['description'] }}</p>
+                                                        @endif
                                                     </div>
                                                     <label
                                                         class="relative inline-flex items-center cursor-pointer shrink-0"

@@ -112,14 +112,14 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                 label: 'Sales Pipeline',
                 href: '/crm/pipeline',
                 icon: Kanban,
-                permissions: ['view-crm-pipeline', 'access-cs-chat'],
+                permissions: ['view-crm-pipeline'],
             },
             {
                 id: 'analytics',
                 label: 'Analitik Closing',
                 href: '/crm/analytics',
                 icon: TrendingUp,
-                permissions: ['access-cs-chat'],
+                permissions: ['view-cs-analytics'],
             },
         ];
         return defs.filter((item) => userCanAccessModule(user, item));
@@ -280,7 +280,7 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
                 setDesktopNotifStatus(permission);
                 if (permission === 'granted') {
                     triggerDesktopNotification(
-                        'Tokopon Live Chat CS',
+                        'Syihab Store Live Chat CS',
                         'Notifikasi desktop aktif! Anda akan mendapatkan popup di Windows setiap ada pesan baru dari pelanggan.',
                         null
                     );

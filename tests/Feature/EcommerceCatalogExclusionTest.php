@@ -43,8 +43,9 @@ class EcommerceCatalogExclusionTest extends TestCase
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
 
         $accessCsChat = Permission::firstOrCreate(['name' => 'access-cs-chat', 'guard_name' => 'web']);
+        $manageCatalog = Permission::firstOrCreate(['name' => 'manage-ecommerce-catalog', 'guard_name' => 'web']);
         $csRole = Role::firstOrCreate(['name' => 'cs', 'guard_name' => 'web']);
-        $csRole->syncPermissions([$accessCsChat]);
+        $csRole->syncPermissions([$accessCsChat, $manageCatalog]);
 
         $this->syihabBu = BusinessUnit::updateOrCreate(
             ['code' => 'syihab'],

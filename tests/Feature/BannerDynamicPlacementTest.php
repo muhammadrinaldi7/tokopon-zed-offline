@@ -29,7 +29,7 @@ class BannerDynamicPlacementTest extends TestCase
         ]);
 
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
-        $perm = Permission::firstOrCreate(['name' => 'access-cs-chat', 'guard_name' => 'web']);
+        $perm = Permission::firstOrCreate(['name' => 'manage-banners', 'guard_name' => 'web']);
 
         $bu = BusinessUnit::updateOrCreate(
             ['code' => 'syihab'],

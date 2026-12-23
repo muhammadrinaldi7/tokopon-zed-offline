@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Support\CrmPermissionRegistrar;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -15,18 +16,14 @@ class PermissionSeeder extends Seeder
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
 
         // 1. Define all permissions
-        $permissions = [
+        $permissions = array_values(array_unique(array_merge([
             // Transaksi & Komunikasi
             'view-pos',
             'view-stock',
             'cek-stock-all-bu',
             'manage-orders',
-            'access-cs-chat',
-            'view-crm-pipeline',
-            'view-all-crm-leads',
-            'manage-crm-stages',
 
-            // Promo
+            // Promo POS / Umum
             'manage-promos',
 
             // Katalog Pusat
@@ -60,7 +57,6 @@ class PermissionSeeder extends Seeder
 
             // Pendukung Lainnya
             'manage-trade-in',
-            'manage-second-unit-price',
             'manage-sell-phone-issues',
             'correct-sell-phone-bank',
             'manage-buyback',
@@ -72,8 +68,8 @@ class PermissionSeeder extends Seeder
             'trade-in',
             'sell-phone',
             'warranty-activation',
-            'view-riwayat-kasir'
-        ];
+            'view-riwayat-kasir',
+        ], array_keys(CrmPermissionRegistrar::CRM_PERMISSIONS))));
 
         foreach ($permissions as $permission) {
             Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);
@@ -90,60 +86,58 @@ class PermissionSeeder extends Seeder
         // Superadmin gets everything
         $superadmin->syncPermissions($permissions);
 
-        // Admin gets most operational tasks but not users/settings
-        $admin->syncPermissions([
-            'access-cs-chat',
-            'view-crm-pipeline',
-            'view-all-crm-leads',
-            'manage-crm-stages',
-            'view-pos',
-            'view-riwayat-kasir',
-            'sell-phone',
-            'trade-in',
-            'warranty-activation',
-            'view-stock',
-            'manage-orders',
-            'manage-promos',
-            'view-catalog-menu',
-            'manage-new-catalog',
-            'manage-second-catalog',
-            'manage-categories',
-            'manage-brands',
-            'manage-accurate-products',
-            'manage-accurate-customers',
-            'view-warehouse-stocks',
-            'manage-second-unit-price',
-            'manage-inbound',
-            'manage-qc-inspections',
-            'manage-qc-templates',
-            'view-reporting',
-            'reporting-dashboard',
-            'reporting-sales',
-            'reporting-products',
-            'reporting-staff',
-            'laporan-garansi',
-            'laporan-sales-order',
-            'laba-rugi',
-            'closing-kasir-report',
-            'laporan-cancel-order',
-            'manage-trade-in',
-            'manage-second-unit-price',
-            'manage-sell-phone-issues',
-            'correct-sell-phone-bank',
-            'manage-buyback',
-            'view_dashboard'
-        ]);
+        // Admin gets most operational tasks (excluding users/settings/payment methods/CRM settings by default)
+        $admin->syncPermissions(array_values(array_unique(array_merge(
+            CrmPermissionRegistrar::ADMIN_DEFAULT_PERMISSIONS,
+            [
+                'view-pos',
+                'view-riwayat-kasir',
+                'sell-phone',
+                'trade-in',
+                'warranty-activation',
+                'view-stock',
+                'manage-orders',
+                'manage-promos',
+                'view-catalog-menu',
+                'manage-new-catalog',
+                'manage-second-catalog',
+                'manage-categories',
+                'manage-brands',
+                'manage-accurate-products',
+                'manage-accurate-customers',
+                'view-warehouse-stocks',
+                'manage-second-unit-price',
+                'manage-inbound',
+                'manage-qc-inspections',
+                'manage-qc-templates',
+                'view-reporting',
+                'reporting-dashboard',
+                'reporting-sales',
+                'reporting-products',
+                'reporting-staff',
+                'laporan-garansi',
+                'laporan-sales-order',
+                'laba-rugi',
+                'closing-kasir-report',
+                'laporan-cancel-order',
+                'manage-trade-in',
+                'manage-sell-phone-issues',
+                'correct-sell-phone-bank',
+                'manage-buyback',
+                'view_dashboard',
+            ]
+        ))));
 
-        // CS gets chat, promo (optional), and stock view
+        // CS gets daily CS chat, personal pipeline, buyback calculator, stock view, and order processing
         $cs->syncPermissions([
             'access-cs-chat',
             'view-crm-pipeline',
+            'use-buyback-estimator',
             'view-stock',
             'manage-orders',
-            'manage-promos'
         ]);
 
-        // FL (Frontliner) gets POS, Stock, and basic sales
+        // FL (Frontliner) gets POS, Stock, Unit Pricing, Buyback Calculator, and basic sales
         $fl->syncPermissions([
             'view-pos',
             'view-riwayat-kasir',
@@ -151,9 +145,11 @@ class PermissionSeeder extends Seeder
             'manage-orders',
             'sell-phone',
             'trade-in',
+            'use-buyback-estimator',
+            'manage-second-unit-price',
             'warranty-activation',
             'manage-sell-phone-issues',
-            'correct-sell-phone-bank'
+            'correct-sell-phone-bank',
         ]);
 
         $this->command->info('Base permissions seeded and assigned to roles successfully.');

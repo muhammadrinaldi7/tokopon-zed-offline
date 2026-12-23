@@ -332,6 +332,9 @@ class CsChatAiAssistantTest extends TestCase
 
     public function test_copilot_draft_toggle_ai_and_settings_endpoint(): void
     {
+        $manageCrmSettings = Permission::firstOrCreate(['name' => 'manage-crm-settings', 'guard_name' => 'web']);
+        $this->csUser->givePermissionTo($manageCrmSettings);
+
         $this->actingAs($this->csUser)
             ->post(route('crm.settings.ai-cs'), [
                 'enabled' => true,

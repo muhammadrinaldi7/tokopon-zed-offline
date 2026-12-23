@@ -40,7 +40,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/settings', \App\Livewire\Admin\AiAssistant\Settings::class)->name('settings');
     });
 
-    Route::get('/', [\App\Http\Controllers\Crm\CrmHubController::class, 'index'])->name('zoffline');
+    Route::get('/', [\App\Http\Controllers\Crm\CrmHubController::class, 'index'])->name('zoffline')->middleware('admin');
     Route::get('/zoffline/pos-home', \App\Livewire\Zoffline\Home::class)->name('zoffline.pos-home');
     Route::get('/zoffline/monitoring-kasir', MonitoringKasir::class)->name('zoffline.monitoring-kasir')->middleware('can:monitoring-kasir');
     Route::get('/zoffline/pos', \App\Livewire\Zoffline\Pos\Pos::class)->name('zoffline.pos')->middleware('can:view-pos');
@@ -51,7 +51,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/zoffline/trade-in', \App\Livewire\Zoffline\TradeIn\TradeIn::class)->name('zoffline.trade-in')->middleware('can:trade-in');
     Route::get('/zoffline/sell-phone', \App\Livewire\Zoffline\SellPhone\SellPhone::class)->name('zoffline.sell-phone')->middleware('can:sell-phone');
     Route::get('/zoffline/sell-phone-history', \App\Livewire\Zoffline\SellPhone\History::class)->name('zoffline.sell-phone-history')->middleware('can:sell-phone-history');
-    Route::get('/zoffline/estimasi-harga-beli', \App\Livewire\Zoffline\SellPhone\PriceEstimator::class)->name('zoffline.estimasi-harga-beli');
+    Route::get('/zoffline/estimasi-harga-beli', \App\Livewire\Zoffline\SellPhone\PriceEstimator::class)->name('zoffline.estimasi-harga-beli')->middleware('can:use-buyback-estimator');
     Route::get('/zoffline/warranty-activation', \App\Livewire\Zoffline\Qc\WarrantyActivation::class)->name('zoffline.warranty-activation')->middleware('can:warranty-activation');
     Route::get('/zoffline/warranty-claim', WarrantyClaim::class)->name('zoffline.warranty-claim')->middleware('can:warranty-activation');
     Route::get('/zoffline/cek-stock', CekStock::class)->name('zoffline.cek-stock')->middleware('can:view-stock');
@@ -62,7 +62,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/zoffline/reporting/monitoring-kasir-report', \App\Livewire\Zoffline\Reporting\MonitoringKasirReport::class)->name('reporting.monitoring-kasir-report')->middleware('can:report-monitoring-kasir');
     Route::get('/zoffline/check-serial-number', CheckSerialNumber::class)->name('zoffline.check-serial-number')->middleware('can:view-warehouse-stocks');
     Route::get('/zoffline/check-serial-number/history', SerialNumberHistory::class)->name('zoffline.warehouse.sn-history')->middleware('can:view-warehouse-stocks');
-    Route::get('/zoffline/unit-pricing', \App\Livewire\Zoffline\Warehouse\SecondUnitPricing::class)->name('zoffline.unit-pricing');
+    Route::get('/zoffline/unit-pricing', \App\Livewire\Zoffline\Warehouse\SecondUnitPricing::class)->name('zoffline.unit-pricing')->middleware('can:manage-second-unit-price');
     Route::get('/zoffline/qc/list-activation', ActivationList::class)->name('zoffline.qc.list-activation');
 
     Route::get('/zoffline/qc-returns', \App\Livewire\Zoffline\Qc\ReturnIndex::class)->name('zoffline.qc-returns');
@@ -95,166 +95,194 @@ Route::middleware(['auth'])->group(function () {
     })->name('zoffline.cs-chat')->middleware('can:access-cs-chat');
     Route::get('/zoffline/cs-chat-legacy', \App\Livewire\Zoffline\Ecommerce\CsChat::class)->name('zoffline.cs-chat-legacy')->middleware('can:access-cs-chat');
 
-    Route::prefix('zoffline/ecommerce')->name('zoffline.ecommerce.')->middleware('can:access-cs-chat')->group(function () {
-        Route::get('/flash-sale', \App\Livewire\Zoffline\Ecommerce\FlashSaleManager::class)->name('flash-sale');
-        Route::get('/banners', \App\Livewire\Zoffline\Ecommerce\BannerManager::class)->name('banners');
-        Route::get('/products', \App\Livewire\Zoffline\Ecommerce\ProductCuration::class)->name('products');
-        Route::get('/closing-analytics', \App\Livewire\Zoffline\Ecommerce\ClosingAnalytics::class)->name('closing-analytics');
-        Route::get('/payment-methods', \App\Livewire\Zoffline\Ecommerce\PaymentMethodManager::class)->name('payment-methods');
-        Route::get('/loyalty', \App\Livewire\Zoffline\Ecommerce\LoyaltyManager::class)->name('loyalty');
-        Route::get('/referral', \App\Livewire\Zoffline\Ecommerce\ReferralManager::class)->name('referral');
-        Route::get('/vouchers', \App\Livewire\Zoffline\Ecommerce\VoucherManager::class)->name('vouchers');
+    Route::prefix('zoffline/ecommerce')->name('zoffline.ecommerce.')->middleware('admin')->group(function () {
+        Route::get('/flash-sale', \App\Livewire\Zoffline\Ecommerce\FlashSaleManager::class)->name('flash-sale')->middleware('can:manage-flash-sales');
+        Route::get('/banners', \App\Livewire\Zoffline\Ecommerce\BannerManager::class)->name('banners')->middleware('can:manage-banners');
+        Route::get('/products', \App\Livewire\Zoffline\Ecommerce\ProductCuration::class)->name('products')->middleware('can:manage-ecommerce-catalog');
+        Route::get('/closing-analytics', \App\Livewire\Zoffline\Ecommerce\ClosingAnalytics::class)->name('closing-analytics')->middleware('can:view-cs-analytics');
+        Route::get('/payment-methods', \App\Livewire\Zoffline\Ecommerce\PaymentMethodManager::class)->name('payment-methods')->middleware('can:manage-payment-methods');
+        Route::get('/loyalty', \App\Livewire\Zoffline\Ecommerce\LoyaltyManager::class)->name('loyalty')->middleware('can:manage-loyalty');
+        Route::get('/referral', \App\Livewire\Zoffline\Ecommerce\ReferralManager::class)->name('referral')->middleware('can:manage-referrals');
+        Route::get('/vouchers', \App\Livewire\Zoffline\Ecommerce\VoucherManager::class)->name('vouchers')->middleware('can:manage-vouchers');
         Route::get('/settings', function (\Illuminate\Http\Request $request) {
             return redirect()->route('crm.settings', $request->only(['bu', 'tab']));
-        })->name('settings');
+        })->name('settings')->middleware('can:manage-crm-settings');
     });
 
     // ─── Modern React Inertia CRM Suite ───
-    Route::prefix('crm')->name('crm.')->middleware('can:access-cs-chat')->group(function () {
-        Route::get('/chat', [\App\Http\Controllers\Crm\CsChatController::class, 'index'])->name('chat');
-        Route::post('/chat/bulk-clear', [\App\Http\Controllers\Crm\CsChatController::class, 'bulkClearConversations'])->name('chat.bulk-clear');
-        Route::post('/chat/{conversation}/clear-messages', [\App\Http\Controllers\Crm\CsChatController::class, 'clearMessages'])->name('chat.clear-messages');
-        Route::delete('/chat/{conversation}', [\App\Http\Controllers\Crm\CsChatController::class, 'destroyConversation'])->name('chat.destroy');
-        Route::post('/chat/{conversation}/send', [\App\Http\Controllers\Crm\CsChatController::class, 'sendMessage'])->name('chat.send');
-        Route::post('/chat/{conversation}/claim', [\App\Http\Controllers\Crm\CsChatController::class, 'claim'])->name('chat.claim');
-        Route::post('/chat/{conversation}/release', [\App\Http\Controllers\Crm\CsChatController::class, 'release'])->name('chat.release');
-        Route::post('/chat/{conversation}/transfer', [\App\Http\Controllers\Crm\CsChatController::class, 'transfer'])->name('chat.transfer');
-        Route::post('/chat/{conversation}/ai-draft', [\App\Http\Controllers\Crm\CsChatController::class, 'generateAiDraft'])->name('chat.ai-draft');
-        Route::post('/chat/{conversation}/toggle-ai', [\App\Http\Controllers\Crm\CsChatController::class, 'toggleAiPause'])->name('chat.toggle-ai');
-        Route::post('/chat/{conversation}/closing', [\App\Http\Controllers\Crm\CsChatController::class, 'saveClosing'])->name('chat.closing');
-        Route::post('/chat/{conversation}/notes', [\App\Http\Controllers\Crm\CsChatController::class, 'saveNotes'])->name('chat.notes');
-        Route::post('/chat/{conversation}/send-wa-handoff', [\App\Http\Controllers\Crm\CsChatController::class, 'sendWaHandoff'])->name('chat.send-wa-handoff');
-        Route::post('/chat/{conversation}/request-contact', [\App\Http\Controllers\Crm\CsChatController::class, 'sendContactRequest'])->name('chat.request-contact');
-        Route::post('/chat/{conversation}/stage', [\App\Http\Controllers\Crm\PipelineController::class, 'moveByConversation'])->name('chat.stage');
-        Route::post('/chat/{conversation}/new-lead', [\App\Http\Controllers\Crm\PipelineController::class, 'createNewDealForConversation'])->name('chat.new-lead');
-        Route::post('/chat/quick-voucher', [\App\Http\Controllers\Crm\CsChatController::class, 'generateQuickVoucher'])->name('chat.quick-voucher');
-        Route::get('/chat/quick-replies', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'index'])->name('chat.quick-replies.index');
-        Route::post('/chat/quick-replies', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'store'])->name('chat.quick-replies.store');
-        Route::put('/chat/quick-replies/{quickReply}', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'update'])->name('chat.quick-replies.update');
-        Route::post('/chat/quick-replies/{quickReply}/toggle', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'toggleActive'])->name('chat.quick-replies.toggle');
-        Route::delete('/chat/quick-replies/{quickReply}', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'destroy'])->name('chat.quick-replies.destroy');
+    Route::prefix('crm')->name('crm.')->middleware('admin')->group(function () {
+        // ─── Sub-Modul: Live Chat CS ───
+        Route::middleware('can:access-cs-chat')->group(function () {
+            Route::get('/chat', [\App\Http\Controllers\Crm\CsChatController::class, 'index'])->name('chat');
+            Route::post('/chat/bulk-clear', [\App\Http\Controllers\Crm\CsChatController::class, 'bulkClearConversations'])->name('chat.bulk-clear')->middleware('can:clear-cs-chat');
+            Route::post('/chat/{conversation}/clear-messages', [\App\Http\Controllers\Crm\CsChatController::class, 'clearMessages'])->name('chat.clear-messages')->middleware('can:clear-cs-chat');
+            Route::delete('/chat/{conversation}', [\App\Http\Controllers\Crm\CsChatController::class, 'destroyConversation'])->name('chat.destroy')->middleware('can:clear-cs-chat');
+            Route::post('/chat/{conversation}/send', [\App\Http\Controllers\Crm\CsChatController::class, 'sendMessage'])->name('chat.send');
+            Route::post('/chat/{conversation}/claim', [\App\Http\Controllers\Crm\CsChatController::class, 'claim'])->name('chat.claim');
+            Route::post('/chat/{conversation}/release', [\App\Http\Controllers\Crm\CsChatController::class, 'release'])->name('chat.release');
+            Route::post('/chat/{conversation}/transfer', [\App\Http\Controllers\Crm\CsChatController::class, 'transfer'])->name('chat.transfer');
+            Route::post('/chat/{conversation}/ai-draft', [\App\Http\Controllers\Crm\CsChatController::class, 'generateAiDraft'])->name('chat.ai-draft');
+            Route::post('/chat/{conversation}/toggle-ai', [\App\Http\Controllers\Crm\CsChatController::class, 'toggleAiPause'])->name('chat.toggle-ai');
+            Route::post('/chat/{conversation}/closing', [\App\Http\Controllers\Crm\CsChatController::class, 'saveClosing'])->name('chat.closing');
+            Route::post('/chat/{conversation}/notes', [\App\Http\Controllers\Crm\CsChatController::class, 'saveNotes'])->name('chat.notes');
+            Route::post('/chat/{conversation}/send-wa-handoff', [\App\Http\Controllers\Crm\CsChatController::class, 'sendWaHandoff'])->name('chat.send-wa-handoff');
+            Route::post('/chat/{conversation}/request-contact', [\App\Http\Controllers\Crm\CsChatController::class, 'sendContactRequest'])->name('chat.request-contact');
+            Route::post('/chat/{conversation}/stage', [\App\Http\Controllers\Crm\PipelineController::class, 'moveByConversation'])->name('chat.stage');
+            Route::post('/chat/{conversation}/new-lead', [\App\Http\Controllers\Crm\PipelineController::class, 'createNewDealForConversation'])->name('chat.new-lead');
+            Route::post('/chat/quick-voucher', [\App\Http\Controllers\Crm\CsChatController::class, 'generateQuickVoucher'])->name('chat.quick-voucher')->middleware('can:create-cs-quick-voucher');
+            Route::get('/chat/quick-replies', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'index'])->name('chat.quick-replies.index');
+            Route::post('/chat/quick-replies', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'store'])->name('chat.quick-replies.store')->middleware('can:manage-chat-quick-replies');
+            Route::put('/chat/quick-replies/{quickReply}', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'update'])->name('chat.quick-replies.update')->middleware('can:manage-chat-quick-replies');
+            Route::post('/chat/quick-replies/{quickReply}/toggle', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'toggleActive'])->name('chat.quick-replies.toggle')->middleware('can:manage-chat-quick-replies');
+            Route::delete('/chat/quick-replies/{quickReply}', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'destroy'])->name('chat.quick-replies.destroy')->middleware('can:manage-chat-quick-replies');
+            Route::get('/chat/search-products', [\App\Http\Controllers\Crm\CsChatController::class, 'searchProducts'])->name('chat.search-products');
+            Route::get('/chat/unit-info/{unitId}', [\App\Http\Controllers\Crm\CsChatController::class, 'unitInfo'])->name('chat.unit-info');
+            Route::get('/chat/buyback/filter-options', [\App\Http\Controllers\Crm\BuybackSimulatorController::class, 'getFilterOptions'])->name('chat.buyback.filters');
+            Route::get('/chat/buyback/search-devices', [\App\Http\Controllers\Crm\BuybackSimulatorController::class, 'searchDevices'])->name('chat.buyback.search');
+            Route::get('/chat/buyback/device-rules/{id}', [\App\Http\Controllers\Crm\BuybackSimulatorController::class, 'getDeviceRules'])->name('chat.buyback.rules');
+            Route::get('/chat/poll-messages', [\App\Http\Controllers\Crm\CsChatController::class, 'pollMessages'])->name('chat.poll');
+        });
 
         // ─── Sub-Modul: CRM Sales Pipeline (Kualifikasi Customer sampai WON) ───
-        Route::get('/pipeline', [\App\Http\Controllers\Crm\PipelineController::class, 'index'])->name('pipeline');
-        Route::post('/pipeline/leads', [\App\Http\Controllers\Crm\PipelineController::class, 'store'])->name('pipeline.leads.store');
-        Route::put('/pipeline/leads/{lead}', [\App\Http\Controllers\Crm\PipelineController::class, 'update'])->name('pipeline.leads.update');
-        Route::post('/pipeline/leads/{lead}/stage', [\App\Http\Controllers\Crm\PipelineController::class, 'moveStage'])->name('pipeline.leads.stage');
-        Route::post('/pipeline/leads/{lead}/activities', [\App\Http\Controllers\Crm\PipelineController::class, 'addActivity'])->name('pipeline.leads.activities');
-        Route::delete('/pipeline/leads/{lead}', [\App\Http\Controllers\Crm\PipelineController::class, 'destroy'])->name('pipeline.leads.destroy');
-        Route::post('/pipeline/sync-conversations', [\App\Http\Controllers\Crm\PipelineController::class, 'syncConversations'])->name('pipeline.sync');
-        Route::get('/pipeline/export', [\App\Http\Controllers\Crm\PipelineController::class, 'exportCsv'])->name('pipeline.export');
-        Route::post('/pipeline/stages', [\App\Http\Controllers\Crm\PipelineController::class, 'storeStage'])->name('pipeline.stages.store');
-        Route::put('/pipeline/stages/{stage}', [\App\Http\Controllers\Crm\PipelineController::class, 'updateStage'])->name('pipeline.stages.update');
-        Route::post('/pipeline/stages/reorder', [\App\Http\Controllers\Crm\PipelineController::class, 'reorderStages'])->name('pipeline.stages.reorder');
-        Route::delete('/pipeline/stages/{stage}', [\App\Http\Controllers\Crm\PipelineController::class, 'destroyStage'])->name('pipeline.stages.destroy');
-        Route::get('/chat/search-products', [\App\Http\Controllers\Crm\CsChatController::class, 'searchProducts'])->name('chat.search-products');
-        Route::get('/chat/unit-info/{unitId}', [\App\Http\Controllers\Crm\CsChatController::class, 'unitInfo'])->name('chat.unit-info');
-        Route::get('/chat/buyback/filter-options', [\App\Http\Controllers\Crm\BuybackSimulatorController::class, 'getFilterOptions'])->name('chat.buyback.filters');
-        Route::get('/chat/buyback/search-devices', [\App\Http\Controllers\Crm\BuybackSimulatorController::class, 'searchDevices'])->name('chat.buyback.search');
-        Route::get('/chat/buyback/device-rules/{id}', [\App\Http\Controllers\Crm\BuybackSimulatorController::class, 'getDeviceRules'])->name('chat.buyback.rules');
-        Route::get('/chat/poll-messages', [\App\Http\Controllers\Crm\CsChatController::class, 'pollMessages'])->name('chat.poll');
+        Route::middleware('can:view-crm-pipeline')->group(function () {
+            Route::get('/pipeline', [\App\Http\Controllers\Crm\PipelineController::class, 'index'])->name('pipeline');
+            Route::post('/pipeline/leads', [\App\Http\Controllers\Crm\PipelineController::class, 'store'])->name('pipeline.leads.store');
+            Route::put('/pipeline/leads/{lead}', [\App\Http\Controllers\Crm\PipelineController::class, 'update'])->name('pipeline.leads.update');
+            Route::post('/pipeline/leads/{lead}/stage', [\App\Http\Controllers\Crm\PipelineController::class, 'moveStage'])->name('pipeline.leads.stage');
+            Route::post('/pipeline/leads/{lead}/activities', [\App\Http\Controllers\Crm\PipelineController::class, 'addActivity'])->name('pipeline.leads.activities');
+            Route::delete('/pipeline/leads/{lead}', [\App\Http\Controllers\Crm\PipelineController::class, 'destroy'])->name('pipeline.leads.destroy');
+            Route::post('/pipeline/sync-conversations', [\App\Http\Controllers\Crm\PipelineController::class, 'syncConversations'])->name('pipeline.sync')->middleware('can:view-all-crm-leads');
+            Route::get('/pipeline/export', [\App\Http\Controllers\Crm\PipelineController::class, 'exportCsv'])->name('pipeline.export')->middleware('can:view-all-crm-leads');
+            Route::post('/pipeline/stages', [\App\Http\Controllers\Crm\PipelineController::class, 'storeStage'])->name('pipeline.stages.store')->middleware('can:manage-crm-stages');
+            Route::put('/pipeline/stages/{stage}', [\App\Http\Controllers\Crm\PipelineController::class, 'updateStage'])->name('pipeline.stages.update')->middleware('can:manage-crm-stages');
+            Route::post('/pipeline/stages/reorder', [\App\Http\Controllers\Crm\PipelineController::class, 'reorderStages'])->name('pipeline.stages.reorder')->middleware('can:manage-crm-stages');
+            Route::delete('/pipeline/stages/{stage}', [\App\Http\Controllers\Crm\PipelineController::class, 'destroyStage'])->name('pipeline.stages.destroy')->middleware('can:manage-crm-stages');
+        });
 
         // ─── Sub-Modul: Voucher & Kupon Promo ───
-        Route::get('/vouchers', [\App\Http\Controllers\Crm\VoucherController::class, 'index'])->name('vouchers');
-        Route::post('/vouchers', [\App\Http\Controllers\Crm\VoucherController::class, 'store'])->name('vouchers.store');
-        Route::put('/vouchers/{coupon}', [\App\Http\Controllers\Crm\VoucherController::class, 'update'])->name('vouchers.update');
-        Route::post('/vouchers/{coupon}/toggle-active', [\App\Http\Controllers\Crm\VoucherController::class, 'toggleActive'])->name('vouchers.toggle-active');
-        Route::delete('/vouchers/{coupon}', [\App\Http\Controllers\Crm\VoucherController::class, 'destroy'])->name('vouchers.destroy');
-        Route::get('/vouchers/{coupon}/redemptions', [\App\Http\Controllers\Crm\VoucherController::class, 'redemptions'])->name('vouchers.redemptions');
+        Route::middleware('can:manage-vouchers')->group(function () {
+            Route::get('/vouchers', [\App\Http\Controllers\Crm\VoucherController::class, 'index'])->name('vouchers');
+            Route::post('/vouchers', [\App\Http\Controllers\Crm\VoucherController::class, 'store'])->name('vouchers.store');
+            Route::put('/vouchers/{coupon}', [\App\Http\Controllers\Crm\VoucherController::class, 'update'])->name('vouchers.update');
+            Route::post('/vouchers/{coupon}/toggle-active', [\App\Http\Controllers\Crm\VoucherController::class, 'toggleActive'])->name('vouchers.toggle-active');
+            Route::delete('/vouchers/{coupon}', [\App\Http\Controllers\Crm\VoucherController::class, 'destroy'])->name('vouchers.destroy');
+            Route::get('/vouchers/{coupon}/redemptions', [\App\Http\Controllers\Crm\VoucherController::class, 'redemptions'])->name('vouchers.redemptions');
+        });
 
         // ─── Sub-Modul: Analitik Closing CS ───
-        Route::get('/analytics', [\App\Http\Controllers\Crm\ClosingAnalyticsController::class, 'index'])->name('analytics');
-        Route::get('/analytics/export', [\App\Http\Controllers\Crm\ClosingAnalyticsController::class, 'export'])->name('analytics.export');
+        Route::middleware('can:view-cs-analytics')->group(function () {
+            Route::get('/analytics', [\App\Http\Controllers\Crm\ClosingAnalyticsController::class, 'index'])->name('analytics');
+            Route::get('/analytics/export', [\App\Http\Controllers\Crm\ClosingAnalyticsController::class, 'export'])->name('analytics.export');
+        });
 
         // ─── Sub-Modul: Flash Sale Kilat ───
-        Route::get('/flash-sale', [\App\Http\Controllers\Crm\FlashSaleController::class, 'index'])->name('flash-sale');
-        Route::post('/flash-sale/event', [\App\Http\Controllers\Crm\FlashSaleController::class, 'storeEvent'])->name('flash-sale.event.store');
-        Route::post('/flash-sale/event/{flashSale}/toggle', [\App\Http\Controllers\Crm\FlashSaleController::class, 'toggleEvent'])->name('flash-sale.event.toggle');
-        Route::delete('/flash-sale/event/{flashSale}', [\App\Http\Controllers\Crm\FlashSaleController::class, 'destroyEvent'])->name('flash-sale.event.destroy');
-        Route::post('/flash-sale/item', [\App\Http\Controllers\Crm\FlashSaleController::class, 'storeItem'])->name('flash-sale.item.store');
-        Route::delete('/flash-sale/item/{item}', [\App\Http\Controllers\Crm\FlashSaleController::class, 'destroyItem'])->name('flash-sale.item.destroy');
-        Route::get('/flash-sale/search-products', [\App\Http\Controllers\Crm\FlashSaleController::class, 'searchProducts'])->name('flash-sale.search-products');
+        Route::middleware('can:manage-flash-sales')->group(function () {
+            Route::get('/flash-sale', [\App\Http\Controllers\Crm\FlashSaleController::class, 'index'])->name('flash-sale');
+            Route::post('/flash-sale/event', [\App\Http\Controllers\Crm\FlashSaleController::class, 'storeEvent'])->name('flash-sale.event.store');
+            Route::post('/flash-sale/event/{flashSale}/toggle', [\App\Http\Controllers\Crm\FlashSaleController::class, 'toggleEvent'])->name('flash-sale.event.toggle');
+            Route::delete('/flash-sale/event/{flashSale}', [\App\Http\Controllers\Crm\FlashSaleController::class, 'destroyEvent'])->name('flash-sale.event.destroy');
+            Route::post('/flash-sale/item', [\App\Http\Controllers\Crm\FlashSaleController::class, 'storeItem'])->name('flash-sale.item.store');
+            Route::delete('/flash-sale/item/{item}', [\App\Http\Controllers\Crm\FlashSaleController::class, 'destroyItem'])->name('flash-sale.item.destroy');
+            Route::get('/flash-sale/search-products', [\App\Http\Controllers\Crm\FlashSaleController::class, 'searchProducts'])->name('flash-sale.search-products');
+        });
 
         // ─── Sub-Modul: Banner Promo Mobile ───
-        Route::get('/banners', [\App\Http\Controllers\Crm\BannerController::class, 'index'])->name('banners');
-        Route::post('/banners', [\App\Http\Controllers\Crm\BannerController::class, 'store'])->name('banners.store');
-        Route::post('/banners/{banner}/update', [\App\Http\Controllers\Crm\BannerController::class, 'update'])->name('banners.update');
-        Route::post('/banners/{banner}/toggle-active', [\App\Http\Controllers\Crm\BannerController::class, 'toggleActive'])->name('banners.toggle-active');
-        Route::delete('/banners/{banner}', [\App\Http\Controllers\Crm\BannerController::class, 'destroy'])->name('banners.destroy');
-        Route::post('/banners/reorder', [\App\Http\Controllers\Crm\BannerController::class, 'reorder'])->name('banners.reorder');
-        Route::post('/banners/placements', [\App\Http\Controllers\Crm\BannerController::class, 'storePlacement'])->name('banners.placements.store');
-        Route::put('/banners/placements/{key}', [\App\Http\Controllers\Crm\BannerController::class, 'updatePlacement'])->name('banners.placements.update');
-        Route::delete('/banners/placements/{key}', [\App\Http\Controllers\Crm\BannerController::class, 'destroyPlacement'])->name('banners.placements.destroy');
+        Route::middleware('can:manage-banners')->group(function () {
+            Route::get('/banners', [\App\Http\Controllers\Crm\BannerController::class, 'index'])->name('banners');
+            Route::post('/banners', [\App\Http\Controllers\Crm\BannerController::class, 'store'])->name('banners.store');
+            Route::post('/banners/{banner}/update', [\App\Http\Controllers\Crm\BannerController::class, 'update'])->name('banners.update');
+            Route::post('/banners/{banner}/toggle-active', [\App\Http\Controllers\Crm\BannerController::class, 'toggleActive'])->name('banners.toggle-active');
+            Route::delete('/banners/{banner}', [\App\Http\Controllers\Crm\BannerController::class, 'destroy'])->name('banners.destroy');
+            Route::post('/banners/reorder', [\App\Http\Controllers\Crm\BannerController::class, 'reorder'])->name('banners.reorder');
+            Route::post('/banners/placements', [\App\Http\Controllers\Crm\BannerController::class, 'storePlacement'])->name('banners.placements.store');
+            Route::put('/banners/placements/{key}', [\App\Http\Controllers\Crm\BannerController::class, 'updatePlacement'])->name('banners.placements.update');
+            Route::delete('/banners/placements/{key}', [\App\Http\Controllers\Crm\BannerController::class, 'destroyPlacement'])->name('banners.placements.destroy');
+        });
 
         // ─── Sub-Modul: FAQ Dinamis Web & Mobile ───
-        Route::get('/faqs', [\App\Http\Controllers\Crm\FaqController::class, 'index'])->name('faqs');
-        Route::post('/faqs', [\App\Http\Controllers\Crm\FaqController::class, 'store'])->name('faqs.store');
-        Route::post('/faqs/seed-defaults', [\App\Http\Controllers\Crm\FaqController::class, 'seedDefaults'])->name('faqs.seed-defaults');
-        Route::post('/faqs/reorder', [\App\Http\Controllers\Crm\FaqController::class, 'reorder'])->name('faqs.reorder');
-        Route::put('/faqs/{faq}', [\App\Http\Controllers\Crm\FaqController::class, 'update'])->whereNumber('faq')->name('faqs.update');
-        Route::post('/faqs/{faq}/toggle-active', [\App\Http\Controllers\Crm\FaqController::class, 'toggleActive'])->whereNumber('faq')->name('faqs.toggle-active');
-        Route::post('/faqs/{faq}/toggle-featured', [\App\Http\Controllers\Crm\FaqController::class, 'toggleFeatured'])->whereNumber('faq')->name('faqs.toggle-featured');
-        Route::delete('/faqs/{faq}', [\App\Http\Controllers\Crm\FaqController::class, 'destroy'])->whereNumber('faq')->name('faqs.destroy');
+        Route::middleware('can:manage-faqs')->group(function () {
+            Route::get('/faqs', [\App\Http\Controllers\Crm\FaqController::class, 'index'])->name('faqs');
+            Route::post('/faqs', [\App\Http\Controllers\Crm\FaqController::class, 'store'])->name('faqs.store');
+            Route::post('/faqs/seed-defaults', [\App\Http\Controllers\Crm\FaqController::class, 'seedDefaults'])->name('faqs.seed-defaults');
+            Route::post('/faqs/reorder', [\App\Http\Controllers\Crm\FaqController::class, 'reorder'])->name('faqs.reorder');
+            Route::put('/faqs/{faq}', [\App\Http\Controllers\Crm\FaqController::class, 'update'])->whereNumber('faq')->name('faqs.update');
+            Route::post('/faqs/{faq}/toggle-active', [\App\Http\Controllers\Crm\FaqController::class, 'toggleActive'])->whereNumber('faq')->name('faqs.toggle-active');
+            Route::post('/faqs/{faq}/toggle-featured', [\App\Http\Controllers\Crm\FaqController::class, 'toggleFeatured'])->whereNumber('faq')->name('faqs.toggle-featured');
+            Route::delete('/faqs/{faq}', [\App\Http\Controllers\Crm\FaqController::class, 'destroy'])->whereNumber('faq')->name('faqs.destroy');
+        });
+
         // ─── Sub-Modul: Katalog Produk Mobile ───
-        Route::get('/products', [\App\Http\Controllers\Crm\ProductCurationController::class, 'index'])->name('products');
-        Route::get('/products/export-missing-photos', [\App\Http\Controllers\Crm\ProductCurationController::class, 'exportMissingPhotos'])->name('products.export-missing-photos');
-        Route::get('/products/spec-sources', [\App\Http\Controllers\Crm\ProductCurationController::class, 'specSources'])->name('products.spec-sources');
-        Route::get('/products/{product}/spec-targets', [\App\Http\Controllers\Crm\ProductCurationController::class, 'specTargets'])->name('products.spec-targets');
-        Route::post('/products/{product}/specifications', [\App\Http\Controllers\Crm\ProductCurationController::class, 'saveSpecifications'])->name('products.specifications');
-        Route::get('/products/photo-sources', [\App\Http\Controllers\Crm\ProductCurationController::class, 'photoSources'])->name('products.photo-sources');
-        Route::get('/products/{product}/photo-targets', [\App\Http\Controllers\Crm\ProductCurationController::class, 'photoTargets'])->name('products.photo-targets');
-        Route::post('/products/{product}/photos', [\App\Http\Controllers\Crm\ProductCurationController::class, 'uploadPhotos'])->name('products.photos');
-        Route::post('/products/{product}/link-photo-source', [\App\Http\Controllers\Crm\ProductCurationController::class, 'linkPhotoSource'])->name('products.link-photo-source');
-        Route::delete('/products/{product}/cover', [\App\Http\Controllers\Crm\ProductCurationController::class, 'removeCoverPhoto'])->name('products.cover.destroy');
-        Route::delete('/products/{product}/gallery/{mediaId}', [\App\Http\Controllers\Crm\ProductCurationController::class, 'removeGalleryPhoto'])->name('products.gallery.destroy');
-        Route::get('/products/exclusions/preview', [\App\Http\Controllers\Crm\ProductCurationController::class, 'previewExclusion'])->name('products.exclusions.preview');
-        Route::post('/products/exclusions', [\App\Http\Controllers\Crm\ProductCurationController::class, 'storeExclusion'])->name('products.exclusions.store');
-        Route::post('/products/exclusions/{exclusion}/toggle', [\App\Http\Controllers\Crm\ProductCurationController::class, 'toggleExclusion'])->whereNumber('exclusion')->name('products.exclusions.toggle');
-        Route::delete('/products/exclusions/{exclusion}', [\App\Http\Controllers\Crm\ProductCurationController::class, 'destroyExclusion'])->whereNumber('exclusion')->name('products.exclusions.destroy');
-        Route::post('/products/{product}/toggle-exclusion', [\App\Http\Controllers\Crm\ProductCurationController::class, 'toggleProductExclusion'])->whereNumber('product')->name('products.toggle-exclusion');
-        Route::post('/products/{product}/toggle-featured', [\App\Http\Controllers\Crm\ProductCurationController::class, 'toggleFeatured'])->whereNumber('product')->name('products.toggle-featured');
+        Route::middleware('can:manage-ecommerce-catalog')->group(function () {
+            Route::get('/products', [\App\Http\Controllers\Crm\ProductCurationController::class, 'index'])->name('products');
+            Route::get('/products/export-missing-photos', [\App\Http\Controllers\Crm\ProductCurationController::class, 'exportMissingPhotos'])->name('products.export-missing-photos');
+            Route::get('/products/spec-sources', [\App\Http\Controllers\Crm\ProductCurationController::class, 'specSources'])->name('products.spec-sources');
+            Route::get('/products/{product}/spec-targets', [\App\Http\Controllers\Crm\ProductCurationController::class, 'specTargets'])->name('products.spec-targets');
+            Route::post('/products/{product}/specifications', [\App\Http\Controllers\Crm\ProductCurationController::class, 'saveSpecifications'])->name('products.specifications');
+            Route::get('/products/photo-sources', [\App\Http\Controllers\Crm\ProductCurationController::class, 'photoSources'])->name('products.photo-sources');
+            Route::get('/products/{product}/photo-targets', [\App\Http\Controllers\Crm\ProductCurationController::class, 'photoTargets'])->name('products.photo-targets');
+            Route::post('/products/{product}/photos', [\App\Http\Controllers\Crm\ProductCurationController::class, 'uploadPhotos'])->name('products.photos');
+            Route::post('/products/{product}/link-photo-source', [\App\Http\Controllers\Crm\ProductCurationController::class, 'linkPhotoSource'])->name('products.link-photo-source');
+            Route::delete('/products/{product}/cover', [\App\Http\Controllers\Crm\ProductCurationController::class, 'removeCoverPhoto'])->name('products.cover.destroy');
+            Route::delete('/products/{product}/gallery/{mediaId}', [\App\Http\Controllers\Crm\ProductCurationController::class, 'removeGalleryPhoto'])->name('products.gallery.destroy');
+            Route::get('/products/exclusions/preview', [\App\Http\Controllers\Crm\ProductCurationController::class, 'previewExclusion'])->name('products.exclusions.preview');
+            Route::post('/products/exclusions', [\App\Http\Controllers\Crm\ProductCurationController::class, 'storeExclusion'])->name('products.exclusions.store');
+            Route::post('/products/exclusions/{exclusion}/toggle', [\App\Http\Controllers\Crm\ProductCurationController::class, 'toggleExclusion'])->whereNumber('exclusion')->name('products.exclusions.toggle');
+            Route::delete('/products/exclusions/{exclusion}', [\App\Http\Controllers\Crm\ProductCurationController::class, 'destroyExclusion'])->whereNumber('exclusion')->name('products.exclusions.destroy');
+            Route::post('/products/{product}/toggle-exclusion', [\App\Http\Controllers\Crm\ProductCurationController::class, 'toggleProductExclusion'])->whereNumber('product')->name('products.toggle-exclusion');
+            Route::post('/products/{product}/toggle-featured', [\App\Http\Controllers\Crm\ProductCurationController::class, 'toggleFeatured'])->whereNumber('product')->name('products.toggle-featured');
+        });
 
         // ─── Sub-Modul: Member Loyalty & Poin ───
-        Route::get('/loyalty', [\App\Http\Controllers\Crm\LoyaltyController::class, 'index'])->name('loyalty');
-        Route::post('/loyalty/{account}/adjust', [\App\Http\Controllers\Crm\LoyaltyController::class, 'adjustPoints'])->name('loyalty.adjust');
-        Route::get('/loyalty/{account}/history', [\App\Http\Controllers\Crm\LoyaltyController::class, 'history'])->name('loyalty.history');
-        Route::post('/loyalty/settings', [\App\Http\Controllers\Crm\LoyaltyController::class, 'saveSettings'])->name('loyalty.settings');
-        Route::post('/loyalty/sync', [\App\Http\Controllers\Crm\LoyaltyController::class, 'syncUsers'])->name('loyalty.sync');
+        Route::middleware('can:manage-loyalty')->group(function () {
+            Route::get('/loyalty', [\App\Http\Controllers\Crm\LoyaltyController::class, 'index'])->name('loyalty');
+            Route::post('/loyalty/{account}/adjust', [\App\Http\Controllers\Crm\LoyaltyController::class, 'adjustPoints'])->name('loyalty.adjust');
+            Route::get('/loyalty/{account}/history', [\App\Http\Controllers\Crm\LoyaltyController::class, 'history'])->name('loyalty.history');
+            Route::post('/loyalty/settings', [\App\Http\Controllers\Crm\LoyaltyController::class, 'saveSettings'])->name('loyalty.settings');
+            Route::post('/loyalty/sync', [\App\Http\Controllers\Crm\LoyaltyController::class, 'syncUsers'])->name('loyalty.sync');
+        });
 
         // ─── Sub-Modul: Referral & Komisi Afiliasi ───
-        Route::get('/referral', [\App\Http\Controllers\Crm\ReferralController::class, 'index'])->name('referral');
-        Route::post('/referral/settings', [\App\Http\Controllers\Crm\ReferralController::class, 'saveSettings'])->name('referral.settings');
-        Route::post('/referral/withdrawals/{withdrawal}/approve', [\App\Http\Controllers\Crm\ReferralController::class, 'approveWithdrawal'])->name('referral.withdrawals.approve');
-        Route::post('/referral/withdrawals/{withdrawal}/reject', [\App\Http\Controllers\Crm\ReferralController::class, 'rejectWithdrawal'])->name('referral.withdrawals.reject');
-        Route::post('/referral/release-holds', [\App\Http\Controllers\Crm\ReferralController::class, 'releaseHolds'])->name('referral.release-holds');
+        Route::middleware('can:manage-referrals')->group(function () {
+            Route::get('/referral', [\App\Http\Controllers\Crm\ReferralController::class, 'index'])->name('referral');
+            Route::post('/referral/settings', [\App\Http\Controllers\Crm\ReferralController::class, 'saveSettings'])->name('referral.settings');
+            Route::post('/referral/withdrawals/{withdrawal}/approve', [\App\Http\Controllers\Crm\ReferralController::class, 'approveWithdrawal'])->name('referral.withdrawals.approve');
+            Route::post('/referral/withdrawals/{withdrawal}/reject', [\App\Http\Controllers\Crm\ReferralController::class, 'rejectWithdrawal'])->name('referral.withdrawals.reject');
+            Route::post('/referral/release-holds', [\App\Http\Controllers\Crm\ReferralController::class, 'releaseHolds'])->name('referral.release-holds');
+        });
 
         // ─── Sub-Modul: Rekening Bank Toko ───
-        Route::get('/payments', [\App\Http\Controllers\Crm\PaymentMethodController::class, 'index'])->name('payments');
-        Route::post('/payments', [\App\Http\Controllers\Crm\PaymentMethodController::class, 'store'])->name('payments.store');
-        Route::put('/payments/{paymentMethod}', [\App\Http\Controllers\Crm\PaymentMethodController::class, 'update'])->name('payments.update');
-        Route::post('/payments/{paymentMethod}/toggle-active', [\App\Http\Controllers\Crm\PaymentMethodController::class, 'toggleActive'])->name('payments.toggle-active');
-        Route::post('/payments/{paymentMethod}/toggle-mobile', [\App\Http\Controllers\Crm\PaymentMethodController::class, 'toggleMobile'])->name('payments.toggle-mobile');
-        Route::delete('/payments/{paymentMethod}', [\App\Http\Controllers\Crm\PaymentMethodController::class, 'destroy'])->name('payments.destroy');
+        Route::middleware('can:manage-payment-methods')->group(function () {
+            Route::get('/payments', [\App\Http\Controllers\Crm\PaymentMethodController::class, 'index'])->name('payments');
+            Route::post('/payments', [\App\Http\Controllers\Crm\PaymentMethodController::class, 'store'])->name('payments.store');
+            Route::put('/payments/{paymentMethod}', [\App\Http\Controllers\Crm\PaymentMethodController::class, 'update'])->name('payments.update');
+            Route::post('/payments/{paymentMethod}/toggle-active', [\App\Http\Controllers\Crm\PaymentMethodController::class, 'toggleActive'])->name('payments.toggle-active');
+            Route::post('/payments/{paymentMethod}/toggle-mobile', [\App\Http\Controllers\Crm\PaymentMethodController::class, 'toggleMobile'])->name('payments.toggle-mobile');
+            Route::delete('/payments/{paymentMethod}', [\App\Http\Controllers\Crm\PaymentMethodController::class, 'destroy'])->name('payments.destroy');
+        });
 
         // ─── Sub-Modul: Pengaturan E-Commerce ───
-        Route::get('/settings', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'index'])->name('settings');
-        Route::post('/settings/global', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveGlobalSettings'])->name('settings.global');
-        Route::post('/settings/test-digest', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'testDailyDigest'])->name('settings.test-digest');
-        Route::post('/settings/business-unit', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveBusinessUnitSettings'])->name('settings.business-unit');
-        Route::post('/settings/referral', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveReferralSettings'])->name('settings.referral');
-        Route::post('/settings/trade-in', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveTradeInSettings'])->name('settings.trade-in');
-        Route::post('/settings/ai-cs', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveAiCsSettings'])->name('settings.ai-cs');
+        Route::middleware('can:manage-crm-settings')->group(function () {
+            Route::get('/settings', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'index'])->name('settings');
+            Route::post('/settings/global', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveGlobalSettings'])->name('settings.global');
+            Route::post('/settings/test-digest', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'testDailyDigest'])->name('settings.test-digest');
+            Route::post('/settings/business-unit', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveBusinessUnitSettings'])->name('settings.business-unit');
+            Route::post('/settings/referral', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveReferralSettings'])->name('settings.referral');
+            Route::post('/settings/trade-in', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveTradeInSettings'])->name('settings.trade-in');
+            Route::post('/settings/ai-cs', [\App\Http\Controllers\Crm\EcommerceSettingsController::class, 'saveAiCsSettings'])->name('settings.ai-cs');
+        });
 
         // ─── Sub-Modul: Google Reviews Multi-Cabang (Places API New) ───
-        Route::get('/google-reviews', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'index'])->name('google-reviews');
-        Route::post('/google-reviews/settings', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'saveSettings'])->name('google-reviews.settings');
-        Route::post('/google-reviews/sync-all', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'syncAll'])->name('google-reviews.sync-all');
-        Route::post('/google-reviews/locations', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'storeLocation'])->name('google-reviews.locations.store');
-        Route::put('/google-reviews/locations/{location}', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'updateLocation'])->whereNumber('location')->name('google-reviews.locations.update');
-        Route::delete('/google-reviews/locations/{location}', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'destroyLocation'])->whereNumber('location')->name('google-reviews.locations.destroy');
-        Route::post('/google-reviews/locations/{location}/sync', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'syncLocation'])->whereNumber('location')->name('google-reviews.locations.sync');
-        Route::post('/google-reviews/reviews/{review}/toggle-visibility', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'toggleReviewVisibility'])->whereNumber('review')->name('google-reviews.reviews.toggle-visibility');
-        Route::post('/google-reviews/reviews/{review}/toggle-featured', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'toggleReviewFeatured'])->whereNumber('review')->name('google-reviews.reviews.toggle-featured');
+        Route::middleware('can:manage-google-reviews')->group(function () {
+            Route::get('/google-reviews', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'index'])->name('google-reviews');
+            Route::post('/google-reviews/settings', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'saveSettings'])->name('google-reviews.settings');
+            Route::post('/google-reviews/sync-all', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'syncAll'])->name('google-reviews.sync-all');
+            Route::post('/google-reviews/locations', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'storeLocation'])->name('google-reviews.locations.store');
+            Route::put('/google-reviews/locations/{location}', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'updateLocation'])->whereNumber('location')->name('google-reviews.locations.update');
+            Route::delete('/google-reviews/locations/{location}', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'destroyLocation'])->whereNumber('location')->name('google-reviews.locations.destroy');
+            Route::post('/google-reviews/locations/{location}/sync', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'syncLocation'])->whereNumber('location')->name('google-reviews.locations.sync');
+            Route::post('/google-reviews/reviews/{review}/toggle-visibility', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'toggleReviewVisibility'])->whereNumber('review')->name('google-reviews.reviews.toggle-visibility');
+            Route::post('/google-reviews/reviews/{review}/toggle-featured', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'toggleReviewFeatured'])->whereNumber('review')->name('google-reviews.reviews.toggle-featured');
+        });
     });
 
     // ─── Modern React Inertia Buyback & Trade-In Suite ───

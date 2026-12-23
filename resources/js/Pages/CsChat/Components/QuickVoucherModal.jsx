@@ -15,11 +15,13 @@ export default function QuickVoucherModal({
     isOpen,
     onClose,
     activeCoupons = [],
+    canCreateQuickVoucher = false,
     onSendCouponText
 }) {
     if (!isOpen) return null;
 
     const [activeTab, setActiveTab] = useState('list'); // 'list' | 'custom'
+    const currentTab = canCreateQuickVoucher ? activeTab : 'list';
     const [discountAmount, setDiscountAmount] = useState('50000');
     const [minOrder, setMinOrder] = useState('500000');
     const [discountType, setDiscountType] = useState('FIXED');
@@ -95,34 +97,36 @@ export default function QuickVoucherModal({
                 </div>
 
                 {/* Tab Switcher */}
-                <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab('list')}
-                        className={`flex-1 py-1.5 rounded-lg transition-all ${
-                            activeTab === 'list'
-                                ? 'bg-white text-slate-900 shadow-2xs'
-                                : 'text-slate-500 hover:text-slate-900'
-                        }`}
-                    >
-                        Kupon Promo Aktif
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab('custom')}
-                        className={`flex-1 py-1.5 rounded-lg transition-all flex items-center justify-center gap-1 ${
-                            activeTab === 'custom'
-                                ? 'bg-white text-slate-900 shadow-2xs'
-                                : 'text-slate-500 hover:text-slate-900'
-                        }`}
-                    >
-                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                        <span>Kupon Custom Closing</span>
-                    </button>
-                </div>
+                {canCreateQuickVoucher && (
+                    <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('list')}
+                            className={`flex-1 py-1.5 rounded-lg transition-all ${
+                                currentTab === 'list'
+                                    ? 'bg-white text-slate-900 shadow-2xs'
+                                    : 'text-slate-500 hover:text-slate-900'
+                            }`}
+                        >
+                            Kupon Promo Aktif
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('custom')}
+                            className={`flex-1 py-1.5 rounded-lg transition-all flex items-center justify-center gap-1 ${
+                                currentTab === 'custom'
+                                    ? 'bg-white text-slate-900 shadow-2xs'
+                                    : 'text-slate-500 hover:text-slate-900'
+                            }`}
+                        >
+                            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                            <span>Kupon Custom Closing</span>
+                        </button>
+                    </div>
+                )}
 
                 {/* Tab Content 1: Kupon Aktif */}
-                {activeTab === 'list' && (
+                {currentTab === 'list' && (
                     <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                         {activeCoupons.length === 0 ? (
                             <p className="text-xs text-slate-400 italic text-center py-6">
@@ -168,7 +172,7 @@ export default function QuickVoucherModal({
                 )}
 
                 {/* Tab Content 2: Generate Kupon Custom CS */}
-                {activeTab === 'custom' && (
+                {canCreateQuickVoucher && currentTab === 'custom' && (
                     <form onSubmit={handleGenerateCustom} className="space-y-3">
                         {errorMsg && (
                             <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">

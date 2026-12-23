@@ -56,7 +56,7 @@ export const CRM_CATEGORIES = [
                 badgeType: 'indigo',
                 metricKey: 'active_leads',
                 metricLabel: 'leads aktif',
-                permissions: ['view-crm-pipeline', 'access-cs-chat'],
+                permissions: ['view-crm-pipeline'],
                 description: 'Kanban follow-up prospek kualifikasi pelanggan sampai WON',
             },
             {
@@ -67,7 +67,7 @@ export const CRM_CATEGORIES = [
                 icon: TrendingUp,
                 metricKey: 'won_today',
                 metricLabel: 'closing hari ini',
-                permissions: ['access-cs-chat'],
+                permissions: ['view-cs-analytics'],
                 description: 'Performa konversi CS, omzet closing & ekspor laporan',
             },
         ],
@@ -101,19 +101,7 @@ export const CRM_CATEGORIES = [
                 icon: Tag,
                 metricKey: 'unpriced_second_units',
                 metricLabel: 'belum set harga',
-                permissions: ['manage-second-unit-price', 'sell-phone'],
-                roles: [
-                    'superadmin',
-                    'admin',
-                    'director',
-                    'fl',
-                    'fl_gsk',
-                    'fl_sju',
-                    'bm',
-                    'bm_gsk',
-                    'manager_operasional',
-                    'manager_operasional_gsk',
-                ],
+                permissions: ['manage-second-unit-price'],
                 description: 'Atur harga jual unit second per IMEI agar siap tayang online',
             },
             {
@@ -185,7 +173,7 @@ export const CRM_CATEGORIES = [
                 href: '/zoffline/estimasi-harga-beli',
                 isInertia: false,
                 icon: Calculator,
-                permissions: [],
+                permissions: ['use-buyback-estimator'],
                 description: 'Kalkulator cepat estimasi harga terima jual HP & tukar tambah untuk CS/FL',
             },
         ],
@@ -210,7 +198,7 @@ export const CRM_CATEGORIES = [
                 badgeType: 'promo',
                 metricKey: 'active_flash_sales',
                 metricLabel: 'event aktif',
-                permissions: ['access-cs-chat'],
+                permissions: ['manage-flash-sales'],
                 description: 'Kelola sesi promo kilat berbatas waktu & kuota stok diskon',
             },
             {
@@ -221,7 +209,7 @@ export const CRM_CATEGORIES = [
                 icon: Ticket,
                 metricKey: 'active_coupons',
                 metricLabel: 'kupon aktif',
-                permissions: ['access-cs-chat'],
+                permissions: ['manage-vouchers'],
                 description: 'Buat kode kupon potongan harga produk, ongkir & histori klaim',
             },
             {
@@ -232,7 +220,7 @@ export const CRM_CATEGORIES = [
                 icon: Image,
                 metricKey: 'active_banners',
                 metricLabel: 'banner tayang',
-                permissions: ['access-cs-chat'],
+                permissions: ['manage-banners'],
                 description: 'Kelola slider banner beranda Web, Mobile App & halaman Trade-In',
             },
             {
@@ -243,7 +231,7 @@ export const CRM_CATEGORIES = [
                 icon: HelpCircle,
                 metricKey: 'active_faqs',
                 metricLabel: 'FAQ aktif',
-                permissions: ['access-cs-chat'],
+                permissions: ['manage-faqs'],
                 description: 'Kelola tanya jawab dinamis Web Syihab, GSK Store & aplikasi mobile',
             },
         ],
@@ -264,7 +252,7 @@ export const CRM_CATEGORIES = [
                 href: '/crm/products',
                 isInertia: true,
                 icon: PackageCheck,
-                permissions: ['access-cs-chat'],
+                permissions: ['manage-ecommerce-catalog'],
                 description: 'Atur galeri foto produk, spesifikasi teknis & kurasi katalog online',
             },
             {
@@ -273,7 +261,7 @@ export const CRM_CATEGORIES = [
                 href: '/crm/loyalty',
                 isInertia: true,
                 icon: Crown,
-                permissions: ['access-cs-chat'],
+                permissions: ['manage-loyalty'],
                 description: 'Kelola tier member, aturan perolehan poin & penyesuaian saldo',
             },
             {
@@ -284,7 +272,7 @@ export const CRM_CATEGORIES = [
                 icon: Users,
                 metricKey: 'pending_withdrawals',
                 metricLabel: 'pengajuan cair',
-                permissions: ['access-cs-chat'],
+                permissions: ['manage-referrals'],
                 description: 'Program afiliasi pelanggan & persetujuan pencairan komisi',
             },
         ],
@@ -305,7 +293,7 @@ export const CRM_CATEGORIES = [
                 href: '/crm/payments',
                 isInertia: true,
                 icon: CreditCard,
-                permissions: ['access-cs-chat'],
+                permissions: ['manage-payment-methods'],
                 description: 'Kelola rekening transfer manual & visibilitas pembayaran di aplikasi',
             },
             {
@@ -314,7 +302,7 @@ export const CRM_CATEGORIES = [
                 href: '/crm/settings',
                 isInertia: true,
                 icon: Settings,
-                permissions: ['access-cs-chat'],
+                permissions: ['manage-crm-settings'],
                 description: 'Konfigurasi jam operasional CS, kontak WA, pengiriman & toko online',
             },
             {
@@ -325,7 +313,7 @@ export const CRM_CATEGORIES = [
                 icon: Award,
                 metricKey: 'google_review_locations_count',
                 metricLabel: 'cabang aktif',
-                permissions: ['access-cs-chat'],
+                permissions: ['manage-google-reviews'],
                 description: 'Kelola Place ID cabang, sinkronisasi harian Google Places API & kurasi ulasan web',
             },
         ],
@@ -340,7 +328,7 @@ export function userCanAccessModule(user, item) {
     const userRoles = Array.isArray(user.roles) ? user.roles : [];
     const userPerms = Array.isArray(user.permissions) ? user.permissions : [];
 
-    if (userRoles.includes('superadmin')) {
+    if (userRoles.includes('superadmin') || userRoles.includes('admin')) {
         return true;
     }
 
@@ -348,7 +336,7 @@ export function userCanAccessModule(user, item) {
     const reqRoles = Array.isArray(item.roles) ? item.roles : [];
 
     if (reqPerms.length === 0 && reqRoles.length === 0) {
-        return true;
+        return false;
     }
 
     if (reqPerms.some((p) => userPerms.includes(p))) {

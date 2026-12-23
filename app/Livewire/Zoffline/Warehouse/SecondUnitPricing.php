@@ -538,20 +538,8 @@ class SecondUnitPricing extends Component
 
     protected function canAccessPage(User $user): bool
     {
-        return $user->can('manage-second-unit-price')
-            || $user->can('sell-phone')
-            || $user->hasAnyRole([
-                'superadmin',
-                'admin',
-                'director',
-                'fl',
-                'fl_gsk',
-                'fl_sju',
-                'bm',
-                'bm_gsk',
-                'manager_operasional',
-                'manager_operasional_gsk',
-            ]);
+        return $user->hasAnyRole(['superadmin', 'admin'])
+            || $user->can('manage-second-unit-price');
     }
 
     protected function isGlobalRole(User $user): bool

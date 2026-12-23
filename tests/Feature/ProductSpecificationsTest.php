@@ -205,7 +205,7 @@ class ProductSpecificationsTest extends TestCase
     public function test_crm_inertia_products_can_save_and_copy_specifications_and_filter(): void
     {
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
-        $perm = Permission::firstOrCreate(['name' => 'access-cs-chat', 'guard_name' => 'web']);
+        $perm = Permission::firstOrCreate(['name' => 'manage-ecommerce-catalog', 'guard_name' => 'web']);
         $this->adminUser->givePermissionTo($perm);
 
         $skuBlack = ProductAccurate::create([

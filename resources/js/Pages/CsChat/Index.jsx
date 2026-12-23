@@ -25,6 +25,7 @@ export default function CsChatIndex({
     queueCounts = {},
     canManageQuickReplies = false,
     canClearChat = false,
+    canCreateQuickVoucher = false,
     quickReplyCategories = [],
     csAgents = [],
     aiCsConfig = {},
@@ -921,6 +922,7 @@ export default function CsChatIndex({
                     isOpen={isVoucherModalOpen}
                     onClose={() => setIsVoucherModalOpen(false)}
                     activeCoupons={activeCoupons}
+                    canCreateQuickVoucher={canCreateQuickVoucher}
                     onSendCouponText={(text) => {
                         // Kirim kupon via chat stream
                         axios

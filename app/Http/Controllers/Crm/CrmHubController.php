@@ -31,10 +31,22 @@ class CrmHubController extends Controller
      */
     public function index(Request $request): Response
     {
+        \App\Support\CrmPermissionRegistrar::ensureSynced();
+
         $user = Auth::user();
-        $canChat = $user && ($user->hasRole('superadmin') || $user->can('access-cs-chat'));
-        $canPipeline = $user && ($user->hasRole('superadmin') || $user->can('view-crm-pipeline') || $user->can('access-cs-chat'));
-        $canViewAllLeads = $user && ($user->hasRole('superadmin') || $user->can('view-all-crm-leads'));
+        $isPrivileged = $user && $user->hasAnyRole(['superadmin', 'admin']);
+        $canChat = $user && ($isPrivileged || $user->can('access-cs-chat'));
+        $canPipeline = $user && ($isPrivileged || $user->can('view-crm-pipeline'));
+        $canViewAllLeads = $user && ($isPrivileged || $user->can('view-all-crm-leads'));
+        $canOrders = $user && ($isPrivileged || $user->can('manage-orders'));
+        $canUnitPricing = $user && ($isPrivileged || $user->can('manage-second-unit-price'));
+        $canFlashSale = $user && ($isPrivileged || $user->can('manage-flash-sales'));
+        $canVouchers = $user && ($isPrivileged || $user->can('manage-vouchers'));
+        $canBanners = $user && ($isPrivileged || $user->can('manage-banners'));
+        $canFaqs = $user && ($isPrivileged || $user->can('manage-faqs'));
+        $canReferrals = $user && ($isPrivileged || $user->can('manage-referrals'));
+        $canBuyback = $user && ($isPrivileged || $user->can('manage-buyback'));
+        $canGoogleReviews = $user && ($isPrivileged || $user->can('manage-google-reviews'));
 
         $secondBuId = $this->safeQuery(function () {
             if (!Schema::hasTable('business_units')) {
@@ -73,36 +85,60 @@ class CrmHubController extends Controller
             'won_today' => $canPipeline
                 ? $this->safeCount('crm_leads', fn () => CrmLead::whereNotNull('won_at')->whereDate('won_at', today())->count())
                 : 0,
-            'pending_online_orders' => $this->safeCount('orders', fn () => Order::where('order_channel', 'MOBILE_APP')
-                ->whereIn('order_status', ['WAITING_PAYMENT', 'WAITING_VERIFICATION', 'PAID', 'PROCESSING'])
-                ->count()),
-            'waiting_verification_orders' => $this->safeCount('orders', fn () => Order::where('order_channel', 'MOBILE_APP')
-                ->where('order_status', 'WAITING_VERIFICATION')
-                ->count()),
-            'unpriced_second_units' => $this->safeCount('product_serial_numbers', fn () => ProductSerialNumber::where('status', 'Available')
-                ->where(function ($q) {
-                    $q->whereNull('sell_price')->orWhere('sell_price', '<=', 0);
-                })
-                ->when($secondBuId, fn ($q) => $q->where('business_unit_id', $secondBuId))
-                ->count()),
-            'active_flash_sales' => $this->safeCount('ecommerce_flash_sales', fn () => EcommerceFlashSale::where('is_active', true)
-                ->where('start_time', '<=', now())
-                ->where('end_time', '>=', now())
-                ->count()),
-            'active_coupons' => $this->safeCount('ecommerce_coupons', fn () => EcommerceCoupon::where('is_active', true)
-                ->where(function ($q) {
-                    $q->whereNull('end_date')->orWhere('end_date', '>=', now());
-                })
-                ->count()),
-            'active_banners' => $this->safeCount('ecommerce_banners', fn () => EcommerceBanner::where('is_active', true)->count()),
-            'active_faqs' => $this->safeCount('ecommerce_faqs', fn () => EcommerceFaq::where('is_active', true)->count()),
-            'pending_withdrawals' => $this->safeCount('referral_withdrawals', fn () => DB::table('referral_withdrawals')
-                ->where('status', 'PENDING')
-                ->count()),
-            'buyback_priced_devices' => $this->safeCount('product_accurates', fn () => ProductAccurate::where('buy_price', '>', 0)->count()),
-            'buyback_tiers_count' => $this->safeCount('buyback_tiers', fn () => BuybackTier::count()),
-            'buyback_mapped_count' => $this->safeCount('buyback_devices', fn () => BuybackDevice::where('is_active', true)->count()),
-            'google_review_locations_count' => $this->safeCount('google_review_locations', fn () => GoogleReviewLocation::where('is_active', true)->count()),
+            'pending_online_orders' => $canOrders
+                ? $this->safeCount('orders', fn () => Order::where('order_channel', 'MOBILE_APP')
+                    ->whereIn('order_status', ['WAITING_PAYMENT', 'WAITING_VERIFICATION', 'PAID', 'PROCESSING'])
+                    ->count())
+                : 0,
+            'waiting_verification_orders' => $canOrders
+                ? $this->safeCount('orders', fn () => Order::where('order_channel', 'MOBILE_APP')
+                    ->where('order_status', 'WAITING_VERIFICATION')
+                    ->count())
+                : 0,
+            'unpriced_second_units' => $canUnitPricing
+                ? $this->safeCount('product_serial_numbers', fn () => ProductSerialNumber::where('status', 'Available')
+                    ->where(function ($q) {
+                        $q->whereNull('sell_price')->orWhere('sell_price', '<=', 0);
+                    })
+                    ->when($secondBuId, fn ($q) => $q->where('business_unit_id', $secondBuId))
+                    ->count())
+                : 0,
+            'active_flash_sales' => $canFlashSale
+                ? $this->safeCount('ecommerce_flash_sales', fn () => EcommerceFlashSale::where('is_active', true)
+                    ->where('start_time', '<=', now())
+                    ->where('end_time', '>=', now())
+                    ->count())
+                : 0,
+            'active_coupons' => $canVouchers
+                ? $this->safeCount('ecommerce_coupons', fn () => EcommerceCoupon::where('is_active', true)
+                    ->where(function ($q) {
+                        $q->whereNull('end_date')->orWhere('end_date', '>=', now());
+                    })
+                    ->count())
+                : 0,
+            'active_banners' => $canBanners
+                ? $this->safeCount('ecommerce_banners', fn () => EcommerceBanner::where('is_active', true)->count())
+                : 0,
+            'active_faqs' => $canFaqs
+                ? $this->safeCount('ecommerce_faqs', fn () => EcommerceFaq::where('is_active', true)->count())
+                : 0,
+            'pending_withdrawals' => $canReferrals
+                ? $this->safeCount('referral_withdrawals', fn () => DB::table('referral_withdrawals')
+                    ->where('status', 'PENDING')
+                    ->count())
+                : 0,
+            'buyback_priced_devices' => $canBuyback
+                ? $this->safeCount('product_accurates', fn () => ProductAccurate::where('buy_price', '>', 0)->count())
+                : 0,
+            'buyback_tiers_count' => $canBuyback
+                ? $this->safeCount('buyback_tiers', fn () => BuybackTier::count())
+                : 0,
+            'buyback_mapped_count' => $canBuyback
+                ? $this->safeCount('buyback_devices', fn () => BuybackDevice::where('is_active', true)->count())
+                : 0,
+            'google_review_locations_count' => $canGoogleReviews
+                ? $this->safeCount('google_review_locations', fn () => GoogleReviewLocation::where('is_active', true)->count())
+                : 0,
         ];
 
         $recentQueues = [];

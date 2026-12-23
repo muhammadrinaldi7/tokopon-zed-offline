@@ -170,8 +170,11 @@ class CsChatController extends Controller
                 ->all();
         }
 
+        \App\Support\CrmPermissionRegistrar::ensureSynced();
+
         Conversation::ensureClearPermissionExist();
         $canClearChat = Conversation::userCanClear(Auth::user());
+        $canCreateQuickVoucher = Auth::user() && (Auth::user()->hasAnyRole(['superadmin', 'admin']) || Auth::user()->can('create-cs-quick-voucher'));
         $aiFullCfg = app(CsChatAiService::class)->getConfig();
 
         return Inertia::render('CsChat/Index', [
@@ -185,6 +188,7 @@ class CsChatController extends Controller
             'queueCounts' => $queueCounts,
             'canManageQuickReplies' => $canManageQuickReplies,
             'canClearChat' => $canClearChat,
+            'canCreateQuickVoucher' => $canCreateQuickVoucher,
             'quickReplyCategories' => ChatQuickReply::DEFAULT_CATEGORIES,
             'csAgents' => $this->loadCsAgents(),
             'aiCsConfig' => [
@@ -1671,6 +1675,11 @@ class CsChatController extends Controller
      */
     public function generateQuickVoucher(Request $request): JsonResponse
     {
+        $user = Auth::user();
+        if (!$user || (!$user->hasAnyRole(['superadmin', 'admin']) && !$user->can('create-cs-quick-voucher'))) {
+            abort(403, 'Anda tidak memiliki izin menerbitkan kupon diskon custom.');
+        }
+
         $request->validate([
             'discount_amount' => 'required|numeric|min:1000',
             'min_order_amount' => 'nullable|numeric|min:0',

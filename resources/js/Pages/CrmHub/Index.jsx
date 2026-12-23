@@ -76,22 +76,11 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
     );
 
     const canChat = userCanAccessModule(user, { permissions: ['access-cs-chat'] });
-    const canPipeline = userCanAccessModule(user, { permissions: ['view-crm-pipeline', 'access-cs-chat'] });
-    const canUnitPricing = userCanAccessModule(user, {
-        permissions: ['manage-second-unit-price', 'sell-phone'],
-        roles: [
-            'superadmin',
-            'admin',
-            'director',
-            'fl',
-            'fl_gsk',
-            'fl_sju',
-            'bm',
-            'bm_gsk',
-            'manager_operasional',
-            'manager_operasional_gsk',
-        ],
-    });
+    const canPipeline = userCanAccessModule(user, { permissions: ['view-crm-pipeline'] });
+    const canOrders = userCanAccessModule(user, { permissions: ['manage-orders'] });
+    const canUnitPricing = userCanAccessModule(user, { permissions: ['manage-second-unit-price'] });
+    const canFlashSale = userCanAccessModule(user, { permissions: ['manage-flash-sales'] });
+    const hasAnyKpi = canChat || canPipeline || canOrders || canUnitPricing || canFlashSale;
 
     const greeting = getGreetingByTime();
 
@@ -157,8 +146,10 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                 </div>
 
                 {/* ─── 2. 4 Operational KPI Summary Cards ─── */}
+                {hasAnyKpi && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                     {/* KPI 1: Inbox Live Chat */}
+                    {canChat && (
                     <Link
                         href="/crm/chat"
                         className="group bg-white/95 rounded-2xl p-4 sm:p-5 border border-[#E6E3DA] hover:border-[#CBC6B8] shadow-[0_2px_10px_-6px_rgba(31,36,45,0.06)] hover:shadow-[0_10px_24px_-14px_rgba(31,36,45,0.12)] transition-all flex items-start justify-between gap-3"
@@ -184,8 +175,10 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                             <MessageSquare className="w-5 h-5" />
                         </div>
                     </Link>
+                    )}
 
                     {/* KPI 2: Sales Pipeline */}
+                    {canPipeline && (
                     <Link
                         href="/crm/pipeline"
                         className="group bg-white/95 rounded-2xl p-4 sm:p-5 border border-[#E6E3DA] hover:border-[#CBC6B8] shadow-[0_2px_10px_-6px_rgba(31,36,45,0.06)] hover:shadow-[0_10px_24px_-14px_rgba(31,36,45,0.12)] transition-all flex items-start justify-between gap-3"
@@ -214,8 +207,10 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                             <Kanban className="w-5 h-5" />
                         </div>
                     </Link>
+                    )}
 
                     {/* KPI 3: Pesanan Online */}
+                    {canOrders && (
                     <a
                         href="/admin/orders?channel=MOBILE_APP"
                         className="group bg-white/95 rounded-2xl p-4 sm:p-5 border border-[#E6E3DA] hover:border-[#CBC6B8] shadow-[0_2px_10px_-6px_rgba(31,36,45,0.06)] hover:shadow-[0_10px_24px_-14px_rgba(31,36,45,0.12)] transition-all flex items-start justify-between gap-3"
@@ -240,6 +235,7 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                             <ShoppingBag className="w-5 h-5" />
                         </div>
                     </a>
+                    )}
 
                     {/* KPI 4: Promo & Kontrol Harga Second */}
                     {canUnitPricing ? (
@@ -268,7 +264,7 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                                 <Tag className="w-5 h-5" />
                             </div>
                         </a>
-                    ) : (
+                    ) : canFlashSale ? (
                         <Link
                             href="/crm/flash-sale"
                             className="group bg-white/95 rounded-2xl p-4 sm:p-5 border border-[#E6E3DA] hover:border-[#CBC6B8] shadow-[0_2px_10px_-6px_rgba(31,36,45,0.06)] hover:shadow-[0_10px_24px_-14px_rgba(31,36,45,0.12)] transition-all flex items-start justify-between gap-3"
@@ -294,8 +290,9 @@ export default function CrmHubIndex({ stats = {}, recentQueues = [] }) {
                                 <Zap className="w-5 h-5" />
                             </div>
                         </Link>
-                    )}
+                    ) : null}
                 </div>
+                )}
 
                 {/* ─── 3. Live Waiting Chat Queue Strip ─── */}
                 {recentQueues.length > 0 && (
