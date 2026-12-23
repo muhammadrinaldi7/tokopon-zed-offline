@@ -10,6 +10,7 @@ import {
     Loader2
 } from 'lucide-react';
 import axios from 'axios';
+import { formatRupiahInput, parseRupiahDigits } from '@/Utils/formatCurrencyInput';
 
 export default function QuickVoucherModal({
     isOpen,
@@ -43,16 +44,20 @@ export default function QuickVoucherModal({
         setErrorMsg('');
         setIsSubmitting(true);
 
+        const isPercent = discountType === 'PERCENTAGE';
+        const numericDiscount = isPercent ? parseFloat(discountAmount) : parseFloat(parseRupiahDigits(discountAmount));
+        const numericMinOrder = parseFloat(parseRupiahDigits(minOrder)) || 0;
+
         try {
             const res = await axios.post('/crm/chat/quick-voucher', {
-                discount_amount: parseFloat(discountAmount),
-                min_order_amount: parseFloat(minOrder) || 0,
+                discount_amount: numericDiscount,
+                min_order_amount: numericMinOrder,
                 discount_type: discountType,
                 title: voucherTitle,
             });
 
             if (res.data?.success) {
-                const text = `🎉 Halo kak! Khusus untuk pemesanan kakak sekarang, kami berikan kupon closing spesial: *${res.data.coupon.code}* senilai ${discountType === 'PERCENTAGE' ? discountAmount + '%' : 'Rp ' + Number(discountAmount).toLocaleString('id-ID')} (berlaku 2 hari). Yuk langsung kami bantu prosesnya!`;
+                const text = `🎉 Halo kak! Khusus untuk pemesanan kakak sekarang, kami berikan kupon closing spesial: *${res.data.coupon.code}* senilai ${isPercent ? numericDiscount + '%' : 'Rp ' + Number(numericDiscount).toLocaleString('id-ID')} (berlaku 2 hari). Yuk langsung kami bantu prosesnya!`;
                 onSendCouponText(text);
                 onClose();
             }
@@ -188,7 +193,15 @@ export default function QuickVoucherModal({
                                 </label>
                                 <select
                                     value={discountType}
-                                    onChange={(e) => setDiscountType(e.target.value)}
+                                    onChange={(e) => {
+                                        const nextType = e.target.value;
+                                        setDiscountType(nextType);
+                                        if (nextType === 'PERCENTAGE' && Number(parseRupiahDigits(discountAmount)) > 100) {
+                                            setDiscountAmount('10');
+                                        } else if (nextType === 'FIXED' && Number(parseRupiahDigits(discountAmount)) <= 100) {
+                                            setDiscountAmount('50000');
+                                        }
+                                    }}
                                     className="w-full p-2 text-xs bg-slate-100 border border-slate-200 rounded-xl font-bold"
                                 >
                                     <option value="FIXED">Potongan Rupiah (Rp)</option>
@@ -198,16 +211,33 @@ export default function QuickVoucherModal({
 
                             <div>
                                 <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                                    Besar Diskon
+                                    Besar Diskon ({discountType === 'PERCENTAGE' ? '%' : 'Rp'})
                                 </label>
-                                <input
-                                    type="number"
-                                    value={discountAmount}
-                                    onChange={(e) => setDiscountAmount(e.target.value)}
-                                    placeholder="50000"
-                                    className="w-full p-2 text-xs bg-slate-100 border border-slate-200 rounded-xl font-bold font-mono"
-                                    required
-                                />
+                                {discountType === 'PERCENTAGE' ? (
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={100}
+                                        value={discountAmount}
+                                        onChange={(e) => setDiscountAmount(e.target.value)}
+                                        placeholder="10"
+                                        className="w-full p-2 text-xs bg-slate-100 border border-slate-200 rounded-xl font-bold font-mono"
+                                        required
+                                    />
+                                ) : (
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">Rp</span>
+                                        <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            value={formatRupiahInput(discountAmount)}
+                                            onChange={(e) => setDiscountAmount(parseRupiahDigits(e.target.value))}
+                                            placeholder="50.000"
+                                            className="w-full pl-8 pr-3 p-2 text-xs bg-slate-100 border border-slate-200 rounded-xl font-bold font-mono"
+                                            required
+                                        />
+                                    </div>
+                                )}
                             </div>
                         </div>
 
@@ -215,13 +245,17 @@ export default function QuickVoucherModal({
                             <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
                                 Minimal Belanja (Rp)
                             </label>
-                            <input
-                                type="number"
-                                value={minOrder}
-                                onChange={(e) => setMinOrder(e.target.value)}
-                                placeholder="500000"
-                                className="w-full p-2 text-xs bg-slate-100 border border-slate-200 rounded-xl font-medium font-mono"
-                            />
+                            <div className="relative">
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">Rp</span>
+                                <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={formatRupiahInput(minOrder)}
+                                    onChange={(e) => setMinOrder(parseRupiahDigits(e.target.value))}
+                                    placeholder="500.000"
+                                    className="w-full pl-8 pr-3 p-2 text-xs bg-slate-100 border border-slate-200 rounded-xl font-medium font-mono"
+                                />
+                            </div>
                         </div>
 
                         <div className="pt-2">

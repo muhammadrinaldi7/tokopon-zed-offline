@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Head, router, usePage } from '@inertiajs/react';
 import EcommerceLayout from '@/Layouts/EcommerceLayout';
+import { formatRupiahInput, parseRupiahNumber } from '@/Utils/formatCurrencyInput';
 import {
     Users,
     DollarSign,
@@ -838,15 +839,30 @@ export default function ReferralIndex({
                                     <label className="block text-xs font-bold text-slate-700 mb-1">
                                         Besaran Komisi ({settingsForm.referral_commission_type === 'PERCENTAGE' ? '%' : 'Rp'})
                                     </label>
-                                    <input
-                                        type="number"
-                                        step="0.1"
-                                        min="0.1"
-                                        value={settingsForm.referral_commission_rate}
-                                        onChange={(e) => setSettingsForm({ ...settingsForm, referral_commission_rate: parseFloat(e.target.value) || 0 })}
-                                        required
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                                    />
+                                    {settingsForm.referral_commission_type === 'PERCENTAGE' ? (
+                                        <input
+                                            type="number"
+                                            step="0.1"
+                                            min="0.1"
+                                            max="100"
+                                            value={settingsForm.referral_commission_rate}
+                                            onChange={(e) => setSettingsForm({ ...settingsForm, referral_commission_rate: parseFloat(e.target.value) || 0 })}
+                                            required
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                                        />
+                                    ) : (
+                                        <div className="relative">
+                                            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                                            <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                value={formatRupiahInput(settingsForm.referral_commission_rate)}
+                                                onChange={(e) => setSettingsForm({ ...settingsForm, referral_commission_rate: parseRupiahNumber(e.target.value) })}
+                                                required
+                                                className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                                            />
+                                        </div>
+                                    )}
                                     <span className="text-[10.5px] text-slate-400 mt-1 block">
                                         Contoh: 1.0 (artinya 1% dari total pesanan pembeli).
                                     </span>
@@ -875,15 +891,17 @@ export default function ReferralIndex({
                                     <label className="block text-xs font-bold text-slate-700 mb-1">
                                         Batas Maksimal Komisi per Pesanan (Rp)
                                     </label>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        step="5000"
-                                        value={settingsForm.referral_max_commission_cap}
-                                        onChange={(e) => setSettingsForm({ ...settingsForm, referral_max_commission_cap: parseFloat(e.target.value) || 0 })}
-                                        required
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                                    />
+                                    <div className="relative">
+                                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                                        <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            value={formatRupiahInput(settingsForm.referral_max_commission_cap)}
+                                            onChange={(e) => setSettingsForm({ ...settingsForm, referral_max_commission_cap: parseRupiahNumber(e.target.value) })}
+                                            required
+                                            className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                                        />
+                                    </div>
                                     <span className="text-[10.5px] text-slate-400 mt-1 block">
                                         Plafon proteksi margin profit (misal max Rp 100.000).
                                     </span>
@@ -913,15 +931,17 @@ export default function ReferralIndex({
                                     <label className="block text-xs font-bold text-slate-700 mb-1">
                                         Batas Minimal Pencairan Saldo (Rp)
                                     </label>
-                                    <input
-                                        type="number"
-                                        min="10000"
-                                        step="5000"
-                                        value={settingsForm.referral_min_withdrawal}
-                                        onChange={(e) => setSettingsForm({ ...settingsForm, referral_min_withdrawal: parseFloat(e.target.value) || 0 })}
-                                        required
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                                    />
+                                    <div className="relative">
+                                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                                        <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            value={formatRupiahInput(settingsForm.referral_min_withdrawal)}
+                                            onChange={(e) => setSettingsForm({ ...settingsForm, referral_min_withdrawal: parseRupiahNumber(e.target.value) })}
+                                            required
+                                            className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                                        />
+                                    </div>
                                     <span className="text-[10.5px] text-slate-400 mt-1 block">
                                         Minimal penarikan oleh member di mobile app (misal Rp 50.000).
                                     </span>

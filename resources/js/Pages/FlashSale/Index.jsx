@@ -23,6 +23,7 @@ import {
     DollarSign,
 } from 'lucide-react';
 import axios from 'axios';
+import { formatRupiahInput, parseRupiahDigits } from '@/Utils/formatCurrencyInput';
 
 const formatRp = (val) => {
     const num = Number(val || 0);
@@ -1230,6 +1231,9 @@ export default function FlashSaleIndex({
                                                 type="button"
                                                 onClick={() => {
                                                     setPricingType(opt.key);
+                                                    if (opt.key === 'discount_percent' && Number(pricingValue) > 99) {
+                                                        setPricingValue('');
+                                                    }
                                                     setAllowBelowHpp(false);
                                                     setSubmitError(null);
                                                 }}
@@ -1255,26 +1259,43 @@ export default function FlashSaleIndex({
                                                 ? 'Potongan Nominal (Rp) *'
                                                 : 'Persentase Diskon (%) *'}
                                         </label>
-                                        <input
-                                            type="number"
-                                            value={pricingValue}
-                                            onChange={(e) => {
-                                                setPricingValue(e.target.value);
-                                                setAllowBelowHpp(false);
-                                                setSubmitError(null);
-                                            }}
-                                            required
-                                            min={1}
-                                            max={pricingType === 'discount_percent' ? 99 : undefined}
-                                            placeholder={
-                                                pricingType === 'fixed_price'
-                                                    ? 'Contoh: 18999000'
-                                                    : pricingType === 'discount_amount'
-                                                    ? 'Contoh: 300000'
-                                                    : 'Contoh: 10'
-                                            }
-                                            className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm font-black text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                                        />
+                                        {pricingType === 'discount_percent' ? (
+                                            <input
+                                                type="number"
+                                                value={pricingValue}
+                                                onChange={(e) => {
+                                                    setPricingValue(e.target.value);
+                                                    setAllowBelowHpp(false);
+                                                    setSubmitError(null);
+                                                }}
+                                                required
+                                                min={1}
+                                                max={99}
+                                                placeholder="Contoh: 10"
+                                                className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm font-black text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                                            />
+                                        ) : (
+                                            <div className="relative">
+                                                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                                                <input
+                                                    type="text"
+                                                    inputMode="numeric"
+                                                    value={formatRupiahInput(pricingValue)}
+                                                    onChange={(e) => {
+                                                        setPricingValue(parseRupiahDigits(e.target.value));
+                                                        setAllowBelowHpp(false);
+                                                        setSubmitError(null);
+                                                    }}
+                                                    required
+                                                    placeholder={
+                                                        pricingType === 'fixed_price'
+                                                            ? 'Contoh: 18.999.000'
+                                                            : 'Contoh: 300.000'
+                                                    }
+                                                    className="w-full pl-9 pr-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm font-black text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                                                />
+                                            </div>
+                                        )}
                                     </div>
 
                                     {targetMode === 'sku_batch' && (

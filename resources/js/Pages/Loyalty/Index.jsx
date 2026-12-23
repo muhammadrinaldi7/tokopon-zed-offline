@@ -19,6 +19,7 @@ import {
     Award
 } from 'lucide-react';
 import axios from 'axios';
+import { formatRupiahInput, parseRupiahNumber } from '@/Utils/formatCurrencyInput';
 
 export default function LoyaltyIndex({
     members = { data: [] },
@@ -418,26 +419,32 @@ export default function LoyaltyIndex({
                                     <label className="block text-xs font-bold text-slate-700 mb-1">
                                         Rasio Belanja per 1 Poin (Rp)
                                     </label>
-                                    <input
-                                        type="number"
-                                        value={settingsForm.loyalty_earn_ratio}
-                                        onChange={(e) => setSettingsForm({ ...settingsForm, loyalty_earn_ratio: parseInt(e.target.value) || 0 })}
-                                        min={1000}
-                                        className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold"
-                                    />
+                                    <div className="relative">
+                                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                                        <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            value={formatRupiahInput(settingsForm.loyalty_earn_ratio)}
+                                            onChange={(e) => setSettingsForm({ ...settingsForm, loyalty_earn_ratio: parseRupiahNumber(e.target.value) })}
+                                            className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold"
+                                        />
+                                    </div>
                                     <span className="text-[10.5px] text-slate-400 mt-1 block">Contoh: Rp 10.000 belanja = 1 poin</span>
                                 </div>
                                 <div>
                                     <label className="block text-xs font-bold text-slate-700 mb-1">
                                         Nilai Tukar 1 Poin (Rp)
                                     </label>
-                                    <input
-                                        type="number"
-                                        value={settingsForm.loyalty_point_value}
-                                        onChange={(e) => setSettingsForm({ ...settingsForm, loyalty_point_value: parseInt(e.target.value) || 0 })}
-                                        min={1}
-                                        className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold"
-                                    />
+                                    <div className="relative">
+                                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                                        <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            value={formatRupiahInput(settingsForm.loyalty_point_value)}
+                                            onChange={(e) => setSettingsForm({ ...settingsForm, loyalty_point_value: parseRupiahNumber(e.target.value) })}
+                                            className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold"
+                                        />
+                                    </div>
                                     <span className="text-[10.5px] text-slate-400 mt-1 block">Contoh: 1 poin bernilai diskon Rp 100</span>
                                 </div>
                             </div>
@@ -465,34 +472,46 @@ export default function LoyaltyIndex({
                                         <label className="block text-xs font-semibold text-slate-700 mb-1">
                                             Tier SILVER (Min. Total Belanja Rp)
                                         </label>
-                                        <input
-                                            type="number"
-                                            value={settingsForm.loyalty_tier_silver_spend}
-                                            onChange={(e) => setSettingsForm({ ...settingsForm, loyalty_tier_silver_spend: parseFloat(e.target.value) || 0 })}
-                                            className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800"
-                                        />
+                                        <div className="relative">
+                                            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                                            <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                value={formatRupiahInput(settingsForm.loyalty_tier_silver_spend)}
+                                                onChange={(e) => setSettingsForm({ ...settingsForm, loyalty_tier_silver_spend: parseRupiahNumber(e.target.value) })}
+                                                className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800"
+                                            />
+                                        </div>
                                     </div>
                                     <div>
                                         <label className="block text-xs font-semibold text-slate-700 mb-1">
                                             Tier GOLD (Min. Total Belanja Rp)
                                         </label>
-                                        <input
-                                            type="number"
-                                            value={settingsForm.loyalty_tier_gold_spend}
-                                            onChange={(e) => setSettingsForm({ ...settingsForm, loyalty_tier_gold_spend: parseFloat(e.target.value) || 0 })}
-                                            className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-amber-700"
-                                        />
+                                        <div className="relative">
+                                            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                                            <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                value={formatRupiahInput(settingsForm.loyalty_tier_gold_spend)}
+                                                onChange={(e) => setSettingsForm({ ...settingsForm, loyalty_tier_gold_spend: parseRupiahNumber(e.target.value) })}
+                                                className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-amber-700"
+                                            />
+                                        </div>
                                     </div>
                                     <div>
                                         <label className="block text-xs font-semibold text-slate-700 mb-1">
                                             Tier PLATINUM (Min. Total Belanja Rp)
                                         </label>
-                                        <input
-                                            type="number"
-                                            value={settingsForm.loyalty_tier_platinum_spend}
-                                            onChange={(e) => setSettingsForm({ ...settingsForm, loyalty_tier_platinum_spend: parseFloat(e.target.value) || 0 })}
-                                            className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-purple-700"
-                                        />
+                                        <div className="relative">
+                                            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                                            <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                value={formatRupiahInput(settingsForm.loyalty_tier_platinum_spend)}
+                                                onChange={(e) => setSettingsForm({ ...settingsForm, loyalty_tier_platinum_spend: parseRupiahNumber(e.target.value) })}
+                                                className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-purple-700"
+                                            />
+                                        </div>
                                     </div>
                                 </div>
                             </div>
