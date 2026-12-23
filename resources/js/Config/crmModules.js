@@ -20,6 +20,7 @@ import {
     Layers,
     Award,
     HelpCircle,
+    Building2,
 } from 'lucide-react';
 
 export const CRM_CATEGORIES = [
@@ -315,6 +316,15 @@ export const CRM_CATEGORIES = [
                 metricLabel: 'cabang aktif',
                 permissions: ['manage-google-reviews'],
                 description: 'Kelola Place ID cabang, sinkronisasi harian Google Places API & kurasi ulasan web',
+            },
+            {
+                id: 'about_profile',
+                label: 'Profil & Tentang Kami',
+                href: '/crm/about-profile',
+                isInertia: true,
+                icon: Building2,
+                permissions: ['manage-crm-settings', 'manage-banners', 'manage-faqs'],
+                description: 'Kelola cerita toko, link sosmed, showcase metode pembayaran/cicilan, keunggulan & kontak pusat',
             },
         ],
     },

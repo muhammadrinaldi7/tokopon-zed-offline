@@ -216,6 +216,17 @@ Route::middleware(['auth'])->group(function () {
             Route::delete('/faqs/{faq}', [\App\Http\Controllers\Crm\FaqController::class, 'destroy'])->whereNumber('faq')->name('faqs.destroy');
         });
 
+        // ─── Sub-Modul: Profil & Tentang Kami (Sosmed, Showcase Pembayaran, Keunggulan) ───
+        Route::middleware('permission:manage-crm-settings|manage-banners|manage-faqs')->group(function () {
+            Route::get('/about-profile', [\App\Http\Controllers\Crm\AboutProfileController::class, 'index'])->name('about-profile');
+            Route::post('/about-profile/profile', [\App\Http\Controllers\Crm\AboutProfileController::class, 'saveProfile'])->name('about-profile.profile.save');
+            Route::post('/about-profile/socials', [\App\Http\Controllers\Crm\AboutProfileController::class, 'saveSocials'])->name('about-profile.socials.save');
+            Route::post('/about-profile/payments', [\App\Http\Controllers\Crm\AboutProfileController::class, 'savePayments'])->name('about-profile.payments.save');
+            Route::post('/about-profile/payments/upload-logo', [\App\Http\Controllers\Crm\AboutProfileController::class, 'uploadPaymentLogo'])->name('about-profile.payments.upload-logo');
+            Route::post('/about-profile/highlights-contact', [\App\Http\Controllers\Crm\AboutProfileController::class, 'saveHighlightsContact'])->name('about-profile.highlights-contact.save');
+            Route::post('/about-profile/seed-defaults', [\App\Http\Controllers\Crm\AboutProfileController::class, 'seedDefaults'])->name('about-profile.seed-defaults');
+        });
+
         // ─── Sub-Modul: Katalog Produk Mobile ───
         Route::middleware('can:manage-ecommerce-catalog')->group(function () {
             Route::get('/products', [\App\Http\Controllers\Crm\ProductCurationController::class, 'index'])->name('products');
