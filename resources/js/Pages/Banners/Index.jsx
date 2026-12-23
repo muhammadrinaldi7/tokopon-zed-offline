@@ -99,14 +99,37 @@ async function compressBannerImageClient(file) {
         const tryToBlob = (mime, quality) =>
             new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), mime, quality));
 
+        const mayHaveAlpha =
+            ['png', 'webp', 'avif'].includes(ext) ||
+            ['image/png', 'image/webp', 'image/avif'].includes(file.type);
+
         let blob = await tryToBlob('image/webp', 0.84);
         let outExt = 'webp';
         let outMime = 'image/webp';
 
         if (!blob || blob.type !== 'image/webp') {
-            blob = await tryToBlob('image/jpeg', 0.84);
-            outExt = 'jpg';
-            outMime = 'image/jpeg';
+            if (mayHaveAlpha) {
+                // Safari/WebKit (iOS/iPadOS/macOS) tidak mendukung encode WebP di canvas.
+                // Pertahankan transparansi: kirim file asli bila dimensi sudah ideal, atau fallback ke PNG.
+                if (scale >= 1) {
+                    return {
+                        file,
+                        originalBytes: file.size,
+                        compressedBytes: file.size,
+                        width: origW,
+                        height: origH,
+                        format: (ext || 'PNG').toUpperCase(),
+                        skipped: true,
+                    };
+                }
+                blob = await tryToBlob('image/png');
+                outExt = 'png';
+                outMime = 'image/png';
+            } else {
+                blob = await tryToBlob('image/jpeg', 0.84);
+                outExt = 'jpg';
+                outMime = 'image/jpeg';
+            }
         }
 
         if (!blob || (scale >= 1 && blob.size >= file.size)) {
