@@ -492,4 +492,118 @@ class FlashSaleMultiVariantAndSecondTest extends TestCase
             ->assertJsonPath('data.0.flash_sale_price', 10450000)
             ->assertJsonPath('data.0.original_price', 11000000);
     }
+
+    public function test_update_flash_sale_item_supports_pricing_modes_quota_guard_and_hpp_guardrail(): void
+    {
+        $sku = ProductAccurate::create([
+            'accurate_id' => 'FS-EDIT-SKU',
+            'database_source' => 'syihab',
+            'item_no' => 'EDIT-SKU-01',
+            'name' => 'HP SAMSUNG A56 - 256GB - BLACK',
+            'brandName' => 'SAMSUNG',
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 6000000,
+            'base_cost' => 5200000,
+            'stock' => 10,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+
+        $skuItem = EcommerceFlashSaleItem::create([
+            'flash_sale_id' => $this->syihabSession->id,
+            'product_accurate_id' => $sku->id,
+            'pricing_type' => EcommerceFlashSaleItem::PRICING_FIXED,
+            'flash_sale_price' => 5700000,
+            'original_price' => 6000000,
+            'quota_stock' => 5,
+            'sold_stock' => 3,
+            'is_active' => true,
+        ]);
+
+        // 1. Update valid (mode potongan nominal + ubah kuota + toggle nonaktif)
+        $this->actingAs($this->admin)
+            ->putJson("/crm/flash-sale/item/{$skuItem->id}", [
+                'pricing_type' => 'discount_amount',
+                'pricing_value' => 500000,
+                'quota_stock' => 8,
+                'is_active' => false,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('item.flash_sale_price', 5500000)
+            ->assertJsonPath('item.pricing_type', 'discount_amount')
+            ->assertJsonPath('item.discount_value', 500000)
+            ->assertJsonPath('item.quota_stock', 8)
+            ->assertJsonPath('item.is_active', false);
+
+        // 2. Tolak quota_stock < sold_stock (3)
+        $this->actingAs($this->admin)
+            ->putJson("/crm/flash-sale/item/{$skuItem->id}", [
+                'pricing_type' => 'fixed_price',
+                'pricing_value' => 5500000,
+                'quota_stock' => 2,
+            ])
+            ->assertStatus(422);
+
+        // 3. Guardrail HPP: harga 5.000.000 < HPP 5.200.000 -> HTTP 422 hpp_warning
+        $this->actingAs($this->admin)
+            ->putJson("/crm/flash-sale/item/{$skuItem->id}", [
+                'pricing_type' => 'fixed_price',
+                'pricing_value' => 5000000,
+                'quota_stock' => 8,
+                'allow_below_hpp' => false,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'hpp_warning');
+
+        // Override HPP -> berhasil
+        $this->actingAs($this->admin)
+            ->putJson("/crm/flash-sale/item/{$skuItem->id}", [
+                'pricing_type' => 'fixed_price',
+                'pricing_value' => 5000000,
+                'quota_stock' => 8,
+                'is_active' => true,
+                'allow_below_hpp' => true,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('item.flash_sale_price', 5000000)
+            ->assertJsonPath('item.is_active', true);
+
+        $this->assertFalse((bool) $skuItem->fresh()->min_margin_guard);
+
+        // 4. Unit per-IMEI Second selalu memaksa quota_stock = 1
+        $sn = ProductSerialNumber::create([
+            'item_no' => $sku->item_no,
+            'product_accurate_id' => $sku->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->secondWarehouse->id,
+            'serial_number' => '351112223334445',
+            'status' => 'Available',
+            'hpp' => 4500000,
+            'sell_price' => 5500000,
+        ]);
+
+        $unitItem = EcommerceFlashSaleItem::create([
+            'flash_sale_id' => $this->secondSession->id,
+            'product_accurate_id' => $sku->id,
+            'product_serial_number_id' => $sn->id,
+            'pricing_type' => EcommerceFlashSaleItem::PRICING_FIXED,
+            'flash_sale_price' => 5200000,
+            'original_price' => 5500000,
+            'quota_stock' => 1,
+            'sold_stock' => 0,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->admin)
+            ->putJson("/crm/flash-sale/item/{$unitItem->id}", [
+                'pricing_type' => 'discount_percent',
+                'pricing_value' => 10,
+                'quota_stock' => 9,
+                'is_active' => true,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('item.flash_sale_price', 4950000)
+            ->assertJsonPath('item.quota_stock', 1);
+    }
 }

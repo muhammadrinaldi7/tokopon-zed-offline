@@ -21,6 +21,7 @@ import {
     Tag,
     Percent,
     DollarSign,
+    Edit2,
 } from 'lucide-react';
 import axios from 'axios';
 import { formatRupiahInput, parseRupiahDigits } from '@/Utils/formatCurrencyInput';
@@ -94,6 +95,17 @@ export default function FlashSaleIndex({
     const [submitError, setSubmitError] = useState(null);
     const [isSubmittingItem, setIsSubmittingItem] = useState(false);
 
+    // Edit Item Modal State
+    const [isEditItemModalOpen, setIsEditItemModalOpen] = useState(false);
+    const [editingItem, setEditingItem] = useState(null);
+    const [editPricingType, setEditPricingType] = useState('fixed_price');
+    const [editPricingValue, setEditPricingValue] = useState('');
+    const [editQuotaStock, setEditQuotaStock] = useState(1);
+    const [editIsActive, setEditIsActive] = useState(true);
+    const [editAllowBelowHpp, setEditAllowBelowHpp] = useState(false);
+    const [editError, setEditError] = useState(null);
+    const [isUpdatingItem, setIsUpdatingItem] = useState(false);
+
     // Open Event Create Modal
     const handleOpenCreateEvent = () => {
         const now = new Date();
@@ -108,6 +120,111 @@ export default function FlashSaleIndex({
             is_active: true,
         });
         setIsEventModalOpen(true);
+    };
+
+    const handleOpenEditEvent = (fs) => {
+        setEventFormData({
+            id: fs.id,
+            title: fs.title || '',
+            start_time: fs.start_time_iso || '',
+            end_time: fs.end_time_iso || '',
+            business_unit_id: fs.business_unit_id ? String(fs.business_unit_id) : '',
+            is_active: Boolean(fs.is_active),
+        });
+        setIsEventModalOpen(true);
+    };
+
+    const handleOpenEditItem = (item) => {
+        const mode = item.pricing_type || 'fixed_price';
+        const initialVal = mode === 'fixed_price'
+            ? String(Math.round(Number(item.flash_sale_price || 0)))
+            : String(Math.round(Number(item.discount_value || 0)));
+
+        setEditingItem(item);
+        setEditPricingType(mode);
+        setEditPricingValue(initialVal);
+        setEditQuotaStock(item.is_unit_specific ? 1 : Number(item.quota_stock || 1));
+        setEditIsActive(Boolean(item.is_active));
+        setEditAllowBelowHpp(Boolean(item.is_below_hpp));
+        setEditError(null);
+        setIsEditItemModalOpen(true);
+    };
+
+    const editPreview = useMemo(() => {
+        if (!editingItem) return null;
+        const normal = Number(editingItem.original_price || 0);
+        const hpp = editingItem.hpp !== null && editingItem.hpp !== undefined ? Number(editingItem.hpp) : null;
+        const val = Number(editPricingValue || 0);
+        const promo = val > 0 ? computePromoPrice(normal, editPricingType, val) : null;
+        const margin = promo !== null && hpp !== null ? promo - hpp : null;
+        const discountPercent = promo !== null && normal > 0 && promo < normal
+            ? Math.round(((normal - promo) / normal) * 100)
+            : 0;
+        const isBelowHpp = promo !== null && hpp !== null && hpp > 0 && promo < hpp;
+        const isInvalidPrice = promo !== null && (promo <= 0 || (normal > 0 && promo >= normal));
+
+        return {
+            normal,
+            hpp,
+            promo,
+            margin,
+            discountPercent,
+            isBelowHpp,
+            isInvalidPrice,
+        };
+    }, [editingItem, editPricingType, editPricingValue]);
+
+    const handleSubmitEditItem = async (e) => {
+        e.preventDefault();
+        if (!editingItem) return;
+        setEditError(null);
+
+        const valNum = Number(editPricingValue || 0);
+        if (!valNum || valNum <= 0) {
+            setEditError({ message: 'Masukkan nominal harga atau diskon yang valid (> 0).' });
+            return;
+        }
+        if (editPreview?.isInvalidPrice) {
+            setEditError({ message: 'Harga promo harus lebih rendah dari harga normal dan > Rp 0.' });
+            return;
+        }
+        if (editPreview?.isBelowHpp && !editAllowBelowHpp) {
+            setEditError({
+                code: 'hpp_warning',
+                message: 'Harga promo berada di bawah HPP. Centang konfirmasi override untuk melanjutkan.',
+            });
+            return;
+        }
+
+        const minQuota = Math.max(1, Number(editingItem.sold_stock || 0));
+        if (!editingItem.is_unit_specific && Number(editQuotaStock || 0) < minQuota) {
+            setEditError({ message: `Kuota stok tidak boleh kurang dari jumlah terjual (${editingItem.sold_stock || 0}).` });
+            return;
+        }
+
+        setIsUpdatingItem(true);
+        try {
+            const res = await axios.put(`/crm/flash-sale/item/${editingItem.id}`, {
+                pricing_type: editPricingType,
+                pricing_value: valNum,
+                quota_stock: editingItem.is_unit_specific ? 1 : Number(editQuotaStock || 1),
+                is_active: editIsActive,
+                allow_below_hpp: editAllowBelowHpp,
+            });
+            if (res.data?.success) {
+                setIsEditItemModalOpen(false);
+                setEditingItem(null);
+                router.reload({ preserveScroll: true });
+            }
+        } catch (err) {
+            const data = err.response?.data;
+            setEditError({
+                code: data?.code || 'error',
+                message: data?.message || 'Gagal memperbarui item promo Flash Sale.',
+            });
+        } finally {
+            setIsUpdatingItem(false);
+        }
     };
 
     const handleSubmitEvent = (e) => {
@@ -649,6 +766,14 @@ export default function FlashSaleIndex({
                                         </button>
 
                                         <button
+                                            onClick={() => handleOpenEditEvent(fs)}
+                                            className="p-1.5 rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                                            title="Edit sesi"
+                                        >
+                                            <Edit2 className="w-4 h-4" />
+                                        </button>
+
+                                        <button
                                             onClick={() => handleDeleteEvent(fs)}
                                             className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                                             title="Hapus sesi"
@@ -701,13 +826,24 @@ export default function FlashSaleIndex({
                                                                         Per-IMEI
                                                                     </span>
                                                                 )}
-                                                                <button
-                                                                    onClick={() => handleDeleteItem(item.id)}
-                                                                    className="absolute top-2 right-2 w-7 h-7 rounded-lg bg-white/90 text-rose-600 hover:bg-rose-600 hover:text-white flex items-center justify-center transition-all opacity-0 group-hover:opacity-100 shadow-2xs"
-                                                                    title="Hapus produk dari promo"
-                                                                >
-                                                                    <Trash2 className="w-3.5 h-3.5" />
-                                                                </button>
+                                                                <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleOpenEditItem(item)}
+                                                                        className="w-7 h-7 rounded-lg bg-white/95 text-indigo-600 hover:bg-indigo-600 hover:text-white flex items-center justify-center transition-all shadow-2xs"
+                                                                        title="Edit harga / kuota promo"
+                                                                    >
+                                                                        <Edit2 className="w-3.5 h-3.5" />
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleDeleteItem(item.id)}
+                                                                        className="w-7 h-7 rounded-lg bg-white/95 text-rose-600 hover:bg-rose-600 hover:text-white flex items-center justify-center transition-all shadow-2xs"
+                                                                        title="Hapus produk dari promo"
+                                                                    >
+                                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                                    </button>
+                                                                </div>
                                                             </div>
 
                                                             <div className="flex flex-wrap gap-1 mb-1">
@@ -800,7 +936,7 @@ export default function FlashSaleIndex({
                         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                             <div>
                                 <h3 className="text-lg font-black text-slate-900 tracking-tight">
-                                    Buat Sesi Flash Sale Baru
+                                    {eventFormData.id ? 'Edit Sesi Flash Sale' : 'Buat Sesi Flash Sale Baru'}
                                 </h3>
                                 <p className="text-xs text-slate-500">
                                     Tentukan jadwal mulai dan selesai promo kilat.
@@ -1448,6 +1584,284 @@ export default function FlashSaleIndex({
                                     Simpan {selectedCount > 0 ? `(${selectedCount})` : ''}
                                 </button>
                             </div>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {/* Modal Form: Edit Item Promo Flash Sale */}
+            {isEditItemModalOpen && editingItem && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+                    <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-2xs" onClick={() => setIsEditItemModalOpen(false)} />
+
+                    <form
+                        onSubmit={handleSubmitEditItem}
+                        className="relative bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden z-10 animate-in fade-in zoom-in-95 duration-150"
+                    >
+                        {/* Sticky Header */}
+                        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+                            <div>
+                                <h3 className="text-base font-black text-slate-900 tracking-tight">
+                                    Edit Item Promo Flash Sale
+                                </h3>
+                                <p className="text-xs text-slate-500">
+                                    Ubah skema diskon, harga promo, kuota, atau status aktif.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsEditItemModalOpen(false)}
+                                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors shrink-0"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        {/* Scrollable Body */}
+                        <div className="p-5 overflow-y-auto flex-1 space-y-4">
+                            {/* Product Summary */}
+                            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center gap-3">
+                                <img
+                                    src={editingItem.thumbnail}
+                                    alt={editingItem.name}
+                                    className="w-12 h-12 rounded-xl object-cover bg-white border border-slate-100 shrink-0"
+                                />
+                                <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-black text-slate-900 line-clamp-2 leading-snug">
+                                        {editingItem.name}
+                                    </div>
+                                    {editingItem.is_unit_specific ? (
+                                        <div className="text-[10.5px] text-amber-800 font-semibold mt-0.5 font-mono truncate">
+                                            {editingItem.unit_code} · {editingItem.masked_imei}
+                                            {editingItem.warehouse_name ? ` · ${editingItem.warehouse_name}` : ''}
+                                        </div>
+                                    ) : editingItem.item_no && (
+                                        <div className="text-[10.5px] text-slate-400 font-mono mt-0.5">
+                                            {editingItem.item_no}
+                                        </div>
+                                    )}
+                                    <div className="text-[11px] text-slate-600 mt-1 flex items-center gap-2 flex-wrap">
+                                        <span>Normal: <strong>{editingItem.formatted_original_price || formatRp(editingItem.original_price)}</strong></span>
+                                        {editingItem.formatted_hpp && (
+                                            <span className="text-slate-400">· HPP: {editingItem.formatted_hpp}</span>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Pricing Mode Switcher */}
+                            <div className="space-y-3 p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
+                                <label className="block text-xs font-extrabold text-slate-800">
+                                    Skema Harga Promo
+                                </label>
+                                <div className="grid grid-cols-3 gap-2">
+                                    {[
+                                        { key: 'fixed_price', label: 'Harga Tetap', icon: Tag },
+                                        { key: 'discount_amount', label: 'Pot. Nominal', icon: DollarSign },
+                                        { key: 'discount_percent', label: 'Diskon %', icon: Percent },
+                                    ].map((opt) => {
+                                        const Icon = opt.icon;
+                                        const active = editPricingType === opt.key;
+                                        return (
+                                            <button
+                                                key={opt.key}
+                                                type="button"
+                                                onClick={() => {
+                                                    setEditPricingType(opt.key);
+                                                    if (opt.key === 'discount_percent' && Number(editPricingValue) > 99) {
+                                                        setEditPricingValue('');
+                                                    } else if (opt.key !== 'discount_percent' && editPricingType === 'discount_percent') {
+                                                        setEditPricingValue('');
+                                                    }
+                                                    setEditAllowBelowHpp(false);
+                                                    setEditError(null);
+                                                }}
+                                                className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-[11px] font-bold border transition-all ${
+                                                    active
+                                                        ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
+                                                        : 'bg-white text-slate-600 border-slate-200 hover:border-rose-300'
+                                                }`}
+                                            >
+                                                <Icon className="w-3.5 h-3.5" />
+                                                {opt.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                <div>
+                                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                        {editPricingType === 'fixed_price'
+                                            ? 'Harga Promo Final (Rp) *'
+                                            : editPricingType === 'discount_amount'
+                                            ? 'Potongan Nominal (Rp) *'
+                                            : 'Persentase Diskon (%) *'}
+                                    </label>
+                                    {editPricingType === 'discount_percent' ? (
+                                        <input
+                                            type="number"
+                                            value={editPricingValue}
+                                            onChange={(e) => {
+                                                setEditPricingValue(e.target.value);
+                                                setEditAllowBelowHpp(false);
+                                                setEditError(null);
+                                            }}
+                                            required
+                                            min={1}
+                                            max={99}
+                                            placeholder="Contoh: 10"
+                                            className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm font-black text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                                        />
+                                    ) : (
+                                        <div className="relative">
+                                            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                                            <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                value={formatRupiahInput(editPricingValue)}
+                                                onChange={(e) => {
+                                                    setEditPricingValue(parseRupiahDigits(e.target.value));
+                                                    setEditAllowBelowHpp(false);
+                                                    setEditError(null);
+                                                }}
+                                                required
+                                                placeholder={editPricingType === 'fixed_price' ? 'Contoh: 18.999.000' : 'Contoh: 300.000'}
+                                                className="w-full pl-9 pr-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm font-black text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Live Preview */}
+                            {editPreview && (
+                                <div className={`p-3.5 rounded-2xl border grid grid-cols-2 gap-2.5 text-xs ${
+                                    editPreview.isBelowHpp || editPreview.isInvalidPrice
+                                        ? 'bg-rose-50/80 border-rose-200'
+                                        : 'bg-emerald-50/50 border-emerald-200/70'
+                                }`}>
+                                    <div>
+                                        <span className="text-[10.5px] text-slate-500 block">Harga Normal</span>
+                                        <span className="font-bold text-slate-800">{formatRp(editPreview.normal)}</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10.5px] text-slate-500 block">Harga Promo Baru</span>
+                                        <span className="font-black text-rose-600">
+                                            {editPreview.promo !== null ? formatRp(editPreview.promo) : '—'}
+                                            {editPreview.discountPercent > 0 && (
+                                                <span className="ml-1 text-[10px] font-bold text-rose-500">(-{editPreview.discountPercent}%)</span>
+                                            )}
+                                        </span>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10.5px] text-slate-500 block">HPP</span>
+                                        <span className="font-semibold text-slate-700">
+                                            {editPreview.hpp !== null ? formatRp(editPreview.hpp) : '—'}
+                                        </span>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10.5px] text-slate-500 block">Estimasi Margin</span>
+                                        {editPreview.isInvalidPrice ? (
+                                            <span className="font-bold text-rose-600">Tidak Valid</span>
+                                        ) : editPreview.margin !== null ? (
+                                            <span className={`font-extrabold ${editPreview.margin < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                                                {editPreview.margin < 0 ? '-' : '+'}{formatRp(Math.abs(editPreview.margin))}
+                                            </span>
+                                        ) : (
+                                            <span className="text-slate-400">—</span>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Quota & Active */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                                {editingItem.is_unit_specific ? (
+                                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-bold">
+                                        Kuota Unit IMEI: <span className="font-black">1</span> (terkunci)
+                                    </div>
+                                ) : (
+                                    <div>
+                                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                            Kuota Stok Promo * <span className="font-normal text-slate-400">(terjual: {editingItem.sold_stock || 0})</span>
+                                        </label>
+                                        <input
+                                            type="number"
+                                            value={editQuotaStock}
+                                            onChange={(e) => setEditQuotaStock(e.target.value)}
+                                            min={Math.max(1, Number(editingItem.sold_stock || 0))}
+                                            required
+                                            className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+                                        />
+                                    </div>
+                                )}
+
+                                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer pt-1">
+                                    <input
+                                        type="checkbox"
+                                        checked={editIsActive}
+                                        onChange={(e) => setEditIsActive(e.target.checked)}
+                                        className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300"
+                                    />
+                                    Tampilkan item di Flash Sale
+                                </label>
+                            </div>
+
+                            {/* Below HPP Override */}
+                            {(editPreview?.isBelowHpp || editError?.code === 'hpp_warning') && (
+                                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 space-y-2">
+                                    <div className="flex items-start gap-2 text-rose-800 text-xs">
+                                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                                        <span>
+                                            <strong>Peringatan Margin:</strong> Harga promo di bawah HPP.
+                                        </span>
+                                    </div>
+                                    <label className="flex items-center gap-2 text-xs font-bold text-rose-900 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={editAllowBelowHpp}
+                                            onChange={(e) => {
+                                                setEditAllowBelowHpp(e.target.checked);
+                                                if (e.target.checked && editError?.code === 'hpp_warning') {
+                                                    setEditError(null);
+                                                }
+                                            }}
+                                            className="w-4 h-4 rounded text-rose-600 focus:ring-rose-500 border-rose-300"
+                                        />
+                                        Saya mengonfirmasi tetap simpan di bawah HPP (override)
+                                    </label>
+                                </div>
+                            )}
+
+                            {editError && editError.code !== 'hpp_warning' && (
+                                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+                                    {editError.message}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Sticky Footer */}
+                        <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-end gap-2 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setIsEditItemModalOpen(false)}
+                                className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-200/70 text-xs font-bold transition-colors"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={
+                                    isUpdatingItem ||
+                                    !editPricingValue ||
+                                    editPreview?.isInvalidPrice ||
+                                    (editPreview?.isBelowHpp && !editAllowBelowHpp)
+                                }
+                                className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-rose-600 hover:from-rose-600 hover:to-rose-700 text-white text-xs font-bold shadow-md shadow-rose-500/20 disabled:opacity-50 transition-all"
+                            >
+                                {isUpdatingItem && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                Simpan Perubahan
+                            </button>
                         </div>
                     </form>
                 </div>

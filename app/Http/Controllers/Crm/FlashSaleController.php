@@ -522,6 +522,129 @@ class FlashSaleController extends Controller
     }
 
     /**
+     * Perbarui harga promo, skema diskon, kuota, dan status aktif item Flash Sale
+     */
+    public function updateItem(Request $request, EcommerceFlashSaleItem $item): JsonResponse
+    {
+        $validated = $request->validate([
+            'pricing_type' => 'required|in:fixed_price,discount_amount,discount_percent',
+            'pricing_value' => 'required|numeric|gt:0',
+            'quota_stock' => 'nullable|integer|min:1',
+            'is_active' => 'nullable|boolean',
+            'allow_below_hpp' => 'nullable|boolean',
+        ]);
+
+        $pricingType = $validated['pricing_type'];
+        $pricingValue = (float) $validated['pricing_value'];
+        $allowBelowHpp = (bool) ($validated['allow_below_hpp'] ?? false);
+
+        if ($pricingType === EcommerceFlashSaleItem::PRICING_DISCOUNT_PERCENT && $pricingValue > 99) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Persentase diskon maksimal 99%.',
+            ], 422);
+        }
+
+        $hasEnhanced = $this->pricingService->hasEnhancedColumns();
+        $relations = ['productAccurate'];
+        if ($hasEnhanced) {
+            $relations[] = 'productSerialNumber';
+        }
+        $item->load($relations);
+
+        $prod = $item->productAccurate;
+        $sn = $hasEnhanced ? $item->productSerialNumber : null;
+        $isUnitSpecific = $hasEnhanced && !empty($item->product_serial_number_id);
+
+        $normalPrice = ($isUnitSpecific && $sn && (float) $sn->sell_price > 0)
+            ? (float) $sn->sell_price
+            : (float) ($item->original_price ?: ($prod?->base_price ?? 0));
+
+        $hpp = null;
+        if ($isUnitSpecific && $sn && $sn->hpp !== null && (float) $sn->hpp > 0) {
+            $hpp = (float) $sn->hpp;
+        } elseif (!$isUnitSpecific && $prod && $prod->base_cost !== null && (float) $prod->base_cost > 0) {
+            $hpp = (float) $prod->base_cost;
+        }
+
+        $salePrice = FlashSalePricingService::computePromoPrice($normalPrice, $pricingType, $pricingValue);
+        if ($salePrice <= 0) {
+            return response()->json([
+                'success' => false,
+                'code' => 'invalid_price',
+                'message' => 'Harga promo menghasilkan nilai Rp 0 atau negatif.',
+            ], 422);
+        }
+
+        if ($normalPrice > 0 && $salePrice >= $normalPrice) {
+            return response()->json([
+                'success' => false,
+                'code' => 'invalid_price',
+                'message' => 'Harga promo harus lebih rendah dari harga normal (Rp ' . number_format($normalPrice, 0, ',', '.') . ').',
+            ], 422);
+        }
+
+        if ($hpp !== null && $salePrice < $hpp && !$allowBelowHpp) {
+            return response()->json([
+                'success' => false,
+                'code' => 'hpp_warning',
+                'message' => 'Harga promo berada di bawah HPP (Rp ' . number_format($hpp, 0, ',', '.') . '). Centang konfirmasi override untuk melanjutkan.',
+                'hpp' => $hpp,
+                'flash_sale_price' => $salePrice,
+                'normal_price' => $normalPrice,
+            ], 422);
+        }
+
+        $soldStock = (int) ($item->sold_stock ?? 0);
+        if ($isUnitSpecific) {
+            $quota = 1;
+        } else {
+            $quota = array_key_exists('quota_stock', $validated) && $validated['quota_stock'] !== null
+                ? (int) $validated['quota_stock']
+                : (int) $item->quota_stock;
+            $minQuota = max(1, $soldStock);
+            if ($quota < $minQuota) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Kuota stok tidak boleh kurang dari jumlah terjual ({$soldStock}).",
+                ], 422);
+            }
+        }
+
+        $data = [
+            'flash_sale_price' => $salePrice,
+            'original_price' => $normalPrice > 0 ? $normalPrice : $item->original_price,
+            'quota_stock' => $quota,
+            'is_active' => array_key_exists('is_active', $validated) && $validated['is_active'] !== null
+                ? (bool) $validated['is_active']
+                : (bool) $item->is_active,
+        ];
+
+        if ($hasEnhanced) {
+            $data['pricing_type'] = $pricingType;
+            $data['discount_value'] = $pricingType === EcommerceFlashSaleItem::PRICING_FIXED ? null : $pricingValue;
+            $data['min_margin_guard'] = !$allowBelowHpp;
+        }
+
+        $item->update($data);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Item promo Flash Sale berhasil diperbarui.',
+            'item' => [
+                'id' => $item->id,
+                'flash_sale_price' => (float) $item->flash_sale_price,
+                'original_price' => $item->original_price ? (float) $item->original_price : null,
+                'pricing_type' => $hasEnhanced ? $item->getNormalizedPricingType() : EcommerceFlashSaleItem::PRICING_FIXED,
+                'discount_value' => $hasEnhanced && $item->discount_value !== null ? (float) $item->discount_value : null,
+                'quota_stock' => (int) $item->quota_stock,
+                'sold_stock' => $soldStock,
+                'is_active' => (bool) $item->is_active,
+            ],
+        ]);
+    }
+
+    /**
      * Hapus produk item dari Flash Sale
      */
     public function destroyItem(EcommerceFlashSaleItem $item): RedirectResponse
