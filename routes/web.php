@@ -280,6 +280,9 @@ Route::middleware(['auth'])->group(function () {
             Route::put('/google-reviews/locations/{location}', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'updateLocation'])->whereNumber('location')->name('google-reviews.locations.update');
             Route::delete('/google-reviews/locations/{location}', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'destroyLocation'])->whereNumber('location')->name('google-reviews.locations.destroy');
             Route::post('/google-reviews/locations/{location}/sync', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'syncLocation'])->whereNumber('location')->name('google-reviews.locations.sync');
+            Route::post('/google-reviews/reviews', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'storeManualReview'])->name('google-reviews.reviews.store');
+            Route::post('/google-reviews/reviews/{review}', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'updateManualReview'])->whereNumber('review')->name('google-reviews.reviews.update');
+            Route::delete('/google-reviews/reviews/{review}', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'destroyReview'])->whereNumber('review')->name('google-reviews.reviews.destroy');
             Route::post('/google-reviews/reviews/{review}/toggle-visibility', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'toggleReviewVisibility'])->whereNumber('review')->name('google-reviews.reviews.toggle-visibility');
             Route::post('/google-reviews/reviews/{review}/toggle-featured', [\App\Http\Controllers\Crm\GoogleReviewController::class, 'toggleReviewFeatured'])->whereNumber('review')->name('google-reviews.reviews.toggle-featured');
         });

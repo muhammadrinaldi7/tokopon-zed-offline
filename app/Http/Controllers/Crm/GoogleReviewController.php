@@ -7,11 +7,14 @@ use App\Models\BusinessUnit;
 use App\Models\GoogleReview;
 use App\Models\GoogleReviewLocation;
 use App\Models\Warehouse;
+use App\Services\BannerImageService;
 use App\Services\GoogleReviewService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -27,6 +30,11 @@ class GoogleReviewController extends Controller
         $visibilityFilter = (string) $request->query('visibility', 'all');
         if (!in_array($visibilityFilter, ['all', 'visible', 'hidden', 'featured'], true)) {
             $visibilityFilter = 'all';
+        }
+        $sourceFilter = strtolower(trim((string) $request->query('source', 'all')));
+        $allowedSourceFilters = array_merge(['all', 'manual'], array_keys(GoogleReview::SOURCE_LABELS));
+        if (!in_array($sourceFilter, $allowedSourceFilters, true)) {
+            $sourceFilter = 'all';
         }
         $searchFilter = trim((string) $request->query('search', ''));
         $tabFilter = (string) $request->query('tab', 'locations');
@@ -84,25 +92,42 @@ class GoogleReviewController extends Controller
 
         $storedReviewsCount = 0;
         $hiddenReviewsCount = 0;
+        $manualReviewsCount = 0;
 
         if (Schema::hasTable('google_reviews')) {
+            $hasSourceCol = Schema::hasColumn('google_reviews', 'source');
+            $hasBuCol = Schema::hasColumn('google_reviews', 'business_unit_id');
+
             $storedReviewsCount = GoogleReview::count();
             $hiddenReviewsCount = GoogleReview::where('is_visible', false)->count();
+            $manualReviewsCount = $hasSourceCol ? GoogleReview::where('source', '!=', 'google')->count() : 0;
+
+            $withRelations = [
+                'location:id,name,city,place_id,google_maps_uri,business_unit_id',
+                'location.businessUnit:id,name,code,mobile_display_name',
+            ];
+            if ($hasBuCol) {
+                $withRelations[] = 'businessUnit:id,name,code,mobile_display_name';
+            }
 
             $reviewsQuery = GoogleReview::query()
-                ->with([
-                    'location:id,name,city,place_id,google_maps_uri,business_unit_id',
-                    'location.businessUnit:id,name,code,mobile_display_name',
-                ])
+                ->with($withRelations)
                 ->when(is_numeric($locationIdFilter) && (int) $locationIdFilter > 0, fn ($q) => $q->where('google_review_location_id', (int) $locationIdFilter))
                 ->when(is_numeric($ratingFilter) && (int) $ratingFilter >= 1, fn ($q) => $q->where('rating', (int) $ratingFilter))
                 ->when($visibilityFilter === 'visible', fn ($q) => $q->where('is_visible', true))
                 ->when($visibilityFilter === 'hidden', fn ($q) => $q->where('is_visible', false))
                 ->when($visibilityFilter === 'featured', fn ($q) => $q->where('is_featured', true))
+                ->when($hasSourceCol && $sourceFilter === 'google', fn ($q) => $q->where('source', 'google'))
+                ->when($hasSourceCol && $sourceFilter === 'manual', fn ($q) => $q->where('source', '!=', 'google'))
+                ->when(
+                    $hasSourceCol && !in_array($sourceFilter, ['all', 'google', 'manual'], true),
+                    fn ($q) => $q->where('source', $sourceFilter)
+                )
                 ->when($searchFilter !== '', function ($q) use ($searchFilter) {
                     $q->where(function ($sub) use ($searchFilter) {
                         $sub->where('author_name', 'like', "%{$searchFilter}%")
-                            ->orWhere('text', 'like', "%{$searchFilter}%");
+                            ->orWhere('text', 'like', "%{$searchFilter}%")
+                            ->orWhere('product_name', 'like', "%{$searchFilter}%");
                     });
                 })
                 ->orderByDesc('is_featured')
@@ -111,20 +136,29 @@ class GoogleReviewController extends Controller
 
             $reviews = $reviewsQuery->paginate(12)->withQueryString()->through(function (GoogleReview $rev) {
                 $loc = $rev->location;
+                $bu = $rev->businessUnit ?: $loc?->businessUnit;
+                $photos = $rev->normalizedPhotos();
 
                 return [
                     'id' => $rev->id,
                     'google_review_location_id' => $rev->google_review_location_id,
-                    'location_name' => $loc?->name ?: 'Cabang',
+                    'business_unit_id' => $rev->business_unit_id ?: $loc?->business_unit_id,
+                    'location_name' => $loc?->name ?: ($rev->isManual() ? 'Umum / Online' : 'Cabang'),
                     'location_city' => $loc?->city,
-                    'business_unit_name' => $loc?->businessUnit?->mobile_display_name ?: $loc?->businessUnit?->name,
+                    'business_unit_name' => $bu?->mobile_display_name ?: $bu?->name,
+                    'source' => $rev->source ?: 'google',
+                    'source_label' => $rev->sourceLabel(),
+                    'is_manual' => $rev->isManual(),
+                    'product_name' => $rev->product_name,
                     'author_name' => $rev->author_name,
                     'author_uri' => $rev->author_uri,
                     'author_photo_uri' => $rev->author_photo_uri,
                     'rating' => (int) $rev->rating,
                     'text' => $rev->text,
+                    'photos' => $photos,
                     'relative_publish_time_description' => $rev->relative_publish_time_description,
                     'published_at' => $rev->published_at?->toIso8601String(),
+                    'published_date' => $rev->published_at?->format('Y-m-d'),
                     'published_human' => $rev->published_at?->diffForHumans(),
                     'google_maps_uri' => $rev->google_maps_uri ?: $loc?->resolvedGoogleMapsUri(),
                     'is_visible' => (bool) $rev->is_visible,
@@ -172,21 +206,25 @@ class GoogleReviewController extends Controller
                 'total_branches_count' => $locations->count(),
                 'stored_reviews_count' => $storedReviewsCount,
                 'hidden_reviews_count' => $hiddenReviewsCount,
+                'manual_reviews_count' => $manualReviewsCount,
             ],
             'settings' => $googleReviewService->getSettings(),
             'warehouses' => $warehouses,
             'businessUnitsList' => Schema::hasTable('business_units')
                 ? BusinessUnit::where('is_active', true)->orderBy('id')->get(['id', 'code', 'name', 'mobile_display_name'])
                 : collect(),
+            'sourceOptions' => GoogleReview::SOURCE_LABELS,
             'filters' => [
                 'tab' => $tabFilter,
                 'location_id' => (string) $locationIdFilter,
                 'rating' => (string) $ratingFilter,
                 'visibility' => $visibilityFilter,
+                'source' => $sourceFilter,
                 'search' => $searchFilter,
             ],
             'endpoints' => [
                 'public_url' => url('/api/v1/public/google-reviews'),
+                'public_reviews_url' => url('/api/v1/public/reviews'),
                 'mobile_url' => url('/api/v1/mobile/google-reviews'),
             ],
         ]);
@@ -374,6 +412,179 @@ class GoogleReviewController extends Controller
                 ? 'Ulasan ditandai sebagai Sorotan (tampil paling atas).'
                 : 'Status Sorotan dihapus dari ulasan.',
         ]);
+    }
+
+    public function storeManualReview(
+        Request $request,
+        GoogleReviewService $googleReviewService,
+        BannerImageService $imageService
+    ): RedirectResponse {
+        $validated = $request->validate([
+            'author_name' => 'required|string|max:150',
+            'rating' => 'required|integer|min:1|max:5',
+            'text' => 'required|string|max:2000',
+            'source' => 'required|string|in:' . implode(',', GoogleReview::MANUAL_SOURCES),
+            'product_name' => 'nullable|string|max:180',
+            'google_review_location_id' => 'nullable|integer|exists:google_review_locations,id',
+            'business_unit_id' => 'nullable|integer|exists:business_units,id',
+            'published_at' => 'nullable|date',
+            'is_visible' => 'boolean',
+            'is_featured' => 'boolean',
+            'avatar_file' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'photo_files' => 'nullable|array|max:4',
+            'photo_files.*' => 'image|mimes:jpg,jpeg,png,webp|max:10240',
+        ]);
+
+        $locationId = !empty($validated['google_review_location_id']) ? (int) $validated['google_review_location_id'] : null;
+        $businessUnitId = !empty($validated['business_unit_id']) ? (int) $validated['business_unit_id'] : null;
+
+        if ($businessUnitId === null && $locationId !== null) {
+            $businessUnitId = GoogleReviewLocation::where('id', $locationId)->value('business_unit_id');
+        }
+
+        $avatarUrl = null;
+        if ($request->hasFile('avatar_file')) {
+            $avatarUrl = $imageService->storeCompressed($request->file('avatar_file'), 'public', 'reviews', 'review-avatar');
+        }
+
+        $photoUrls = [];
+        if ($request->hasFile('photo_files')) {
+            foreach ($request->file('photo_files') as $photoFile) {
+                if (count($photoUrls) >= 4) {
+                    break;
+                }
+                $photoUrls[] = $imageService->storeCompressed($photoFile, 'public', 'reviews', 'review');
+            }
+        }
+
+        $publishedAt = !empty($validated['published_at'])
+            ? Carbon::parse($validated['published_at'])
+            : now();
+
+        GoogleReview::create([
+            'google_review_location_id' => $locationId,
+            'business_unit_id' => $businessUnitId,
+            'google_review_id' => 'manual_' . Str::uuid(),
+            'source' => $validated['source'],
+            'product_name' => !empty($validated['product_name']) ? trim($validated['product_name']) : null,
+            'author_name' => trim($validated['author_name']),
+            'author_photo_uri' => $avatarUrl,
+            'rating' => (int) $validated['rating'],
+            'text' => trim($validated['text']),
+            'original_text' => trim($validated['text']),
+            'language_code' => 'id',
+            'published_at' => $publishedAt,
+            'photos' => $photoUrls,
+            'is_visible' => $validated['is_visible'] ?? true,
+            'is_featured' => $validated['is_featured'] ?? false,
+        ]);
+
+        $googleReviewService->bumpCacheVersion();
+
+        return redirect()->back()->with('success', 'Review testimoni manual berhasil ditambahkan & tayang di API publik.');
+    }
+
+    public function updateManualReview(
+        Request $request,
+        GoogleReview $review,
+        GoogleReviewService $googleReviewService,
+        BannerImageService $imageService
+    ): RedirectResponse {
+        if (!$review->isManual()) {
+            return redirect()->back()->with('error', 'Ulasan hasil sinkronisasi Google tidak dapat diedit. Gunakan tombol Sembunyikan jika diperlukan.');
+        }
+
+        $validated = $request->validate([
+            'author_name' => 'required|string|max:150',
+            'rating' => 'required|integer|min:1|max:5',
+            'text' => 'required|string|max:2000',
+            'source' => 'required|string|in:' . implode(',', GoogleReview::MANUAL_SOURCES),
+            'product_name' => 'nullable|string|max:180',
+            'google_review_location_id' => 'nullable|integer|exists:google_review_locations,id',
+            'business_unit_id' => 'nullable|integer|exists:business_units,id',
+            'published_at' => 'nullable|date',
+            'is_visible' => 'boolean',
+            'is_featured' => 'boolean',
+            'avatar_file' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'remove_avatar' => 'boolean',
+            'existing_photos' => 'nullable|array|max:4',
+            'existing_photos.*' => 'string|max:1000',
+            'photo_files' => 'nullable|array|max:4',
+            'photo_files.*' => 'image|mimes:jpg,jpeg,png,webp|max:10240',
+        ]);
+
+        $locationId = !empty($validated['google_review_location_id']) ? (int) $validated['google_review_location_id'] : null;
+        $businessUnitId = !empty($validated['business_unit_id']) ? (int) $validated['business_unit_id'] : null;
+        if ($businessUnitId === null && $locationId !== null) {
+            $businessUnitId = GoogleReviewLocation::where('id', $locationId)->value('business_unit_id');
+        }
+
+        $avatarUrl = $review->author_photo_uri;
+        if (!empty($validated['remove_avatar'])) {
+            $avatarUrl = null;
+        }
+        if ($request->hasFile('avatar_file')) {
+            $avatarUrl = $imageService->storeCompressed($request->file('avatar_file'), 'public', 'reviews', 'review-avatar');
+        }
+
+        $photoUrls = array_values(array_filter(
+            array_map(static fn ($u) => trim((string) $u), $validated['existing_photos'] ?? [])
+        ));
+        if ($request->hasFile('photo_files')) {
+            foreach ($request->file('photo_files') as $photoFile) {
+                if (count($photoUrls) >= 4) {
+                    break;
+                }
+                $photoUrls[] = $imageService->storeCompressed($photoFile, 'public', 'reviews', 'review');
+            }
+        }
+        $photoUrls = array_slice($photoUrls, 0, 4);
+
+        $review->update([
+            'google_review_location_id' => $locationId,
+            'business_unit_id' => $businessUnitId,
+            'source' => $validated['source'],
+            'product_name' => !empty($validated['product_name']) ? trim($validated['product_name']) : null,
+            'author_name' => trim($validated['author_name']),
+            'author_photo_uri' => $avatarUrl,
+            'rating' => (int) $validated['rating'],
+            'text' => trim($validated['text']),
+            'original_text' => trim($validated['text']),
+            'published_at' => !empty($validated['published_at'])
+                ? Carbon::parse($validated['published_at'])
+                : ($review->published_at ?: now()),
+            'photos' => $photoUrls,
+            'is_visible' => $validated['is_visible'] ?? $review->is_visible,
+            'is_featured' => $validated['is_featured'] ?? $review->is_featured,
+        ]);
+
+        $googleReviewService->bumpCacheVersion();
+
+        return redirect()->back()->with('success', 'Review testimoni manual berhasil diperbarui.');
+    }
+
+    public function destroyReview(
+        Request $request,
+        GoogleReview $review,
+        GoogleReviewService $googleReviewService
+    ): RedirectResponse|JsonResponse {
+        if (!$review->isManual()) {
+            $msg = 'Ulasan hasil sinkronisasi Google tidak dapat dihapus (akan tertarik ulang saat sync). Gunakan tombol Sembunyikan.';
+            if ($request->wantsJson() && !$request->header('X-Inertia')) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return redirect()->back()->with('error', $msg);
+        }
+
+        $review->delete();
+        $googleReviewService->bumpCacheVersion();
+
+        $msg = 'Review testimoni manual berhasil dihapus.';
+        if ($request->wantsJson() && !$request->header('X-Inertia')) {
+            return response()->json(['success' => true, 'message' => $msg]);
+        }
+
+        return redirect()->back()->with('success', $msg);
     }
 
     public function saveSettings(Request $request, GoogleReviewService $googleReviewService): RedirectResponse

@@ -673,6 +673,14 @@ class GoogleReviewService
             ? filter_var($filters['with_text_only'], FILTER_VALIDATE_BOOLEAN)
             : false;
 
+        $hasPhotoOnly = array_key_exists('has_photo', $filters) && $filters['has_photo'] !== null
+            ? filter_var($filters['has_photo'], FILTER_VALIDATE_BOOLEAN)
+            : false;
+
+        $rawSource = strtolower(trim((string) ($filters['source'] ?? 'all')));
+        $allowedSources = array_merge(['all', 'manual'], array_keys(GoogleReview::SOURCE_LABELS));
+        $sourceFilter = in_array($rawSource, $allowedSources, true) ? $rawSource : 'all';
+
         $limit = isset($filters['limit']) && is_numeric($filters['limit'])
             ? max(1, min(50, (int) $filters['limit']))
             : 15;
@@ -685,6 +693,8 @@ class GoogleReviewService
             'place_ids' => $placeIds,
             'min_rating' => $minRating,
             'with_text_only' => $withTextOnly,
+            'has_photo' => $hasPhotoOnly,
+            'source' => $sourceFilter,
             'limit' => $limit,
         ];
         ksort($keyPayload);
@@ -697,11 +707,13 @@ class GoogleReviewService
             $placeIds,
             $minRating,
             $withTextOnly,
+            $hasPhotoOnly,
+            $sourceFilter,
             $limit,
             $ttlHours
         ) {
             if ($buFilterActive && empty($buIds)) {
-                return $this->emptyPublicPayload($ttlHours, $minRating, $withTextOnly, $limit);
+                return $this->emptyPublicPayload($ttlHours, $minRating, $withTextOnly, $limit, $sourceFilter, $hasPhotoOnly);
             }
 
             // Lazy sync sekali saja jika ada cabang aktif yang belum pernah tersinkron dan API key tersedia
@@ -742,9 +754,6 @@ class GoogleReviewService
             }
 
             $locations = $locQuery->get();
-            if ($locations->isEmpty()) {
-                return $this->emptyPublicPayload($ttlHours, $minRating, $withTextOnly, $limit);
-            }
 
             $weightedSum = 0.0;
             $weightedCount = 0;
@@ -771,22 +780,73 @@ class GoogleReviewService
                 : (!empty($simpleRatings) ? round(array_sum($simpleRatings) / count($simpleRatings), 2) : 0.0);
 
             $locationIds = $locations->pluck('id')->all();
+            $hasLocationSpecificFilter = !empty($placeIds) || !empty($cities);
+            $hasSourceCol = Schema::hasColumn('google_reviews', 'source');
+            $hasBuCol = Schema::hasColumn('google_reviews', 'business_unit_id');
+            $hasPhotosCol = Schema::hasColumn('google_reviews', 'photos');
 
-            $reviews = GoogleReview::query()
-                ->with([
+            if ($hasLocationSpecificFilter && empty($locationIds)) {
+                $reviews = collect();
+                $manualReviewsCount = 0;
+            } else {
+                $baseScopeQuery = GoogleReview::query()
+                    ->visible()
+                    ->where(function ($q) use ($hasLocationSpecificFilter, $locationIds, $buFilterActive, $buIds, $hasBuCol) {
+                        if ($hasLocationSpecificFilter) {
+                            $q->whereIn('google_review_location_id', $locationIds);
+                        } elseif ($buFilterActive) {
+                            if ($hasBuCol) {
+                                $q->whereIn('business_unit_id', $buIds);
+                                if (!empty($locationIds)) {
+                                    $q->orWhereIn('google_review_location_id', $locationIds);
+                                }
+                            } elseif (!empty($locationIds)) {
+                                $q->whereIn('google_review_location_id', $locationIds);
+                            } else {
+                                $q->whereRaw('1 = 0');
+                            }
+                        } else {
+                            $q->whereNull('google_review_location_id');
+                            if (!empty($locationIds)) {
+                                $q->orWhereIn('google_review_location_id', $locationIds);
+                            }
+                        }
+                    });
+
+                $manualReviewsCount = $hasSourceCol
+                    ? (clone $baseScopeQuery)->where('source', '!=', 'google')->count()
+                    : 0;
+
+                $withRelations = [
                     'location:id,name,city,place_id,google_maps_uri,write_review_uri,business_unit_id',
                     'location.businessUnit:id,code,name,mobile_display_name',
-                ])
-                ->whereIn('google_review_location_id', $locationIds)
-                ->visible()
-                ->where('rating', '>=', $minRating)
-                ->when($withTextOnly, fn ($q) => $q->withText())
-                ->orderByDesc('is_featured')
-                ->orderByDesc('published_at')
-                ->orderByDesc('rating')
-                ->orderByDesc('id')
-                ->limit($limit)
-                ->get();
+                ];
+                if ($hasBuCol) {
+                    $withRelations[] = 'businessUnit:id,code,name,mobile_display_name';
+                }
+
+                $reviews = (clone $baseScopeQuery)
+                    ->with($withRelations)
+                    ->where('rating', '>=', $minRating)
+                    ->when($withTextOnly, fn ($q) => $q->withText())
+                    ->when($hasSourceCol && $sourceFilter === 'google', fn ($q) => $q->where('source', 'google'))
+                    ->when($hasSourceCol && $sourceFilter === 'manual', fn ($q) => $q->where('source', '!=', 'google'))
+                    ->when(
+                        $hasSourceCol && !in_array($sourceFilter, ['all', 'google', 'manual'], true),
+                        fn ($q) => $q->where('source', $sourceFilter)
+                    )
+                    ->when($hasPhotosCol && $hasPhotoOnly, function ($q) {
+                        $q->whereNotNull('photos')
+                            ->where('photos', '!=', '[]')
+                            ->where('photos', '!=', '');
+                    })
+                    ->orderByDesc('is_featured')
+                    ->orderByDesc('published_at')
+                    ->orderByDesc('rating')
+                    ->orderByDesc('id')
+                    ->limit($limit)
+                    ->get();
+            }
 
             $branchesData = $locations->map(fn (GoogleReviewLocation $loc) => [
                 'id' => $loc->id,
@@ -807,19 +867,28 @@ class GoogleReviewService
 
             $reviewsData = $reviews->map(function (GoogleReview $rev) {
                 $loc = $rev->location;
+                $bu = $rev->businessUnit ?: $loc?->businessUnit;
+                $photos = $rev->normalizedPhotos();
 
                 return [
                     'id' => $rev->id,
                     'location_id' => $rev->google_review_location_id,
                     'branch_name' => $loc?->name,
                     'branch_city' => $loc?->city,
-                    'business_unit_id' => $loc?->business_unit_id,
-                    'business_unit_code' => $loc?->businessUnit?->code,
+                    'business_unit_id' => $rev->business_unit_id ?: $loc?->business_unit_id,
+                    'business_unit_code' => $bu?->code,
+                    'business_unit_name' => $bu?->mobile_display_name ?: $bu?->name,
+                    'source' => $rev->source ?: 'google',
+                    'source_label' => $rev->sourceLabel(),
+                    'is_manual' => $rev->isManual(),
+                    'product_name' => $rev->product_name,
                     'author_name' => $rev->author_name,
                     'author_uri' => $rev->author_uri,
                     'author_photo_uri' => $rev->author_photo_uri,
                     'rating' => (int) $rev->rating,
                     'text' => $rev->text,
+                    'photos' => $photos,
+                    'photo_count' => count($photos),
                     'relative_time' => $rev->relative_publish_time_description,
                     'published_at' => $rev->published_at?->toIso8601String(),
                     'is_featured' => (bool) $rev->is_featured,
@@ -833,6 +902,7 @@ class GoogleReviewService
                 'summary' => [
                     'average_rating' => $averageRating,
                     'total_reviews' => $totalReviews,
+                    'manual_reviews_count' => $manualReviewsCount,
                     'total_branches' => $locations->count(),
                     'last_synced_at' => $latestSyncedAt?->toIso8601String(),
                 ],
@@ -845,6 +915,8 @@ class GoogleReviewService
                     'filters' => [
                         'min_rating' => $minRating,
                         'with_text_only' => $withTextOnly,
+                        'has_photo' => $hasPhotoOnly,
+                        'source' => $sourceFilter,
                         'limit' => $limit,
                     ],
                 ],
@@ -855,14 +927,21 @@ class GoogleReviewService
     /**
      * @return array<string, mixed>
      */
-    private function emptyPublicPayload(int $ttlHours, int $minRating, bool $withTextOnly, int $limit): array
-    {
+    private function emptyPublicPayload(
+        int $ttlHours,
+        int $minRating,
+        bool $withTextOnly,
+        int $limit,
+        string $sourceFilter = 'all',
+        bool $hasPhotoOnly = false
+    ): array {
         return [
             'status' => 'success',
             'success' => true,
             'summary' => [
                 'average_rating' => 0.0,
                 'total_reviews' => 0,
+                'manual_reviews_count' => 0,
                 'total_branches' => 0,
                 'last_synced_at' => null,
             ],
@@ -875,6 +954,8 @@ class GoogleReviewService
                 'filters' => [
                     'min_rating' => $minRating,
                     'with_text_only' => $withTextOnly,
+                    'has_photo' => $hasPhotoOnly,
+                    'source' => $sourceFilter,
                     'limit' => $limit,
                 ],
             ],

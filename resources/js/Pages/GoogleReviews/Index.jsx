@@ -16,6 +16,7 @@ import {
     Eye,
     Filter,
     Globe,
+    Image as ImageIcon,
     Info,
     Loader2,
     MapPin,
@@ -28,7 +29,9 @@ import {
     ShieldCheck,
     Sparkles,
     Store,
+    Tag,
     Trash2,
+    Upload,
     X,
 } from 'lucide-react';
 
@@ -94,6 +97,27 @@ function createEmptyLocationForm(hasApiKey = false) {
     };
 }
 
+function createEmptyManualReviewForm() {
+    return {
+        id: null,
+        author_name: '',
+        rating: 5,
+        source: 'whatsapp',
+        product_name: '',
+        business_unit_id: '',
+        google_review_location_id: '',
+        published_at: new Date().toISOString().slice(0, 10),
+        text: '',
+        is_visible: true,
+        is_featured: false,
+        existing_avatar: null,
+        remove_avatar: false,
+        avatar_file: null,
+        existing_photos: [],
+        photo_files: [],
+    };
+}
+
 export default function GoogleReviewsIndex({
     locations = [],
     reviews = { data: [] },
@@ -101,6 +125,7 @@ export default function GoogleReviewsIndex({
     settings = {},
     warehouses = [],
     businessUnitsList = [],
+    sourceOptions = {},
     filters = {},
     endpoints = {},
 }) {
@@ -132,7 +157,30 @@ export default function GoogleReviewsIndex({
     const [reviewLocationId, setReviewLocationId] = useState(filters?.location_id || '');
     const [reviewRating, setReviewRating] = useState(filters?.rating || '');
     const [reviewVisibility, setReviewVisibility] = useState(filters?.visibility || 'all');
+    const [reviewSource, setReviewSource] = useState(filters?.source || 'all');
     const [reviewSearch, setReviewSearch] = useState(filters?.search || '');
+
+    // Manual Review Modal
+    const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+    const [manualForm, setManualForm] = useState(() => createEmptyManualReviewForm());
+    const [manualErrors, setManualErrors] = useState({});
+    const [isSavingManual, setIsSavingManual] = useState(false);
+    const [deletingReviewId, setDeletingReviewId] = useState(null);
+    const [lightboxUrl, setLightboxUrl] = useState(null);
+
+    const manualSourceEntries = useMemo(() => {
+        const defaults = {
+            manual: 'Testimoni Pelanggan',
+            whatsapp: 'Testimoni WhatsApp',
+            instagram: 'Testimoni Instagram',
+            tiktok: 'Testimoni TikTok',
+            tokopedia: 'Ulasan Tokopedia',
+            shopee: 'Ulasan Shopee',
+            store_visit: 'Foto Serah Terima Toko',
+        };
+        const merged = Object.keys(sourceOptions || {}).length > 0 ? sourceOptions : defaults;
+        return Object.entries(merged).filter(([k]) => k !== 'google');
+    }, [sourceOptions]);
 
     // Settings Form
     const [settingsForm, setSettingsForm] = useState({
@@ -297,13 +345,20 @@ export default function GoogleReviewsIndex({
             location_id: reviewLocationId,
             rating: reviewRating,
             visibility: reviewVisibility,
+            source: reviewSource,
             search: reviewSearch,
             ...overrides,
         };
 
         const query = {};
         Object.entries(next).forEach(([k, v]) => {
-            if (v !== '' && v !== null && v !== undefined && !(k === 'visibility' && v === 'all')) {
+            if (
+                v !== '' &&
+                v !== null &&
+                v !== undefined &&
+                !(k === 'visibility' && v === 'all') &&
+                !(k === 'source' && v === 'all')
+            ) {
                 query[k] = v;
             }
         });
@@ -313,6 +368,126 @@ export default function GoogleReviewsIndex({
             preserveState: true,
             preserveScroll: true,
             replace: true,
+        });
+    };
+
+    const openCreateManualReviewModal = () => {
+        setManualErrors({});
+        setManualForm(createEmptyManualReviewForm());
+        setIsManualModalOpen(true);
+    };
+
+    const openEditManualReviewModal = (rev) => {
+        setManualErrors({});
+        setManualForm({
+            id: rev.id,
+            author_name: rev.author_name || '',
+            rating: Number(rev.rating || 5),
+            source: rev.source && rev.source !== 'google' ? rev.source : 'manual',
+            product_name: rev.product_name || '',
+            business_unit_id: rev.business_unit_id ? String(rev.business_unit_id) : '',
+            google_review_location_id: rev.google_review_location_id ? String(rev.google_review_location_id) : '',
+            published_at: rev.published_date || new Date().toISOString().slice(0, 10),
+            text: rev.text || '',
+            is_visible: Boolean(rev.is_visible),
+            is_featured: Boolean(rev.is_featured),
+            existing_avatar: rev.author_photo_uri || null,
+            remove_avatar: false,
+            avatar_file: null,
+            existing_photos: Array.isArray(rev.photos) ? [...rev.photos] : [],
+            photo_files: [],
+        });
+        setIsManualModalOpen(true);
+    };
+
+    const handleAddManualPhotos = (fileList) => {
+        const incoming = Array.from(fileList || []).filter((f) => f && f.type?.startsWith('image/'));
+        if (incoming.length === 0) return;
+
+        setManualForm((prev) => {
+            const remaining = Math.max(0, 4 - prev.existing_photos.length - prev.photo_files.length);
+            if (remaining === 0) {
+                showToast('Maksimal 4 foto testimoni per review.', 'error');
+                return prev;
+            }
+            return {
+                ...prev,
+                photo_files: [...prev.photo_files, ...incoming.slice(0, remaining)],
+            };
+        });
+    };
+
+    const handleSubmitManualReview = (e) => {
+        e.preventDefault();
+        if (isSavingManual) return;
+
+        setIsSavingManual(true);
+        setManualErrors({});
+
+        const formData = new FormData();
+        formData.append('author_name', manualForm.author_name || '');
+        formData.append('rating', String(manualForm.rating || 5));
+        formData.append('source', manualForm.source || 'whatsapp');
+        formData.append('product_name', manualForm.product_name || '');
+        if (manualForm.business_unit_id) {
+            formData.append('business_unit_id', manualForm.business_unit_id);
+        }
+        if (manualForm.google_review_location_id) {
+            formData.append('google_review_location_id', manualForm.google_review_location_id);
+        }
+        if (manualForm.published_at) {
+            formData.append('published_at', manualForm.published_at);
+        }
+        formData.append('text', manualForm.text || '');
+        formData.append('is_visible', manualForm.is_visible ? '1' : '0');
+        formData.append('is_featured', manualForm.is_featured ? '1' : '0');
+
+        if (manualForm.avatar_file) {
+            formData.append('avatar_file', manualForm.avatar_file);
+        }
+        if (manualForm.id && manualForm.remove_avatar) {
+            formData.append('remove_avatar', '1');
+        }
+        if (manualForm.id) {
+            manualForm.existing_photos.forEach((url, idx) => {
+                formData.append(`existing_photos[${idx}]`, url);
+            });
+        }
+        manualForm.photo_files.forEach((file, idx) => {
+            formData.append(`photo_files[${idx}]`, file);
+        });
+
+        const url = manualForm.id
+            ? `/crm/google-reviews/reviews/${manualForm.id}`
+            : '/crm/google-reviews/reviews';
+
+        router.post(url, formData, {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                setIsSavingManual(false);
+                setIsManualModalOpen(false);
+                setActiveTab('reviews');
+            },
+            onError: (errors) => {
+                setManualErrors(errors || {});
+                setIsSavingManual(false);
+            },
+        });
+    };
+
+    const handleDeleteManualReview = (rev) => {
+        if (deletingReviewId) return;
+        if (
+            typeof window !== 'undefined' &&
+            !window.confirm(`Hapus testimoni manual dari "${rev.author_name}"?`)
+        ) {
+            return;
+        }
+        setDeletingReviewId(rev.id);
+        router.delete(`/crm/google-reviews/reviews/${rev.id}`, {
+            preserveScroll: true,
+            onFinish: () => setDeletingReviewId(null),
         });
     };
 
@@ -460,6 +635,15 @@ export default function GoogleReviewsIndex({
 
                             <button
                                 type="button"
+                                onClick={openCreateManualReviewModal}
+                                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#8E6930] hover:bg-[#775726] text-white font-semibold text-xs sm:text-sm shadow-xs transition-all"
+                            >
+                                <Plus className="w-4 h-4" />
+                                <span>Tambah Review Manual</span>
+                            </button>
+
+                            <button
+                                type="button"
                                 onClick={openCreateLocationModal}
                                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#2C333F] hover:bg-[#1F242D] text-[#FAF9F6] font-semibold text-xs sm:text-sm shadow-xs transition-all"
                             >
@@ -586,7 +770,7 @@ export default function GoogleReviewsIndex({
                             </span>
                         </div>
                         <p className="mt-1.5 text-xs text-[#6E747F]">
-                            Maks. 5 ulasan terbaru per tarikan/cabang
+                            {summary?.manual_reviews_count ?? 0} testimoni manual · sisanya sync Google
                         </p>
                     </div>
                 </div>
@@ -807,8 +991,8 @@ export default function GoogleReviewsIndex({
                 {/* ─── TAB 2: REVIEW CURATION ─── */}
                 {activeTab === 'reviews' && (
                     <div className="space-y-4">
-                        {/* Filter Bar */}
-                        <div className="bg-white rounded-2xl border border-[#EAE6DF] p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                        {/* Filter Bar + Add Manual Button */}
+                        <div className="bg-white rounded-2xl border border-[#EAE6DF] p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
                             <div className="relative lg:col-span-2">
                                 <Search className="w-4 h-4 text-[#8B867A] absolute left-3 top-1/2 -translate-y-1/2" />
                                 <input
@@ -818,10 +1002,28 @@ export default function GoogleReviewsIndex({
                                     onKeyDown={(e) => {
                                         if (e.key === 'Enter') applyReviewFilters();
                                     }}
-                                    placeholder="Cari nama reviewer atau isi ulasan..."
+                                    placeholder="Cari nama reviewer, produk, atau isi ulasan..."
                                     className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#2B2A26] focus:outline-none focus:border-[#455A7C]"
                                 />
                             </div>
+
+                            <select
+                                value={reviewSource}
+                                onChange={(e) => {
+                                    setReviewSource(e.target.value);
+                                    applyReviewFilters({ source: e.target.value });
+                                }}
+                                className="px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#2B2A26] focus:outline-none focus:border-[#455A7C]"
+                            >
+                                <option value="all">Semua Sumber</option>
+                                <option value="google">Google Maps (Sync)</option>
+                                <option value="manual">Manual Marketing</option>
+                                {manualSourceEntries.map(([val, label]) => (
+                                    <option key={val} value={val}>
+                                        {label}
+                                    </option>
+                                ))}
+                            </select>
 
                             <select
                                 value={reviewLocationId}
@@ -862,7 +1064,7 @@ export default function GoogleReviewsIndex({
                                         setReviewVisibility(e.target.value);
                                         applyReviewFilters({ visibility: e.target.value });
                                     }}
-                                    className="flex-1 px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#2B2A26] focus:outline-none focus:border-[#455A7C]"
+                                    className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#2B2A26] focus:outline-none focus:border-[#455A7C]"
                                 >
                                     <option value="all">Semua Status</option>
                                     <option value="visible">Ditampilkan</option>
@@ -873,7 +1075,7 @@ export default function GoogleReviewsIndex({
                                 <button
                                     type="button"
                                     onClick={() => applyReviewFilters()}
-                                    className="p-2 rounded-xl bg-[#2C333F] text-white hover:bg-[#1F242D]"
+                                    className="p-2 rounded-xl bg-[#2C333F] text-white hover:bg-[#1F242D] shrink-0"
                                     title="Terapkan Filter"
                                 >
                                     <Filter className="w-4 h-4" />
@@ -932,6 +1134,13 @@ export default function GoogleReviewsIndex({
                                                 </div>
 
                                                 <div className="flex flex-col items-end gap-1 shrink-0">
+                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                                        rev.is_manual
+                                                            ? 'bg-[#EEF2FA] text-[#354E78] border-[#CFD9EE]'
+                                                            : 'bg-[#F5F4F0] text-[#55534B] border-[#E2DFD5]'
+                                                    }`}>
+                                                        {rev.source_label || 'Google Maps'}
+                                                    </span>
                                                     <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F5F4F0] text-[#55534B] border border-[#E2DFD5]">
                                                         {rev.location_name}
                                                     </span>
@@ -943,6 +1152,13 @@ export default function GoogleReviewsIndex({
                                                 </div>
                                             </div>
 
+                                            {rev.product_name && (
+                                                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F7F6F2] border border-[#E5E0D5] text-[11px] font-semibold text-[#35373C]">
+                                                    <Tag className="w-3 h-3 text-[#8E6930]" />
+                                                    <span>{rev.product_name}</span>
+                                                </div>
+                                            )}
+
                                             <p className="text-xs sm:text-sm text-[#35373C] leading-relaxed whitespace-pre-line">
                                                 {rev.text ? rev.text : (
                                                     <span className="italic text-[#8B867A]">
@@ -950,6 +1166,25 @@ export default function GoogleReviewsIndex({
                                                     </span>
                                                 )}
                                             </p>
+
+                                            {Array.isArray(rev.photos) && rev.photos.length > 0 && (
+                                                <div className="flex flex-wrap gap-2 pt-1">
+                                                    {rev.photos.map((photoUrl, pIdx) => (
+                                                        <button
+                                                            key={`${rev.id}-photo-${pIdx}`}
+                                                            type="button"
+                                                            onClick={() => setLightboxUrl(photoUrl)}
+                                                            className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border border-[#E6E3DA] hover:border-[#455A7C] transition-all shrink-0"
+                                                        >
+                                                            <img
+                                                                src={photoUrl}
+                                                                alt={`Foto testimoni ${rev.author_name} ${pIdx + 1}`}
+                                                                className="w-full h-full object-cover"
+                                                            />
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
                                         </div>
 
                                         <div className="pt-3 border-t border-[#EAE6DF] flex flex-wrap items-center justify-between gap-2">
@@ -983,17 +1218,41 @@ export default function GoogleReviewsIndex({
                                                 </button>
                                             </div>
 
-                                            {rev.google_maps_uri && (
-                                                <a
-                                                    href={rev.google_maps_uri}
-                                                    target="_blank"
-                                                    rel="noreferrer"
-                                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#455A7C] hover:underline"
-                                                >
-                                                    <span>Sumber Google</span>
-                                                    <ExternalLink className="w-3 h-3" />
-                                                </a>
-                                            )}
+                                            <div className="flex items-center gap-1.5">
+                                                {rev.is_manual ? (
+                                                    <>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openEditManualReviewModal(rev)}
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E2DFD5] text-xs font-semibold text-[#35373C] hover:bg-[#F5F4F0]"
+                                                        >
+                                                            <Edit3 className="w-3.5 h-3.5" />
+                                                            <span>Edit</span>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteManualReview(rev)}
+                                                            disabled={deletingReviewId === rev.id}
+                                                            className="inline-flex items-center justify-center p-1.5 rounded-lg text-[#9A3F30] hover:bg-[#FDF4F2] border border-transparent hover:border-[#E8C5BD] disabled:opacity-50"
+                                                            title="Hapus Testimoni Manual"
+                                                        >
+                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    </>
+                                                ) : (
+                                                    rev.google_maps_uri && (
+                                                        <a
+                                                            href={rev.google_maps_uri}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#455A7C] hover:underline"
+                                                        >
+                                                            <span>Sumber Google</span>
+                                                            <ExternalLink className="w-3 h-3" />
+                                                        </a>
+                                                    )
+                                                )}
+                                            </div>
                                         </div>
                                     </div>
                                 ))}
@@ -1429,6 +1688,375 @@ export default function GoogleReviewsIndex({
                             </div>
                         </form>
                     </div>
+                </div>
+            )}
+
+            {/* ─── MODAL: TAMBAH / EDIT REVIEW TESTIMONI MANUAL ─── */}
+            {isManualModalOpen && (
+                <div className="fixed inset-0 z-50 bg-[#1F242D]/50 backdrop-blur-[2px] overflow-y-auto p-4 flex items-start sm:items-center justify-center">
+                    <div className="bg-white w-full max-w-xl my-auto max-h-[90vh] flex flex-col rounded-2xl border border-[#E6E3DA] shadow-2xl overflow-hidden">
+                        <div className="px-5 py-4 border-b border-[#EAE6DF] bg-[#FCFBF8] flex items-center justify-between gap-3 shrink-0">
+                            <div>
+                                <h3 className="text-sm font-bold text-[#1F242D]">
+                                    {manualForm.id ? 'Edit Review Testimoni Manual' : 'Tambah Review Testimoni Manual'}
+                                </h3>
+                                <p className="text-[11px] text-[#6B685E] mt-0.5">
+                                    Foto otomatis dikompres WebP &amp; langsung tampil di API publik.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsManualModalOpen(false)}
+                                className="p-1.5 rounded-lg text-[#6B685E] hover:bg-[#F0EFEA]"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSubmitManualReview} className="overflow-y-auto p-5 space-y-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="space-y-1">
+                                    <label className="block text-xs font-bold text-[#2B2A26]">
+                                        Nama Pelanggan <span className="text-[#9A3F30]">*</span>
+                                    </label>
+                                    <input
+                                        type="text"
+                                        required
+                                        maxLength={150}
+                                        value={manualForm.author_name}
+                                        onChange={(e) => setManualForm((prev) => ({ ...prev, author_name: e.target.value }))}
+                                        placeholder="cth: Rizky Pratama"
+                                        className="w-full px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#1F242D]"
+                                    />
+                                    {manualErrors.author_name && (
+                                        <p className="text-[11px] text-[#9A3F30]">{manualErrors.author_name}</p>
+                                    )}
+                                </div>
+
+                                <div className="space-y-1">
+                                    <label className="block text-xs font-bold text-[#2B2A26]">
+                                        Sumber Testimoni <span className="text-[#9A3F30]">*</span>
+                                    </label>
+                                    <select
+                                        value={manualForm.source}
+                                        onChange={(e) => setManualForm((prev) => ({ ...prev, source: e.target.value }))}
+                                        className="w-full px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#1F242D]"
+                                    >
+                                        {manualSourceEntries.map(([val, label]) => (
+                                            <option key={val} value={val}>
+                                                {label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    {manualErrors.source && (
+                                        <p className="text-[11px] text-[#9A3F30]">{manualErrors.source}</p>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Rating Bintang */}
+                            <div className="space-y-1">
+                                <label className="block text-xs font-bold text-[#2B2A26]">
+                                    Rating Bintang <span className="text-[#9A3F30]">*</span>
+                                </label>
+                                <div className="flex items-center gap-1.5">
+                                    {[1, 2, 3, 4, 5].map((star) => (
+                                        <button
+                                            key={star}
+                                            type="button"
+                                            onClick={() => setManualForm((prev) => ({ ...prev, rating: star }))}
+                                            className="p-1 rounded-lg hover:bg-[#FAF5EB] transition-colors"
+                                            aria-label={`${star} Bintang`}
+                                        >
+                                            <StarSvg filled={star <= manualForm.rating} className="w-6 h-6" />
+                                        </button>
+                                    ))}
+                                    <span className="ml-2 text-xs font-bold text-[#8E6930]">
+                                        {manualForm.rating} / 5
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="space-y-1">
+                                    <label className="block text-xs font-bold text-[#2B2A26]">
+                                        Produk Dibeli (Opsional)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        maxLength={180}
+                                        value={manualForm.product_name}
+                                        onChange={(e) => setManualForm((prev) => ({ ...prev, product_name: e.target.value }))}
+                                        placeholder="cth: iPhone 15 Pro Max 256GB"
+                                        className="w-full px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#1F242D]"
+                                    />
+                                </div>
+
+                                <div className="space-y-1">
+                                    <label className="block text-xs font-bold text-[#2B2A26]">
+                                        Tanggal Ulasan
+                                    </label>
+                                    <input
+                                        type="date"
+                                        value={manualForm.published_at}
+                                        onChange={(e) => setManualForm((prev) => ({ ...prev, published_at: e.target.value }))}
+                                        className="w-full px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#1F242D]"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="space-y-1">
+                                    <label className="block text-xs font-bold text-[#2B2A26]">
+                                        Unit Bisnis (Opsional)
+                                    </label>
+                                    <select
+                                        value={manualForm.business_unit_id}
+                                        onChange={(e) => setManualForm((prev) => ({ ...prev, business_unit_id: e.target.value }))}
+                                        className="w-full px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#1F242D]"
+                                    >
+                                        <option value="">Umum / Semua Toko</option>
+                                        {buOptions.map((bu) => (
+                                            <option key={bu.id} value={bu.id}>
+                                                {bu.mobile_display_name || bu.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div className="space-y-1">
+                                    <label className="block text-xs font-bold text-[#2B2A26]">
+                                        Cabang (Opsional)
+                                    </label>
+                                    <select
+                                        value={manualForm.google_review_location_id}
+                                        onChange={(e) =>
+                                            setManualForm((prev) => ({ ...prev, google_review_location_id: e.target.value }))
+                                        }
+                                        className="w-full px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#1F242D]"
+                                    >
+                                        <option value="">Tidak spesifik / Online</option>
+                                        {locationList.map((loc) => (
+                                            <option key={loc.id} value={loc.id}>
+                                                {loc.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div className="space-y-1">
+                                <label className="block text-xs font-bold text-[#2B2A26]">
+                                    Isi Testimoni <span className="text-[#9A3F30]">*</span>
+                                </label>
+                                <textarea
+                                    required
+                                    rows={4}
+                                    maxLength={2000}
+                                    value={manualForm.text}
+                                    onChange={(e) => setManualForm((prev) => ({ ...prev, text: e.target.value }))}
+                                    placeholder="Tulis kutipan testimoni pelanggan..."
+                                    className="w-full px-3 py-2 rounded-xl border border-[#E2DFD5] bg-[#FCFBF8] text-xs text-[#1F242D] leading-relaxed"
+                                />
+                                {manualErrors.text && (
+                                    <p className="text-[11px] text-[#9A3F30]">{manualErrors.text}</p>
+                                )}
+                            </div>
+
+                            {/* Upload Foto Testimoni (Maks 4) */}
+                            <div className="space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <label className="block text-xs font-bold text-[#2B2A26]">
+                                        Foto Testimoni (Maks. 4 gambar)
+                                    </label>
+                                    <span className="text-[11px] text-[#7C818B]">
+                                        {manualForm.existing_photos.length + manualForm.photo_files.length} / 4 foto
+                                    </span>
+                                </div>
+
+                                <div className="flex flex-wrap gap-2">
+                                    {manualForm.existing_photos.map((url, idx) => (
+                                        <div key={`ex-${idx}`} className="relative w-20 h-20 rounded-xl overflow-hidden border border-[#E2DFD5]">
+                                            <img src={url} alt="" className="w-full h-full object-cover" />
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setManualForm((prev) => ({
+                                                        ...prev,
+                                                        existing_photos: prev.existing_photos.filter((_, i) => i !== idx),
+                                                    }))
+                                                }
+                                                className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-sm"
+                                            >
+                                                <X className="w-3 h-3" />
+                                            </button>
+                                        </div>
+                                    ))}
+
+                                    {manualForm.photo_files.map((file, idx) => (
+                                        <div key={`new-${idx}`} className="relative w-20 h-20 rounded-xl overflow-hidden border border-indigo-300">
+                                            <img
+                                                src={URL.createObjectURL(file)}
+                                                alt=""
+                                                className="w-full h-full object-cover"
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setManualForm((prev) => ({
+                                                        ...prev,
+                                                        photo_files: prev.photo_files.filter((_, i) => i !== idx),
+                                                    }))
+                                                }
+                                                className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-sm"
+                                            >
+                                                <X className="w-3 h-3" />
+                                            </button>
+                                        </div>
+                                    ))}
+
+                                    {manualForm.existing_photos.length + manualForm.photo_files.length < 4 && (
+                                        <label className="w-20 h-20 rounded-xl border-2 border-dashed border-[#D5CFC3] hover:border-[#455A7C] bg-[#FCFBF8] flex flex-col items-center justify-center gap-1 cursor-pointer text-[#6B685E] hover:text-[#2C333F] transition-colors">
+                                            <Upload className="w-4 h-4" />
+                                            <span className="text-[10px] font-semibold">Upload</span>
+                                            <input
+                                                type="file"
+                                                multiple
+                                                accept="image/jpeg,image/png,image/webp"
+                                                className="hidden"
+                                                onChange={(e) => {
+                                                    handleAddManualPhotos(e.target.files);
+                                                    e.target.value = '';
+                                                }}
+                                            />
+                                        </label>
+                                    )}
+                                </div>
+                                {manualErrors.photo_files && (
+                                    <p className="text-[11px] text-[#9A3F30]">{manualErrors.photo_files}</p>
+                                )}
+                            </div>
+
+                            {/* Avatar Opsional */}
+                            <div className="space-y-1.5">
+                                <label className="block text-xs font-bold text-[#2B2A26]">
+                                    Foto Profil / Avatar Pelanggan (Opsional)
+                                </label>
+                                <div className="flex items-center gap-3">
+                                    {(manualForm.avatar_file || (manualForm.existing_avatar && !manualForm.remove_avatar)) ? (
+                                        <img
+                                            src={
+                                                manualForm.avatar_file
+                                                    ? URL.createObjectURL(manualForm.avatar_file)
+                                                    : manualForm.existing_avatar
+                                            }
+                                            alt=""
+                                            className="w-10 h-10 rounded-full object-cover border border-[#E2DFD5]"
+                                        />
+                                    ) : (
+                                        <div className="w-10 h-10 rounded-full bg-[#ECEFF5] text-[#455A7C] flex items-center justify-center font-bold text-sm">
+                                            {(manualForm.author_name || 'P').slice(0, 1).toUpperCase()}
+                                        </div>
+                                    )}
+
+                                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2DFD5] bg-[#FCFBF8] hover:bg-[#F5F4F0] text-xs font-semibold text-[#35373C] cursor-pointer">
+                                        <ImageIcon className="w-3.5 h-3.5" />
+                                        <span>Pilih Avatar</span>
+                                        <input
+                                            type="file"
+                                            accept="image/jpeg,image/png,image/webp"
+                                            className="hidden"
+                                            onChange={(e) => {
+                                                const f = e.target.files?.[0];
+                                                if (f) {
+                                                    setManualForm((prev) => ({
+                                                        ...prev,
+                                                        avatar_file: f,
+                                                        remove_avatar: false,
+                                                    }));
+                                                }
+                                                e.target.value = '';
+                                            }}
+                                        />
+                                    </label>
+
+                                    {(manualForm.avatar_file || (manualForm.existing_avatar && !manualForm.remove_avatar)) && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setManualForm((prev) => ({
+                                                    ...prev,
+                                                    avatar_file: null,
+                                                    remove_avatar: true,
+                                                }))
+                                            }
+                                            className="text-xs font-semibold text-[#9A3F30] hover:underline"
+                                        >
+                                            Hapus
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-5 pt-1">
+                                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#2B2A26] cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={manualForm.is_visible}
+                                        onChange={(e) =>
+                                            setManualForm((prev) => ({ ...prev, is_visible: e.target.checked }))
+                                        }
+                                        className="rounded border-[#DBD7CC]"
+                                    />
+                                    <span>Tampilkan di Web / API Publik</span>
+                                </label>
+
+                                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#8E6930] cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={manualForm.is_featured}
+                                        onChange={(e) =>
+                                            setManualForm((prev) => ({ ...prev, is_featured: e.target.checked }))
+                                        }
+                                        className="rounded border-[#EADBC0]"
+                                    />
+                                    <span>Jadikan Sorotan (Tampil Paling Atas)</span>
+                                </label>
+                            </div>
+
+                            <div className="pt-3 border-t border-[#EAE6DF] flex items-center justify-end gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsManualModalOpen(false)}
+                                    className="px-4 py-2 rounded-xl border border-[#E2DFD5] text-xs font-semibold text-[#5E646F] hover:bg-[#F5F4F0]"
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={isSavingManual}
+                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2C333F] hover:bg-[#1F242D] text-white text-xs font-semibold disabled:opacity-60"
+                                >
+                                    {isSavingManual && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                    <span>{manualForm.id ? 'Simpan Perubahan' : 'Simpan Testimoni'}</span>
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Lightbox Preview Foto Testimoni */}
+            {lightboxUrl && (
+                <div
+                    onClick={() => setLightboxUrl(null)}
+                    className="fixed inset-0 z-[60] bg-black/80 p-4 flex items-center justify-center cursor-zoom-out"
+                >
+                    <img
+                        src={lightboxUrl}
+                        alt="Preview testimoni"
+                        className="max-w-full max-h-[90vh] rounded-2xl shadow-2xl object-contain"
+                    />
                 </div>
             )}
         </EcommerceLayout>

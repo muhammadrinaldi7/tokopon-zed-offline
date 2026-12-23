@@ -16,14 +16,18 @@ class BannerImageService
     /**
      * Kompres dan simpan gambar banner ke disk storage secara proporsional (tanpa crop).
      */
-    public function storeCompressed(UploadedFile $file, string $defaultDisk = 'public'): string
-    {
+    public function storeCompressed(
+        UploadedFile $file,
+        string $defaultDisk = 'public',
+        string $directory = 'banners',
+        string $prefix = 'banner'
+    ): string {
         $diskName = config('media-library.disk_name', $defaultDisk);
         $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
 
         // SVG & GIF (termasuk animasi) disimpan langsung tanpa re-encode raster
         if (in_array($ext, ['svg', 'gif'], true)) {
-            return $this->storeRaw($file, $diskName, $ext);
+            return $this->storeRaw($file, $diskName, $ext, $directory, $prefix);
         }
 
         $realPath = $file->getRealPath();
@@ -33,17 +37,17 @@ class BannerImageService
             !extension_loaded('gd') ||
             !function_exists('imagecreatefromstring')
         ) {
-            return $this->storeRaw($file, $diskName, $ext);
+            return $this->storeRaw($file, $diskName, $ext, $directory, $prefix);
         }
 
         $rawBytes = @file_get_contents($realPath);
         if ($rawBytes === false) {
-            return $this->storeRaw($file, $diskName, $ext);
+            return $this->storeRaw($file, $diskName, $ext, $directory, $prefix);
         }
 
         $src = @imagecreatefromstring($rawBytes);
         if (!$src) {
-            return $this->storeRaw($file, $diskName, $ext);
+            return $this->storeRaw($file, $diskName, $ext, $directory, $prefix);
         }
 
         $dst = null;
@@ -67,7 +71,7 @@ class BannerImageService
             if ($scale < 1.0) {
                 $dst = imagecreatetruecolor($targetW, $targetH);
                 if (!$dst) {
-                    return $this->storeRaw($file, $diskName, $ext);
+                    return $this->storeRaw($file, $diskName, $ext, $directory, $prefix);
                 }
                 imagealphablending($dst, false);
                 imagesavealpha($dst, true);
@@ -86,7 +90,7 @@ class BannerImageService
 
             $baseTmp = @tempnam(sys_get_temp_dir(), 'banner_cmp_');
             if ($baseTmp === false) {
-                return $this->storeRaw($file, $diskName, $ext);
+                return $this->storeRaw($file, $diskName, $ext, $directory, $prefix);
             }
             @unlink($baseTmp);
 
@@ -109,19 +113,19 @@ class BannerImageService
             }
 
             if (!$encoded || !is_file($tmpPath)) {
-                return $this->storeRaw($file, $diskName, $ext);
+                return $this->storeRaw($file, $diskName, $ext, $directory, $prefix);
             }
 
             $compressedSize = @filesize($tmpPath);
             $originalSize = $file->getSize();
             if ($scale >= 1.0 && $originalSize && $compressedSize !== false && $compressedSize >= $originalSize) {
-                return $this->storeRaw($file, $diskName, $ext);
+                return $this->storeRaw($file, $diskName, $ext, $directory, $prefix);
             }
 
-            $fileName = $this->generateFilename($targetExt);
-            $storedPath = Storage::disk($diskName)->putFileAs('banners', new File($tmpPath), $fileName);
+            $fileName = $this->generateFilename($targetExt, $prefix);
+            $storedPath = Storage::disk($diskName)->putFileAs($directory, new File($tmpPath), $fileName);
             if (!$storedPath) {
-                return $this->storeRaw($file, $diskName, $ext);
+                return $this->storeRaw($file, $diskName, $ext, $directory, $prefix);
             }
 
             return Storage::disk($diskName)->url($storedPath);
@@ -163,15 +167,20 @@ class BannerImageService
         return $img;
     }
 
-    protected function storeRaw(UploadedFile $file, string $diskName, string $ext): string
-    {
-        $fileName = $this->generateFilename($ext);
-        $path = $file->storeAs('banners', $fileName, $diskName);
+    protected function storeRaw(
+        UploadedFile $file,
+        string $diskName,
+        string $ext,
+        string $directory = 'banners',
+        string $prefix = 'banner'
+    ): string {
+        $fileName = $this->generateFilename($ext, $prefix);
+        $path = $file->storeAs($directory, $fileName, $diskName);
         return Storage::disk($diskName)->url($path);
     }
 
-    protected function generateFilename(string $ext): string
+    protected function generateFilename(string $ext, string $prefix = 'banner'): string
     {
-        return 'banner-' . time() . '-' . uniqid() . '.' . ltrim($ext, '.');
+        return trim($prefix, '-') . '-' . time() . '-' . uniqid() . '.' . ltrim($ext, '.');
     }
 }

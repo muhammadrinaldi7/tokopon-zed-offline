@@ -26,6 +26,9 @@ Route::get('/v1/public/chat/status', [\App\Http\Controllers\Api\Mobile\ChatContr
 Route::get('/v1/public/google-reviews', [\App\Http\Controllers\Api\PublicGoogleReviewController::class, 'index'])
     ->middleware(['api.client.key', 'throttle:60,1'])
     ->name('api.public.google-reviews');
+Route::get('/v1/public/reviews', [\App\Http\Controllers\Api\PublicGoogleReviewController::class, 'index'])
+    ->middleware(['api.client.key', 'throttle:60,1'])
+    ->name('api.public.reviews');
 
 // Dynamic Sitemap XML (Publik bebas X-Client-Key — untuk Search Engine Crawler & Nginx Proxy)
 Route::get('/v1/public/sitemap.xml', [\App\Http\Controllers\Api\PublicSitemapController::class, 'index'])
@@ -232,6 +235,8 @@ Route::prefix('v1/mobile')->middleware(['api.client.key', 'throttle:120,1'])->gr
         ->name('api.mobile.flash-sales.index');
     Route::get('/google-reviews', [\App\Http\Controllers\Api\PublicGoogleReviewController::class, 'index'])
         ->name('api.mobile.google-reviews');
+    Route::get('/reviews', [\App\Http\Controllers\Api\PublicGoogleReviewController::class, 'index'])
+        ->name('api.mobile.reviews');
 
     // 2. Katalog Produk Toko Online
     Route::get('/products', [\App\Http\Controllers\Api\Mobile\ProductController::class, 'index'])
