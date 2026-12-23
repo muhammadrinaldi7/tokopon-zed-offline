@@ -3,7 +3,9 @@ use Livewire\Component;
 use Livewire\Attributes\Layout;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\Models\Permission;
+use Spatie\Permission\PermissionRegistrar;
 use Livewire\Attributes\On;
+use App\Support\CrmPermissionRegistrar;
 
 new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])] class extends Component {
     public $roles = [];
@@ -12,6 +14,12 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
     // UI State
     public $selectedRoleId = null;
     public $groupedPermissions = [];
+    public array $sectionCounts = [];
+    public string $activeSection = 'all';
+    public string $statusFilter = 'all';
+    public string $searchPermission = '';
+    public int $activeRolePermCount = 0;
+    public int $totalPermCount = 0;
 
     // Form for new role/permission
     public $newRoleName = '';
@@ -25,20 +33,21 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
             return redirect('/admin/dashboard');
         }
 
-        \App\Support\CrmPermissionRegistrar::ensureSynced();
+        CrmPermissionRegistrar::ensureSynced();
 
         $this->loadData();
 
-        if (count($this->roles) > 0) {
+        if (!$this->selectedRoleId && count($this->roles) > 0) {
             $this->selectedRoleId = $this->roles->first()->id;
+            $this->groupPermissions();
         }
     }
 
     public function loadData()
     {
         // Don't show superadmin as its permissions are usually implicitly bypassed
-        $this->roles = Role::where('name', '!=', 'superadmin')->get();
-        $this->permissions = Permission::all();
+        $this->roles = Role::with('permissions')->where('name', '!=', 'superadmin')->get();
+        $this->permissions = Permission::orderBy('name')->get();
 
         $this->groupPermissions();
     }
@@ -46,38 +55,50 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
     public function selectRole($id)
     {
         $this->selectedRoleId = $id;
+        $this->groupPermissions();
+    }
+
+    public function setSection(string $section)
+    {
+        $this->activeSection = array_key_exists($section, CrmPermissionRegistrar::PERMISSION_SECTIONS) ? $section : 'all';
+        $this->groupPermissions();
+    }
+
+    public function setStatusFilter(string $status)
+    {
+        $this->statusFilter = in_array($status, ['all', 'active', 'inactive'], true) ? $status : 'all';
+        $this->groupPermissions();
+    }
+
+    public function updatedSearchPermission()
+    {
+        $this->groupPermissions();
+    }
+
+    public function resetPermissionFilters()
+    {
+        $this->activeSection = 'all';
+        $this->statusFilter = 'all';
+        $this->searchPermission = '';
+        $this->groupPermissions();
     }
 
     private function groupPermissions()
     {
-        $crmKeys = array_keys(\App\Support\CrmPermissionRegistrar::CRM_PERMISSIONS);
-        $groups = [
-            'CS, CRM & Toko Online' => ['icon' => '💬', 'items' => []],
-            'Laporan' => ['icon' => '📊', 'items' => []],
-            'Katalog Pusat' => ['icon' => '📦', 'items' => []],
-            'Transaksi & Komunikasi' => ['icon' => '🛒', 'items' => []],
-            'Master & Pengaturan' => ['icon' => '⚙️', 'items' => []],
-            'Lainnya' => ['icon' => '🧩', 'items' => []],
-        ];
+        $activeRole = collect($this->roles)->firstWhere('id', $this->selectedRoleId);
+        $activeNames = $activeRole ? $activeRole->permissions->pluck('name')->all() : [];
+        $allPermissionNames = collect($this->permissions)->pluck('name')->all();
 
-        foreach ($this->permissions as $p) {
-            $name = $p->name;
-            if (in_array($name, $crmKeys, true)) {
-                $groups['CS, CRM & Toko Online']['items'][] = $p;
-            } elseif (str_contains($name, 'report') || str_contains($name, 'laporan') || str_contains($name, 'closing') || str_contains($name, 'message') || str_contains($name, 'laba-rugi')) {
-                $groups['Laporan']['items'][] = $p;
-            } elseif (str_contains($name, 'catalog') || str_contains($name, 'product') || str_contains($name, 'categories') || str_contains($name, 'brands') || str_contains($name, 'accurate') || str_contains($name, 'stock')) {
-                $groups['Katalog Pusat']['items'][] = $p;
-            } elseif (str_contains($name, 'pos') || str_contains($name, 'order') || str_contains($name, 'chat') || str_contains($name, 'promo')) {
-                $groups['Transaksi & Komunikasi']['items'][] = $p;
-            } elseif (str_contains($name, 'users') || str_contains($name, 'settings') || str_contains($name, 'buyback') || str_contains($name, 'qc') || str_contains($name, 'trade')) {
-                $groups['Master & Pengaturan']['items'][] = $p;
-            } else {
-                $groups['Lainnya']['items'][] = $p;
-            }
-        }
-
-        $this->groupedPermissions = array_filter($groups, fn($g) => count($g['items']) > 0);
+        $this->totalPermCount = count($allPermissionNames);
+        $this->activeRolePermCount = count(array_intersect($allPermissionNames, $activeNames));
+        $this->sectionCounts = CrmPermissionRegistrar::countSectionTotals($this->permissions);
+        $this->groupedPermissions = CrmPermissionRegistrar::groupPermissions(
+            $this->permissions,
+            $activeNames,
+            $this->activeSection,
+            $this->statusFilter,
+            $this->searchPermission
+        );
     }
 
     public function togglePermission($permissionName)
@@ -90,9 +111,44 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
             $role->givePermissionTo($permissionName);
         }
 
-        // Just to trigger a re-render and clear Spatie cache implicitly via relationships
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
         $this->loadData();
         $this->dispatch('admin-alert', type: 'success', message: 'Akses ' . $permissionName . ' diperbarui!');
+    }
+
+    public function toggleGroupPermissions(string $groupId)
+    {
+        $group = $this->groupedPermissions[$groupId] ?? null;
+        if (!$group || empty($group['items'])) {
+            return;
+        }
+
+        $visibleNames = array_column($group['items'], 'name');
+        $role = Role::findById($this->selectedRoleId);
+
+        $allVisibleActive = true;
+        foreach ($visibleNames as $permName) {
+            if (!$role->hasPermissionTo($permName)) {
+                $allVisibleActive = false;
+                break;
+            }
+        }
+
+        if ($allVisibleActive) {
+            $role->revokePermissionTo($visibleNames);
+            $actionText = 'dicabut dari';
+        } else {
+            $role->givePermissionTo($visibleNames);
+            $actionText = 'diaktifkan untuk';
+        }
+
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+        $this->loadData();
+        $this->dispatch(
+            'admin-alert',
+            type: 'success',
+            message: count($visibleNames) . ' izin grup "' . $group['title'] . '" ' . $actionText . ' role ' . $role->name . '!'
+        );
     }
 
     public function confirmDeleteRole($roleId): void
@@ -107,8 +163,8 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
         $role = Role::create(['name' => strtolower($this->newRoleName), 'guard_name' => 'web']);
 
         $this->newRoleName = '';
-        $this->loadData();
         $this->selectedRoleId = $role->id;
+        $this->loadData();
         $this->dispatch('admin-alert', type: 'success', message: 'Role baru berhasil ditambahkan!');
     }
 
@@ -129,9 +185,13 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
         $role = Role::findOrFail($roleId);
         if (!in_array($role->name, ['admin', 'cs'])) {
             $role->delete();
-            $this->loadData();
             if ($this->selectedRoleId == $roleId) {
-                $this->selectedRoleId = count($this->roles) > 0 ? $this->roles->first()->id : null;
+                $this->selectedRoleId = null;
+            }
+            $this->loadData();
+            if ($this->selectedRoleId === null && count($this->roles) > 0) {
+                $this->selectedRoleId = $this->roles->first()->id;
+                $this->groupPermissions();
             }
             $this->dispatch('admin-alert', type: 'success', message: 'Role berhasil dihapus!');
         } else {
@@ -244,91 +304,216 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
             <div class="col-span-1 lg:col-span-3">
                 @if ($selectedRoleId)
                     @php
-                        $activeRole = $roles->firstWhere('id', $selectedRoleId);
+                        $activeRole = collect($roles)->firstWhere('id', $selectedRoleId);
                     @endphp
-                    <div
-                        class="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden flex flex-col h-full min-h-[500px]">
+                    @if ($activeRole)
                         <div
-                            class="px-8 py-6 border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white relative overflow-hidden">
-                            <!-- Background decoration -->
+                            class="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden flex flex-col h-full min-h-[500px]">
+                            <!-- Role Header -->
                             <div
-                                class="absolute top-0 right-0 -mr-8 -mt-8 w-40 h-40 bg-indigo-50 rounded-full blur-3xl opacity-50 pointer-events-none">
-                            </div>
+                                class="px-6 md:px-8 py-6 border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white relative overflow-hidden">
+                                <div
+                                    class="absolute top-0 right-0 -mr-8 -mt-8 w-40 h-40 bg-indigo-50 rounded-full blur-3xl opacity-50 pointer-events-none">
+                                </div>
 
-                            <div class="relative z-10">
-                                <h2 class="text-xl font-bold text-gray-900 capitalize flex items-center gap-2">
-                                    Hak Akses untuk Role: <span
-                                        class="text-[#4E44DB] px-2 py-0.5 bg-indigo-50 rounded-md border border-indigo-100">{{ $activeRole->name }}</span>
-                                </h2>
-                                <p class="text-sm text-gray-500 mt-2">Nyalakan tuas (switch) di bawah ini untuk
-                                    memberikan izin akses fitur kepada role ini.</p>
-                            </div>
-                        </div>
+                                <div class="relative z-10">
+                                    <h2 class="text-xl font-bold text-gray-900 capitalize flex flex-wrap items-center gap-2">
+                                        Hak Akses untuk Role:
+                                        <span
+                                            class="text-[#4E44DB] px-2.5 py-0.5 bg-indigo-50 rounded-md border border-indigo-100">{{ $activeRole->name }}</span>
+                                    </h2>
+                                    <p class="text-sm text-gray-500 mt-1.5">Akses dikelompokkan berdasarkan modul CRM,
+                                        Toko Online, POS, Gudang, dan Sistem agar lebih mudah diatur.</p>
+                                </div>
 
-                        <div class="p-8 bg-gray-50/30 flex-1">
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
-                                @foreach ($groupedPermissions as $groupName => $group)
+                                <div class="relative z-10 shrink-0">
                                     <div
-                                        class="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden flex flex-col transition-all hover:shadow-md hover:border-indigo-100">
-                                        <div class="px-6 py-4 border-b border-gray-50 bg-white flex items-center gap-3">
-                                            <div
-                                                class="w-10 h-10 rounded-full bg-gray-50 border border-gray-100 flex items-center justify-center text-xl shadow-inner shrink-0">
-                                                {{ $group['icon'] }}
-                                            </div>
-                                            <h3 class="font-bold text-gray-800 text-sm tracking-wide">
-                                                {{ $groupName }}</h3>
-                                        </div>
-                                        <div class="p-3 space-y-1 flex-1 bg-gray-50/10">
-                                            @foreach ($group['items'] as $perm)
-                                                @php
-                                                    $hasPerm = $activeRole->hasPermissionTo($perm->name);
-                                                    $crmMeta = \App\Support\CrmPermissionRegistrar::CRM_PERMISSIONS[$perm->name] ?? null;
-                                                    $permDisplayName = $crmMeta['label'] ?? ucwords(
-                                                        str_replace(['-', '_'], ' ', $perm->name),
-                                                    );
-                                                @endphp
-                                                <div class="flex items-center justify-between gap-3 p-3.5 rounded-2xl hover:bg-white hover:shadow-sm transition-all border border-transparent hover:border-gray-100 group/item cursor-pointer"
-                                                    wire:click="togglePermission('{{ $perm->name }}')">
-                                                    <div>
-                                                        <p
-                                                            class="text-sm font-bold text-gray-700 transition-colors {{ $hasPerm ? 'text-[#00bfa5]' : 'group-hover/item:text-[#4E44DB]' }}">
-                                                            {{ $permDisplayName }}</p>
-                                                        <p class="text-[10px] font-mono text-gray-400 mt-0.5">
-                                                            {{ $perm->name }}</p>
-                                                        @if (!empty($crmMeta['description']))
-                                                            <p class="text-[11px] text-gray-500 mt-0.5 leading-snug">
-                                                                {{ $crmMeta['description'] }}</p>
-                                                        @endif
-                                                    </div>
-                                                    <label
-                                                        class="relative inline-flex items-center cursor-pointer shrink-0"
-                                                        @click.stop>
-                                                        <input type="checkbox" style="display: none;"
-                                                            wire:click="togglePermission('{{ $perm->name }}')"
-                                                            {{ $hasPerm ? 'checked' : '' }}>
-                                                        <div class="w-12 h-6 rounded-full transition-colors shadow-inner border"
-                                                            style="{{ $hasPerm ? 'background-color: #00bfa5; border-color: #00bfa5;' : 'background-color: #f3f4f6; border-color: #e5e7eb;' }}">
-                                                        </div>
-                                                        <div class="absolute left-[2px] top-[2px] bg-white rounded-full h-5 w-5 transition-transform duration-300 shadow-sm border border-gray-200 pointer-events-none flex items-center justify-center"
-                                                            style="{{ $hasPerm ? 'transform: translateX(120%); border-color: transparent;' : '' }}">
-                                                            @if ($hasPerm)
-                                                                <svg class="w-3 h-3 text-[#00bfa5]" fill="none"
-                                                                    viewBox="0 0 24 24" stroke="currentColor"
-                                                                    stroke-width="3">
-                                                                    <path stroke-linecap="round"
-                                                                        stroke-linejoin="round" d="M5 13l4 4L19 7" />
-                                                                </svg>
-                                                            @endif
-                                                        </div>
-                                                    </label>
-                                                </div>
-                                            @endforeach
-                                        </div>
+                                        class="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-700 text-sm font-bold">
+                                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                        {{ $activeRolePermCount }} / {{ $totalPermCount }} Izin Aktif
                                     </div>
-                                @endforeach
+                                </div>
+                            </div>
+
+                            <!-- Filter Bar -->
+                            <div class="px-6 md:px-8 py-4 border-b border-gray-100 bg-gray-50/60 space-y-4">
+                                <!-- Domain Section Tabs -->
+                                <div class="flex flex-wrap gap-2">
+                                    @foreach (\App\Support\CrmPermissionRegistrar::PERMISSION_SECTIONS as $secKey => $secMeta)
+                                        @php
+                                            $isActiveSec = $activeSection === $secKey;
+                                        @endphp
+                                        <button type="button" wire:click="setSection('{{ $secKey }}')"
+                                            class="px-3.5 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer {{ $isActiveSec ? 'bg-[#4E44DB] text-white border-[#4E44DB] shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:border-[#4E44DB]/40 hover:text-gray-900' }}">
+                                            <span>{{ $secMeta['icon'] }}</span>
+                                            <span>{{ $secMeta['label'] }}</span>
+                                            <span
+                                                class="px-1.5 py-0.5 rounded-full text-[10px] font-bold {{ $isActiveSec ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-500' }}">
+                                                {{ $sectionCounts[$secKey] ?? 0 }}
+                                            </span>
+                                        </button>
+                                    @endforeach
+                                </div>
+
+                                <!-- Search & Status Filter -->
+                                <div class="flex flex-col md:flex-row gap-3 md:items-center justify-between">
+                                    <div class="relative flex-1">
+                                        <svg class="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                                            fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                            <path stroke-linecap="round" stroke-linejoin="round"
+                                                d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
+                                        </svg>
+                                        <input type="text" wire:model.live.debounce.250ms="searchPermission"
+                                            placeholder="Cari nama akses, deskripsi, atau kode permission..."
+                                            class="w-full bg-white border border-gray-200 rounded-xl pl-10 pr-4 py-2.5 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all">
+                                    </div>
+
+                                    <div
+                                        class="flex p-1 bg-white rounded-xl border border-gray-200 shrink-0 w-max">
+                                        @foreach (['all' => 'Semua', 'active' => 'Aktif', 'inactive' => 'Belum Aktif'] as $statusKey => $statusLabel)
+                                            <button type="button" wire:click="setStatusFilter('{{ $statusKey }}')"
+                                                class="px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer {{ $statusFilter === $statusKey ? 'bg-gray-900 text-white shadow-xs' : 'text-gray-500 hover:text-gray-800' }}">
+                                                {{ $statusLabel }}
+                                            </button>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Grouped Permission Cards -->
+                            <div class="p-6 md:p-8 bg-gray-50/30 flex-1">
+                                @if (count($groupedPermissions) > 0)
+                                    <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                                        @foreach ($groupedPermissions as $groupId => $group)
+                                            @php
+                                                $visibleActiveCount = count(array_filter($group['items'], fn ($i) => $i['active']));
+                                                $allVisibleActive = count($group['items']) > 0 && $visibleActiveCount === count($group['items']);
+                                            @endphp
+                                            <div wire:key="group-{{ $selectedRoleId }}-{{ $groupId }}"
+                                                x-data="{ open: true }"
+                                                class="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden flex flex-col transition-all hover:shadow-md hover:border-indigo-100">
+                                                <!-- Group Header -->
+                                                <div class="px-5 py-4 border-b border-gray-100 bg-white space-y-3">
+                                                    <div class="flex items-start justify-between gap-3">
+                                                        <div class="flex items-start gap-3 min-w-0">
+                                                            <div
+                                                                class="w-10 h-10 rounded-2xl bg-gray-50 border border-gray-100 flex items-center justify-center text-xl shadow-inner shrink-0">
+                                                                {{ $group['icon'] }}
+                                                            </div>
+                                                            <div class="min-w-0">
+                                                                <div class="flex flex-wrap items-center gap-2">
+                                                                    <h3 class="font-bold text-gray-900 text-sm tracking-wide">
+                                                                        {{ $group['title'] }}</h3>
+                                                                    <span
+                                                                        class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-[#4E44DB] border border-indigo-100">
+                                                                        {{ $group['badge'] }}
+                                                                    </span>
+                                                                </div>
+                                                                <p class="text-[11px] text-gray-500 mt-1 leading-snug">
+                                                                    {{ $group['subtitle'] }}</p>
+                                                            </div>
+                                                        </div>
+
+                                                        <button type="button" @click="open = !open"
+                                                            class="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors shrink-0 cursor-pointer"
+                                                            title="Tampilkan / Sembunyikan Grup">
+                                                            <svg class="w-4 h-4 transition-transform duration-200"
+                                                                :class="open ? '' : '-rotate-90'" fill="none"
+                                                                viewBox="0 0 24 24" stroke="currentColor"
+                                                                stroke-width="2.5">
+                                                                <path stroke-linecap="round" stroke-linejoin="round"
+                                                                    d="M19 9l-7 7-7-7" />
+                                                            </svg>
+                                                        </button>
+                                                    </div>
+
+                                                    <div class="flex items-center justify-between gap-2 pt-1">
+                                                        <span
+                                                            class="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full {{ $group['active_count'] > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' : 'bg-gray-100 text-gray-500 border border-gray-200' }}">
+                                                            {{ $group['active_count'] }} / {{ $group['total_count'] }}
+                                                            Aktif
+                                                        </span>
+
+                                                        <button type="button"
+                                                            wire:click="toggleGroupPermissions('{{ $groupId }}')"
+                                                            class="text-[11px] font-bold px-3 py-1 rounded-lg border transition-all cursor-pointer {{ $allVisibleActive ? 'bg-red-50 text-red-600 border-red-100 hover:bg-red-100' : 'bg-indigo-50 text-[#4E44DB] border-indigo-100 hover:bg-indigo-100' }}">
+                                                            {{ $allVisibleActive ? 'Cabut Semua' : 'Pilih Semua' }}
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                <!-- Group Items -->
+                                                <div x-show="open" class="p-3 space-y-1 flex-1 bg-gray-50/10">
+                                                    @foreach ($group['items'] as $item)
+                                                        @php
+                                                            $hasPerm = $item['active'];
+                                                        @endphp
+                                                        <div wire:key="perm-{{ $selectedRoleId }}-{{ $item['name'] }}"
+                                                            class="flex items-center justify-between gap-3 p-3.5 rounded-2xl hover:bg-white hover:shadow-sm transition-all border border-transparent hover:border-gray-100 group/item cursor-pointer"
+                                                            wire:click="togglePermission('{{ $item['name'] }}')">
+                                                            <div class="min-w-0">
+                                                                <p
+                                                                    class="text-sm font-bold text-gray-700 transition-colors {{ $hasPerm ? 'text-[#00bfa5]' : 'group-hover/item:text-[#4E44DB]' }}">
+                                                                    {{ $item['label'] }}</p>
+                                                                <p class="text-[10px] font-mono text-gray-400 mt-0.5 break-all">
+                                                                    {{ $item['name'] }}</p>
+                                                                @if (!empty($item['description']))
+                                                                    <p class="text-[11px] text-gray-500 mt-0.5 leading-snug">
+                                                                        {{ $item['description'] }}</p>
+                                                                @endif
+                                                            </div>
+                                                            <label
+                                                                class="relative inline-flex items-center cursor-pointer shrink-0"
+                                                                @click.stop>
+                                                                <input type="checkbox" style="display: none;"
+                                                                    wire:click="togglePermission('{{ $item['name'] }}')"
+                                                                    {{ $hasPerm ? 'checked' : '' }}>
+                                                                <div class="w-12 h-6 rounded-full transition-colors shadow-inner border"
+                                                                    style="{{ $hasPerm ? 'background-color: #00bfa5; border-color: #00bfa5;' : 'background-color: #f3f4f6; border-color: #e5e7eb;' }}">
+                                                                </div>
+                                                                <div class="absolute left-[2px] top-[2px] bg-white rounded-full h-5 w-5 transition-transform duration-300 shadow-sm border border-gray-200 pointer-events-none flex items-center justify-center"
+                                                                    style="{{ $hasPerm ? 'transform: translateX(120%); border-color: transparent;' : '' }}">
+                                                                    @if ($hasPerm)
+                                                                        <svg class="w-3 h-3 text-[#00bfa5]" fill="none"
+                                                                            viewBox="0 0 24 24" stroke="currentColor"
+                                                                            stroke-width="3">
+                                                                            <path stroke-linecap="round"
+                                                                                stroke-linejoin="round"
+                                                                                d="M5 13l4 4L19 7" />
+                                                                        </svg>
+                                                                    @endif
+                                                                </div>
+                                                            </label>
+                                                        </div>
+                                                    @endforeach
+                                                </div>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                @else
+                                    <div
+                                        class="bg-white rounded-3xl border border-gray-200 border-dashed p-12 text-center flex flex-col items-center justify-center">
+                                        <div
+                                            class="w-14 h-14 bg-indigo-50 text-indigo-400 rounded-2xl flex items-center justify-center mb-4">
+                                            <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24"
+                                                stroke="currentColor" stroke-width="1.8">
+                                                <path stroke-linecap="round" stroke-linejoin="round"
+                                                    d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
+                                            </svg>
+                                        </div>
+                                        <h3 class="text-base font-bold text-gray-800">Tidak Ada Permission yang Cocok
+                                        </h3>
+                                        <p class="text-sm text-gray-500 mt-1 max-w-md">Coba ubah kata kunci pencarian,
+                                            tab modul, atau filter status aktif di atas.</p>
+                                        <button type="button" wire:click="resetPermissionFilters"
+                                            class="mt-4 px-4 py-2 text-xs font-bold text-white bg-[#4E44DB] hover:bg-[#3c34af] rounded-xl transition-colors cursor-pointer">
+                                            Reset Filter
+                                        </button>
+                                    </div>
+                                @endif
                             </div>
                         </div>
-                    </div>
+                    @endif
                 @else
                     <div
                         class="bg-white rounded-3xl border border-gray-200 shadow-sm h-full flex flex-col items-center justify-center p-12 text-center min-h-[500px]">

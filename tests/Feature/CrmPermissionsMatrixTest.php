@@ -137,4 +137,36 @@ class CrmPermissionsMatrixTest extends TestCase
             );
         }
     }
+
+    public function test_permission_grouping_organizes_crm_and_erp_permissions_into_structured_groups(): void
+    {
+        $allPermissions = Permission::all();
+        $activeNames = ['access-cs-chat', 'manage-flash-sales'];
+
+        $grouped = CrmPermissionRegistrar::groupPermissions($allPermissions, $activeNames);
+        $this->assertArrayNotHasKey('other', $grouped);
+
+        $crmSectionGroups = CrmPermissionRegistrar::groupPermissions($allPermissions, $activeNames, 'crm_online');
+        $this->assertSame(
+            ['crm_chat_sales', 'crm_buyback', 'crm_marketing', 'crm_catalog_loyalty', 'crm_finance_settings'],
+            array_keys($crmSectionGroups)
+        );
+        foreach ($crmSectionGroups as $group) {
+            $this->assertSame('crm_online', $group['section']);
+        }
+
+        $activeOnly = CrmPermissionRegistrar::groupPermissions($allPermissions, $activeNames, 'all', 'active');
+        $activeFlat = [];
+        foreach ($activeOnly as $group) {
+            foreach ($group['items'] as $item) {
+                $activeFlat[] = $item['name'];
+            }
+        }
+        sort($activeFlat);
+        $this->assertSame(['access-cs-chat', 'manage-flash-sales'], $activeFlat);
+
+        $searched = CrmPermissionRegistrar::groupPermissions($allPermissions, $activeNames, 'all', 'all', 'flash-sales');
+        $this->assertSame(['crm_marketing'], array_keys($searched));
+        $this->assertSame(['manage-flash-sales'], array_column($searched['crm_marketing']['items'], 'name'));
+    }
 }
