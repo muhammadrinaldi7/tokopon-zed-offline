@@ -162,6 +162,7 @@ Route::middleware(['auth'])->group(function () {
         // ─── Sub-Modul: Voucher & Kupon Promo ───
         Route::middleware('can:manage-vouchers')->group(function () {
             Route::get('/vouchers', [\App\Http\Controllers\Crm\VoucherController::class, 'index'])->name('vouchers');
+            Route::get('/vouchers/search-products', [\App\Http\Controllers\Crm\VoucherController::class, 'searchProducts'])->name('vouchers.search-products');
             Route::post('/vouchers', [\App\Http\Controllers\Crm\VoucherController::class, 'store'])->name('vouchers.store');
             Route::put('/vouchers/{coupon}', [\App\Http\Controllers\Crm\VoucherController::class, 'update'])->name('vouchers.update');
             Route::post('/vouchers/{coupon}/toggle-active', [\App\Http\Controllers\Crm\VoucherController::class, 'toggleActive'])->name('vouchers.toggle-active');

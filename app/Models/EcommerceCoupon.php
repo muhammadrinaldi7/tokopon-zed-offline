@@ -15,6 +15,31 @@ class EcommerceCoupon extends Model
     public const TYPE_SHIPPING_PERCENT = 'SHIPPING_DISCOUNT_PERCENT';
     public const TYPE_SHIPPING_FIXED = 'SHIPPING_DISCOUNT_FIXED';
 
+    public const SOURCE_MARKETING = 'marketing';
+    public const SOURCE_CS_QUICK = 'cs_quick';
+
+    public const SCOPE_ALL = 'all';
+    public const SCOPE_BRANDS = 'brands';
+    public const SCOPE_CATEGORIES = 'categories';
+    public const SCOPE_PRODUCTS = 'products';
+
+    public const VALID_SCOPE_TYPES = [
+        self::SCOPE_ALL,
+        self::SCOPE_BRANDS,
+        self::SCOPE_CATEGORIES,
+        self::SCOPE_PRODUCTS,
+    ];
+
+    public const FULFILLMENT_ALL = 'all';
+    public const FULFILLMENT_DELIVERY = 'delivery';
+    public const FULFILLMENT_PICKUP = 'pickup';
+
+    public const VALID_FULFILLMENT_SCOPES = [
+        self::FULFILLMENT_ALL,
+        self::FULFILLMENT_DELIVERY,
+        self::FULFILLMENT_PICKUP,
+    ];
+
     protected $fillable = [
         'business_unit_id',
         'code',
@@ -31,6 +56,13 @@ class EcommerceCoupon extends Model
         'start_date',
         'end_date',
         'is_active',
+        'is_public',
+        'source',
+        'scope_type',
+        'scope_values',
+        'allow_stack_flash_sale',
+        'fulfillment_scope',
+        'first_order_only',
     ];
 
     protected $casts = [
@@ -43,6 +75,10 @@ class EcommerceCoupon extends Model
         'start_date' => 'datetime',
         'end_date' => 'datetime',
         'is_active' => 'boolean',
+        'is_public' => 'boolean',
+        'scope_values' => 'array',
+        'allow_stack_flash_sale' => 'boolean',
+        'first_order_only' => 'boolean',
     ];
 
     // ─── Relationships ─────────────────────────────────────────
@@ -67,6 +103,11 @@ class EcommerceCoupon extends Model
     public function scopeActive($query)
     {
         return $query->where('is_active', true);
+    }
+
+    public function scopePublicVisible($query)
+    {
+        return $query->where('is_public', true);
     }
 
     public function scopeValidNow($query)
@@ -105,6 +146,53 @@ class EcommerceCoupon extends Model
     public function isProductDiscount(): bool
     {
         return in_array($this->type, [self::TYPE_PRODUCT_PERCENT, self::TYPE_PRODUCT_FIXED], true);
+    }
+
+    /**
+     * Cek apakah item keranjang memenuhi target scope kupon (all, brands, categories, products).
+     *
+     * @param array{product_id?: int|null, brand?: string|null, category?: string|null} $item
+     */
+    public function matchesCartItem(array $item): bool
+    {
+        $scopeType = (string) ($this->scope_type ?: self::SCOPE_ALL);
+        if ($scopeType === self::SCOPE_ALL) {
+            return true;
+        }
+
+        $values = is_array($this->scope_values) ? $this->scope_values : [];
+        if (empty($values)) {
+            return true;
+        }
+
+        if ($scopeType === self::SCOPE_BRANDS) {
+            $itemBrand = mb_strtolower(trim((string) ($item['brand'] ?? '')));
+            if ($itemBrand === '') {
+                return false;
+            }
+            $allowed = array_map(fn($v) => mb_strtolower(trim((string) $v)), $values);
+            return in_array($itemBrand, $allowed, true);
+        }
+
+        if ($scopeType === self::SCOPE_CATEGORIES) {
+            $itemCategory = mb_strtolower(trim((string) ($item['category'] ?? '')));
+            if ($itemCategory === '') {
+                return false;
+            }
+            $allowed = array_map(fn($v) => mb_strtolower(trim((string) $v)), $values);
+            return in_array($itemCategory, $allowed, true);
+        }
+
+        if ($scopeType === self::SCOPE_PRODUCTS) {
+            $itemProductId = (int) ($item['product_id'] ?? 0);
+            if ($itemProductId <= 0) {
+                return false;
+            }
+            $allowedIds = array_map('intval', $values);
+            return in_array($itemProductId, $allowedIds, true);
+        }
+
+        return true;
     }
 
     public function isExpired(): bool

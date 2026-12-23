@@ -10,21 +10,33 @@ use Exception;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class EcommerceCouponService
 {
     /**
-     * Mendapatkan daftar kupon aktif yang tersedia untuk user dan keranjang belanja saat ini.
+     * Mendapatkan daftar kupon aktif publik yang tersedia untuk user dan keranjang belanja saat ini.
      *
      * @param User|null $user
      * @param float $subtotal
      * @param float $shippingCost
+     * @param int|null $businessUnitId
+     * @param array{fulfillment_type?: string|null, items?: array<int, array<string, mixed>>, has_flash_sale_items?: bool} $context
      * @return Collection
      */
-    public function getAvailableCoupons(?User $user = null, float $subtotal = 0, float $shippingCost = 0, ?int $businessUnitId = null): Collection
-    {
+    public function getAvailableCoupons(
+        ?User $user = null,
+        float $subtotal = 0,
+        float $shippingCost = 0,
+        ?int $businessUnitId = null,
+        array $context = []
+    ): Collection {
         $query = EcommerceCoupon::active()
             ->validNow();
+
+        if ($this->hasColumn('is_public')) {
+            $query->where('is_public', true);
+        }
 
         if ($businessUnitId !== null) {
             $query->where(function ($q) use ($businessUnitId) {
@@ -33,8 +45,11 @@ class EcommerceCouponService
         }
 
         $coupons = $query->get();
+        $hasPriorOrder = $this->hasColumn('first_order_only') && $user
+            ? $this->userHasActiveOrCompletedOrder($user->id)
+            : false;
 
-        return $coupons->map(function (EcommerceCoupon $coupon) use ($user, $subtotal, $shippingCost) {
+        return $coupons->map(function (EcommerceCoupon $coupon) use ($user, $subtotal, $shippingCost, $context, $hasPriorOrder) {
             $isEligible = true;
             $ineligibilityReason = null;
 
@@ -50,14 +65,48 @@ class EcommerceCouponService
                 $ineligibilityReason = 'Anda telah mencapai batas penggunaan voucher ini.';
             }
 
-            // 3. Cek minimum belanja
-            if ($isEligible && $coupon->min_purchase_amount > 0 && $subtotal < $coupon->min_purchase_amount) {
+            // 3. Guardrail first_order_only
+            if ($isEligible && $this->hasColumn('first_order_only') && $coupon->first_order_only && $hasPriorOrder) {
+                $isEligible = false;
+                $ineligibilityReason = 'Voucher ini khusus untuk transaksi pertama Anda.';
+            }
+
+            // 4. Guardrail fulfillment_scope
+            if ($isEligible) {
+                $fulfillmentErr = $this->checkFulfillmentScope($coupon, $context['fulfillment_type'] ?? null);
+                if ($fulfillmentErr !== null) {
+                    $isEligible = false;
+                    $ineligibilityReason = $fulfillmentErr;
+                }
+            }
+
+            // 5. Guardrail anti-stacking Flash Sale
+            $hasFlashSale = $this->contextHasFlashSaleItems($context);
+            if ($isEligible && $this->hasColumn('allow_stack_flash_sale') && !$coupon->allow_stack_flash_sale && $hasFlashSale) {
+                $isEligible = false;
+                $ineligibilityReason = 'Voucher ini tidak dapat digabung dengan produk Flash Sale.';
+            }
+
+            // 6. Evaluasi target scope (Brand/Kategori/Produk)
+            $effectiveSubtotal = $subtotal;
+            if ($isEligible && $this->hasColumn('scope_type') && $this->hasCartItems($context)) {
+                $scopeEval = $this->evaluateScopeSubtotal($coupon, $context['items']);
+                if (!$scopeEval['matched']) {
+                    $isEligible = false;
+                    $ineligibilityReason = $scopeEval['reason'];
+                } elseif ($coupon->isProductDiscount()) {
+                    $effectiveSubtotal = $scopeEval['eligible_subtotal'];
+                }
+            }
+
+            // 7. Cek minimum belanja
+            if ($isEligible && $coupon->min_purchase_amount > 0 && $effectiveSubtotal < $coupon->min_purchase_amount) {
                 $isEligible = false;
                 $ineligibilityReason = 'Minimum belanja Rp ' . number_format($coupon->min_purchase_amount, 0, ',', '.') . ' belum terpenuhi.';
             }
 
-            // 4. Cek apakah diskon ongkir tapi ongkir 0
-            $potentialDiscount = $coupon->calculateDiscount($subtotal, $shippingCost);
+            // 8. Cek apakah diskon ongkir tapi ongkir 0
+            $potentialDiscount = $coupon->calculateDiscount($effectiveSubtotal, $shippingCost);
             if ($isEligible && str_contains($coupon->type, 'SHIPPING') && $shippingCost <= 0) {
                 $isEligible = false;
                 $ineligibilityReason = 'Tidak ada biaya ongkir untuk dipotong.';
@@ -74,16 +123,24 @@ class EcommerceCouponService
     }
 
     /**
-     * Validasi kode voucher untuk checkout.
+     * Validasi kode voucher untuk checkout (mendukung voucher publik & privat/CS Quick).
      *
      * @param string $code
      * @param User|null $user
      * @param float $subtotal
      * @param float $shippingCost
+     * @param int|null $businessUnitId
+     * @param array{fulfillment_type?: string|null, items?: array<int, array<string, mixed>>, has_flash_sale_items?: bool} $context
      * @return array{valid: bool, message: string, coupon: ?EcommerceCoupon, discount: float, discount_type: ?string}
      */
-    public function validateCoupon(string $code, ?User $user = null, float $subtotal = 0, float $shippingCost = 0, ?int $businessUnitId = null): array
-    {
+    public function validateCoupon(
+        string $code,
+        ?User $user = null,
+        float $subtotal = 0,
+        float $shippingCost = 0,
+        ?int $businessUnitId = null,
+        array $context = []
+    ): array {
         $normalizedCode = strtoupper(trim($code));
 
         if (empty($normalizedCode)) {
@@ -169,17 +226,68 @@ class EcommerceCouponService
             ];
         }
 
-        if ($coupon->min_purchase_amount > 0 && $subtotal < $coupon->min_purchase_amount) {
+        if ($this->hasColumn('first_order_only') && $coupon->first_order_only && $user && $this->userHasActiveOrCompletedOrder($user->id)) {
             return [
                 'valid' => false,
-                'message' => 'Total belanja belum memenuhi syarat minimum Rp ' . number_format($coupon->min_purchase_amount, 0, ',', '.'),
+                'message' => 'Voucher ini hanya berlaku untuk pembelian pertama Anda.',
                 'coupon' => null,
                 'discount' => 0.0,
                 'discount_type' => null,
             ];
         }
 
-        $discount = $coupon->calculateDiscount($subtotal, $shippingCost);
+        $fulfillmentErr = $this->checkFulfillmentScope($coupon, $context['fulfillment_type'] ?? null);
+        if ($fulfillmentErr !== null) {
+            return [
+                'valid' => false,
+                'message' => $fulfillmentErr,
+                'coupon' => null,
+                'discount' => 0.0,
+                'discount_type' => null,
+            ];
+        }
+
+        if ($this->hasColumn('allow_stack_flash_sale') && !$coupon->allow_stack_flash_sale && $this->contextHasFlashSaleItems($context)) {
+            return [
+                'valid' => false,
+                'message' => 'Voucher ini tidak dapat digabung dengan produk Flash Sale.',
+                'coupon' => null,
+                'discount' => 0.0,
+                'discount_type' => null,
+            ];
+        }
+
+        $effectiveSubtotal = $subtotal;
+        if ($this->hasColumn('scope_type') && $this->hasCartItems($context)) {
+            $scopeEval = $this->evaluateScopeSubtotal($coupon, $context['items']);
+            if (!$scopeEval['matched']) {
+                return [
+                    'valid' => false,
+                    'message' => $scopeEval['reason'],
+                    'coupon' => null,
+                    'discount' => 0.0,
+                    'discount_type' => null,
+                ];
+            }
+            if ($coupon->isProductDiscount()) {
+                $effectiveSubtotal = $scopeEval['eligible_subtotal'];
+            }
+        }
+
+        if ($coupon->min_purchase_amount > 0 && $effectiveSubtotal < $coupon->min_purchase_amount) {
+            $scopeSuffix = ($this->hasColumn('scope_type') && ($coupon->scope_type ?: 'all') !== 'all')
+                ? ' untuk produk yang memenuhi syarat'
+                : '';
+            return [
+                'valid' => false,
+                'message' => 'Total belanja' . $scopeSuffix . ' belum memenuhi syarat minimum Rp ' . number_format($coupon->min_purchase_amount, 0, ',', '.'),
+                'coupon' => null,
+                'discount' => 0.0,
+                'discount_type' => null,
+            ];
+        }
+
+        $discount = $coupon->calculateDiscount($effectiveSubtotal, $shippingCost);
         $discountType = str_contains($coupon->type, 'SHIPPING') ? 'SHIPPING' : 'PRODUCT';
 
         if ($discountType === 'SHIPPING' && $shippingCost <= 0) {
@@ -209,6 +317,121 @@ class EcommerceCouponService
             'discount' => $discount,
             'discount_type' => $discountType,
         ];
+    }
+
+    protected function hasColumn(string $column): bool
+    {
+        return Schema::hasTable('ecommerce_coupons')
+            && Schema::hasColumn('ecommerce_coupons', $column);
+    }
+
+    protected function hasCartItems(array $context): bool
+    {
+        return !empty($context['items']) && is_array($context['items']);
+    }
+
+    protected function contextHasFlashSaleItems(array $context): bool
+    {
+        if (!empty($context['has_flash_sale_items'])) {
+            return true;
+        }
+        if ($this->hasCartItems($context)) {
+            foreach ($context['items'] as $item) {
+                if (!empty($item['is_flash_sale'])) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    protected function normalizeFulfillmentType(?string $raw): ?string
+    {
+        if ($raw === null || trim($raw) === '') {
+            return null;
+        }
+        $upper = strtoupper(trim($raw));
+        if (in_array($upper, ['PICKUP', 'PICK_UP', 'STORE_PICKUP'], true)) {
+            return EcommerceCoupon::FULFILLMENT_PICKUP;
+        }
+        if (in_array($upper, ['DELIVERY', 'SHIPPING'], true)) {
+            return EcommerceCoupon::FULFILLMENT_DELIVERY;
+        }
+        return null;
+    }
+
+    protected function checkFulfillmentScope(EcommerceCoupon $coupon, ?string $rawFulfillment): ?string
+    {
+        if (!$this->hasColumn('fulfillment_scope')) {
+            return null;
+        }
+        $scope = strtolower(trim((string) ($coupon->fulfillment_scope ?: EcommerceCoupon::FULFILLMENT_ALL)));
+        if ($scope === EcommerceCoupon::FULFILLMENT_ALL) {
+            return null;
+        }
+
+        $actual = $this->normalizeFulfillmentType($rawFulfillment);
+        if ($actual === null) {
+            return null;
+        }
+
+        if ($scope === EcommerceCoupon::FULFILLMENT_PICKUP && $actual !== EcommerceCoupon::FULFILLMENT_PICKUP) {
+            return 'Voucher ini hanya berlaku untuk pengambilan di toko (Pickup).';
+        }
+        if ($scope === EcommerceCoupon::FULFILLMENT_DELIVERY && $actual !== EcommerceCoupon::FULFILLMENT_DELIVERY) {
+            return 'Voucher ini hanya berlaku untuk pengiriman kurir (Delivery).';
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $items
+     * @return array{matched: bool, eligible_subtotal: float, reason: ?string}
+     */
+    protected function evaluateScopeSubtotal(EcommerceCoupon $coupon, array $items): array
+    {
+        $scopeType = (string) ($coupon->scope_type ?: EcommerceCoupon::SCOPE_ALL);
+        if ($scopeType === EcommerceCoupon::SCOPE_ALL) {
+            $total = 0.0;
+            foreach ($items as $item) {
+                $total += max(0.0, (float) ($item['subtotal'] ?? 0));
+            }
+            return ['matched' => true, 'eligible_subtotal' => $total, 'reason' => null];
+        }
+
+        $eligibleSubtotal = 0.0;
+        $matchedCount = 0;
+
+        foreach ($items as $item) {
+            if ($coupon->matchesCartItem($item)) {
+                $matchedCount++;
+                $eligibleSubtotal += max(0.0, (float) ($item['subtotal'] ?? 0));
+            }
+        }
+
+        if ($matchedCount === 0) {
+            $reason = match ($scopeType) {
+                EcommerceCoupon::SCOPE_BRANDS => 'Voucher ini hanya berlaku untuk brand tertentu (' . implode(', ', (array) $coupon->scope_values) . ').',
+                EcommerceCoupon::SCOPE_CATEGORIES => 'Voucher ini hanya berlaku untuk kategori tertentu (' . implode(', ', (array) $coupon->scope_values) . ').',
+                EcommerceCoupon::SCOPE_PRODUCTS => 'Voucher ini hanya berlaku untuk produk pilihan tertentu.',
+                default => 'Tidak ada produk di keranjang yang memenuhi syarat voucher ini.',
+            };
+            return ['matched' => false, 'eligible_subtotal' => 0.0, 'reason' => $reason];
+        }
+
+        return ['matched' => true, 'eligible_subtotal' => $eligibleSubtotal, 'reason' => null];
+    }
+
+    protected function userHasActiveOrCompletedOrder(int $userId): bool
+    {
+        if (!Schema::hasTable('orders')) {
+            return false;
+        }
+        return Order::query()
+            ->where('user_id', $userId)
+            ->whereNotIn('order_status', ['CANCELLED', 'EXPIRED', 'FAILED'])
+            ->exists();
     }
 
     /**

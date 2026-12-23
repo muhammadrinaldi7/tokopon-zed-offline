@@ -115,11 +115,15 @@ class CsChatController extends Controller
             }
         }
 
-        // Ambil kupon voucher aktif untuk quick voucher drawer
-        $activeCoupons = EcommerceCoupon::where('is_active', true)
+        // Ambil kupon voucher aktif publik untuk quick voucher drawer (jangan tampilkan CSDEAL privat agen lain)
+        $activeCouponsQuery = EcommerceCoupon::where('is_active', true)
             ->where(function ($q) {
                 $q->whereNull('end_date')->orWhere('end_date', '>=', now());
-            })
+            });
+        if (Schema::hasColumn('ecommerce_coupons', 'is_public')) {
+            $activeCouponsQuery->where('is_public', true);
+        }
+        $activeCoupons = $activeCouponsQuery
             ->latest()
             ->take(8)
             ->get(['id', 'code', 'title', 'type', 'discount_value', 'min_purchase_amount'])
@@ -1680,8 +1684,10 @@ class CsChatController extends Controller
             abort(403, 'Anda tidak memiliki izin menerbitkan kupon diskon custom.');
         }
 
+        $isPercent = $request->input('discount_type') === 'PERCENTAGE';
+
         $request->validate([
-            'discount_amount' => 'required|numeric|min:1000',
+            'discount_amount' => $isPercent ? 'required|numeric|min:1|max:100' : 'required|numeric|min:1000',
             'min_order_amount' => 'nullable|numeric|min:0',
             'discount_type' => 'required|in:FIXED,PERCENTAGE',
             'title' => 'nullable|string|max:100',
@@ -1689,12 +1695,11 @@ class CsChatController extends Controller
 
         $code = 'CSDEAL-' . strtoupper(Str::random(6));
 
-        $isPercent = $request->input('discount_type') === 'PERCENTAGE';
         $type = $isPercent
             ? EcommerceCoupon::TYPE_PRODUCT_PERCENT
             : EcommerceCoupon::TYPE_PRODUCT_FIXED;
 
-        $coupon = EcommerceCoupon::create([
+        $couponData = [
             'code' => $code,
             'title' => $request->input('title') ?: 'Kupon Spesial Closing CS',
             'description' => 'Voucher diskon khusus dari Customer Service Syihab Store',
@@ -1706,7 +1711,19 @@ class CsChatController extends Controller
             'is_active' => true,
             'start_date' => now(),
             'end_date' => now()->addDays(2),
-        ]);
+        ];
+
+        if (Schema::hasColumn('ecommerce_coupons', 'is_public')) {
+            $couponData['is_public'] = false;
+        }
+        if (Schema::hasColumn('ecommerce_coupons', 'source')) {
+            $couponData['source'] = EcommerceCoupon::SOURCE_CS_QUICK;
+        }
+        if (Schema::hasColumn('ecommerce_coupons', 'allow_stack_flash_sale')) {
+            $couponData['allow_stack_flash_sale'] = false;
+        }
+
+        $coupon = EcommerceCoupon::create($couponData);
 
         return response()->json([
             'success' => true,

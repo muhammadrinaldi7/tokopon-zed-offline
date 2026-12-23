@@ -130,6 +130,7 @@ class MobileOrderService
             $totalDiscount = 0;
             $orderItemsToCreate = [];
             $reservationsToCreate = [];
+            $couponCartItems = [];
             $secondUnitService = app(SecondUnitShowcaseService::class);
             $deliveryOnlineWarehouseIds = $fulfillmentType === 'DELIVERY'
                 ? $onlineStockService->getOnlineWarehouses($businessUnitId, 'delivery')->pluck('id')->map(fn($id) => (int) $id)->all()
@@ -304,6 +305,16 @@ class MobileOrderService
                     'product_serial_number_id' => $selectedSnModel?->id,
                     'qty' => $qty,
                 ];
+
+                $couponCartItems[] = [
+                    'product_id' => (int) $product->id,
+                    'unit_id' => $selectedSnModel ? (int) $selectedSnModel->id : null,
+                    'brand' => $product->brandName,
+                    'category' => $product->categoryName,
+                    'normal_price' => (float) $price,
+                    'subtotal' => max(0.0, (float) ($itemSubtotal - $discount)),
+                    'is_flash_sale' => false,
+                ];
             }
 
             // 4. Generate Order Number
@@ -334,8 +345,49 @@ class MobileOrderService
             $couponService = app(EcommerceCouponService::class);
 
             if ($couponCode) {
+                $flashPricingService = app(\App\Services\FlashSalePricingService::class);
+                if ($flashPricingService->hasTables() && !empty($couponCartItems)) {
+                    $skuPriceMap = [];
+                    $unitRows = [];
+                    foreach ($couponCartItems as $ci) {
+                        if (!empty($ci['unit_id'])) {
+                            $unitRows[] = [
+                                'unit_id' => (int) $ci['unit_id'],
+                                'product_accurate_id' => (int) $ci['product_id'],
+                                'normal_price' => (float) $ci['normal_price'],
+                            ];
+                        } else {
+                            $skuPriceMap[(int) $ci['product_id']] = (float) $ci['normal_price'];
+                        }
+                    }
+
+                    $skuFlashMap = !empty($skuPriceMap)
+                        ? $flashPricingService->resolveForProducts(array_keys($skuPriceMap), $skuPriceMap)
+                        : [];
+                    $unitFlashMap = !empty($unitRows)
+                        ? $flashPricingService->resolveForSecondUnits($unitRows)
+                        : [];
+
+                    foreach ($couponCartItems as &$ci) {
+                        $ci['is_flash_sale'] = !empty($ci['unit_id'])
+                            ? isset($unitFlashMap[(int) $ci['unit_id']])
+                            : isset($skuFlashMap[(int) $ci['product_id']]);
+                    }
+                    unset($ci);
+                }
+
                 $netSubtotal = max(0, $subtotal - $totalDiscount);
-                $validation = $couponService->validateCoupon($couponCode, $userModel, $netSubtotal, $shippingCost, $businessUnitId);
+                $validation = $couponService->validateCoupon(
+                    $couponCode,
+                    $userModel,
+                    $netSubtotal,
+                    $shippingCost,
+                    $businessUnitId,
+                    [
+                        'fulfillment_type' => $fulfillmentType,
+                        'items' => $couponCartItems,
+                    ]
+                );
                 if (!$validation['valid']) {
                     throw new Exception($validation['message']);
                 }
