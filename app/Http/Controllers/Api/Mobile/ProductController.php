@@ -12,6 +12,7 @@ use App\Models\ProductSerialNumber;
 use App\Models\SellPhone;
 use App\Models\Warehouse;
 use App\Services\EcommerceCatalogExclusionService;
+use App\Services\FlashSalePricingService;
 use App\Services\OnlineStockService;
 use App\Services\SecondUnitShowcaseService;
 use App\Services\SettingService;
@@ -139,7 +140,14 @@ class ProductController extends Controller
         );
 
         // Batch query Flash Sale aktif untuk halaman ini (0 N+1)
-        $flashSaleMap = $this->getActiveFlashSaleMap($pageProductIds);
+        $normalPriceMap = [];
+        foreach ($pageProducts as $pp) {
+            $ppIsSecond = $this->secondUnitService->isSecondProduct($pp) && (bool) $pp->has_sn;
+            $normalPriceMap[(int) $pp->id] = $ppIsSecond
+                ? (float) ($secondMetricsMap[$pp->id]['min_price'] ?? $pp->base_price ?? 0)
+                : (float) ($pp->base_price ?? 0);
+        }
+        $flashSaleMap = $this->getActiveFlashSaleMap($pageProductIds, $normalPriceMap);
 
         $selectedWhIds = $filters['warehouse_ids'];
         $fulfillmentType = $filters['fulfillment_type'];
@@ -574,8 +582,12 @@ class ProductController extends Controller
         $skuQcPhotos = $representativeQcUnit['qc_photos'] ?? [];
         $skuQcPhotoItems = $representativeQcUnit['qc_photo_items'] ?? [];
 
+        if (!empty($secondUnits)) {
+            $secondUnits = $this->applyFlashSaleToUnitArrays($secondUnits, (int) $product->id);
+        }
+
         // Cek Flash Sale aktif untuk produk ini
-        $flashMap = $this->getActiveFlashSaleMap([$product->id]);
+        $flashMap = $this->getActiveFlashSaleMap([$product->id], [(int) $product->id => (float) $product->base_price]);
         $flashInfo = $flashMap[$product->id] ?? null;
         $flashPrice = $flashInfo ? (float) $flashInfo['flash_sale_price'] : null;
 
@@ -866,7 +878,7 @@ class ProductController extends Controller
             default => $units,
         };
 
-        $finalUnits = $units->values()->all();
+        $finalUnits = $this->applyFlashSaleToUnitArrays($units->values()->all(), (int) $product->id);
 
         return response()->json([
             'success' => true,
@@ -1717,7 +1729,27 @@ class ProductController extends Controller
             ->groupBy(fn($row) => strtoupper(trim((string) $row->imei)))
             ->map(fn($group) => $group->first());
 
-        return $serialNumbers->map(function (ProductSerialNumber $sn) use ($productsById, $skuBuToProduct, $inspectionsGroupedByImei, $sellPhonesByImei) {
+        $flashUnitRows = [];
+        foreach ($serialNumbers as $snItem) {
+            /** @var ProductAccurate|null $resolvedProd */
+            $resolvedProd = $snItem->product_accurate_id ? $productsById->get((int) $snItem->product_accurate_id) : null;
+            if (!$resolvedProd && !empty($snItem->item_no)) {
+                $buKey = $snItem->business_unit_id ?? ($snItem->warehouse?->business_unit_id ?? 0);
+                $resolvedProd = $skuBuToProduct[$snItem->item_no . '|' . $buKey]
+                    ?? $skuBuToProduct[$snItem->item_no . '|0']
+                    ?? null;
+            }
+            if ($resolvedProd && (float) $snItem->sell_price > 0) {
+                $flashUnitRows[] = [
+                    'unit_id' => (int) $snItem->id,
+                    'product_accurate_id' => (int) $resolvedProd->id,
+                    'normal_price' => (float) $snItem->sell_price,
+                ];
+            }
+        }
+        $flashByUnitId = app(FlashSalePricingService::class)->resolveForSecondUnits($flashUnitRows);
+
+        return $serialNumbers->map(function (ProductSerialNumber $sn) use ($productsById, $skuBuToProduct, $inspectionsGroupedByImei, $sellPhonesByImei, $flashByUnitId) {
             /** @var ProductAccurate|null $product */
             $product = $sn->product_accurate_id ? $productsById->get((int) $sn->product_accurate_id) : null;
             if (!$product && !empty($sn->item_no)) {
@@ -1740,6 +1772,8 @@ class ProductController extends Controller
             $qcProfile = $this->secondUnitService->formatInspectionForCustomer($inspection, $inspectionGroup, true, $sellPhone);
             $unitPrice = (float) $sn->sell_price;
             $primaryImage = !empty($qcProfile['qc_photos']) ? $qcProfile['qc_photos'][0] : $this->resolvePrimaryImage($product);
+            $flashInfo = $flashByUnitId[(int) $sn->id] ?? null;
+            $flashPrice = $flashInfo ? (float) $flashInfo['flash_sale_price'] : null;
 
             return [
                 'unit_id' => $sn->id,
@@ -1756,6 +1790,13 @@ class ProductController extends Controller
                 'condition' => 'second',
                 'price' => $unitPrice,
                 'formatted_price' => 'Rp ' . number_format($unitPrice, 0, ',', '.'),
+                'is_flash_sale' => $flashInfo !== null,
+                'is_unit_specific_flash_sale' => (bool) ($flashInfo['is_unit_specific'] ?? false),
+                'flash_sale_price' => $flashPrice,
+                'formatted_flash_sale_price' => $flashPrice !== null ? 'Rp ' . number_format($flashPrice, 0, ',', '.') : null,
+                'original_price' => $flashInfo ? (float) $flashInfo['original_price'] : $unitPrice,
+                'formatted_original_price' => 'Rp ' . number_format($flashInfo ? (float) $flashInfo['original_price'] : $unitPrice, 0, ',', '.'),
+                'discount_percent' => $flashInfo ? (int) $flashInfo['discount_percent'] : 0,
                 'sku_base_price' => (float) $product->base_price,
                 'price_notes' => $sn->price_notes,
                 'receipt_date' => $sn->receipt_date,
@@ -2012,45 +2053,54 @@ class ProductController extends Controller
     /**
      * Ambil peta harga Flash Sale aktif secara batch untuk array ID produk (0 N+1).
      */
-    protected function getActiveFlashSaleMap(array $productIds): array
+    protected function getActiveFlashSaleMap(array $productIds, array $normalPriceByProductId = []): array
     {
-        if (empty($productIds) || !$this->hasFlashSaleTables()) {
+        return app(FlashSalePricingService::class)->resolveForProducts($productIds, $normalPriceByProductId);
+    }
+
+    /**
+     * Perkaya array unit fisik Second (/units & preview di detail) dengan harga Flash Sale aktif (prioritas per-IMEI -> SKU).
+     *
+     * @param array<int, array<string, mixed>> $units
+     * @return array<int, array<string, mixed>>
+     */
+    protected function applyFlashSaleToUnitArrays(array $units, int $productId): array
+    {
+        if (empty($units)) {
             return [];
         }
 
-        $now = now();
-        $items = EcommerceFlashSaleItem::query()
-            ->whereIn('product_accurate_id', $productIds)
-            ->where('is_active', true)
-            ->whereColumn('quota_stock', '>', 'sold_stock')
-            ->whereHas('flashSale', function ($q) use ($now) {
-                $q->where('is_active', true)
-                    ->where('start_time', '<=', $now)
-                    ->where('end_time', '>=', $now);
-            })
-            ->orderBy('flash_sale_price', 'asc')
-            ->get();
-
-        $map = [];
-        foreach ($items as $item) {
-            $pId = (int) $item->product_accurate_id;
-            if (isset($map[$pId])) {
-                continue;
+        $rows = [];
+        foreach ($units as $u) {
+            $uId = (int) ($u['unit_id'] ?? 0);
+            $normalPrice = (float) ($u['price'] ?? 0);
+            if ($uId > 0 && $normalPrice > 0) {
+                $rows[] = [
+                    'unit_id' => $uId,
+                    'product_accurate_id' => $productId,
+                    'normal_price' => $normalPrice,
+                ];
             }
-            $orig = (float) ($item->original_price ?: $item->flash_sale_price);
-            $sale = (float) $item->flash_sale_price;
-            $discount = $orig > $sale ? (int) round((($orig - $sale) / $orig) * 100) : 0;
-
-            $map[$pId] = [
-                'flash_sale_id' => $item->flash_sale_id,
-                'flash_sale_price' => $sale,
-                'original_price' => $orig,
-                'discount_percent' => $discount,
-                'available_quota' => max(0, (int) $item->quota_stock - (int) $item->sold_stock),
-            ];
         }
 
-        return $map;
+        $flashMap = app(FlashSalePricingService::class)->resolveForSecondUnits($rows);
+
+        return array_map(function (array $u) use ($flashMap) {
+            $uId = (int) ($u['unit_id'] ?? 0);
+            $normalPrice = (float) ($u['price'] ?? 0);
+            $flashInfo = $flashMap[$uId] ?? null;
+            $flashPrice = $flashInfo ? (float) $flashInfo['flash_sale_price'] : null;
+
+            $u['is_flash_sale'] = $flashInfo !== null;
+            $u['is_unit_specific_flash_sale'] = (bool) ($flashInfo['is_unit_specific'] ?? false);
+            $u['flash_sale_price'] = $flashPrice;
+            $u['formatted_flash_sale_price'] = $flashPrice !== null ? 'Rp ' . number_format($flashPrice, 0, ',', '.') : null;
+            $u['original_price'] = $flashInfo ? (float) $flashInfo['original_price'] : $normalPrice;
+            $u['formatted_original_price'] = 'Rp ' . number_format($u['original_price'], 0, ',', '.');
+            $u['discount_percent'] = $flashInfo ? (int) $flashInfo['discount_percent'] : 0;
+
+            return $u;
+        }, $units);
     }
 
     protected function hasFlashSaleTables(): bool

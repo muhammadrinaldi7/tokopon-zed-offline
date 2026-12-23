@@ -182,8 +182,11 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/flash-sale/event/{flashSale}/toggle', [\App\Http\Controllers\Crm\FlashSaleController::class, 'toggleEvent'])->name('flash-sale.event.toggle');
             Route::delete('/flash-sale/event/{flashSale}', [\App\Http\Controllers\Crm\FlashSaleController::class, 'destroyEvent'])->name('flash-sale.event.destroy');
             Route::post('/flash-sale/item', [\App\Http\Controllers\Crm\FlashSaleController::class, 'storeItem'])->name('flash-sale.item.store');
+            Route::post('/flash-sale/items/batch', [\App\Http\Controllers\Crm\FlashSaleController::class, 'storeItemsBatch'])->name('flash-sale.items.batch');
             Route::delete('/flash-sale/item/{item}', [\App\Http\Controllers\Crm\FlashSaleController::class, 'destroyItem'])->name('flash-sale.item.destroy');
             Route::get('/flash-sale/search-products', [\App\Http\Controllers\Crm\FlashSaleController::class, 'searchProducts'])->name('flash-sale.search-products');
+            Route::get('/flash-sale/variant-targets', [\App\Http\Controllers\Crm\FlashSaleController::class, 'variantTargets'])->name('flash-sale.variant-targets');
+            Route::get('/flash-sale/search-second-units', [\App\Http\Controllers\Crm\FlashSaleController::class, 'searchSecondUnits'])->name('flash-sale.search-second-units');
         });
 
         // ─── Sub-Modul: Banner Promo Mobile ───

@@ -1,29 +1,51 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Head, router, usePage } from '@inertiajs/react';
 import EcommerceLayout from '@/Layouts/EcommerceLayout';
 import {
     Zap,
     Plus,
     Clock,
-    Calendar,
     ShoppingBag,
     Search,
     Trash2,
     ToggleLeft,
     ToggleRight,
-    Store,
-    CheckCircle2,
-    AlertCircle,
     X,
     Loader2,
-    TrendingDown,
-    Flame
+    Flame,
+    AlertTriangle,
+    Layers,
+    Smartphone,
+    CheckSquare,
+    Square,
+    Tag,
+    Percent,
+    DollarSign,
 } from 'lucide-react';
 import axios from 'axios';
 
+const formatRp = (val) => {
+    const num = Number(val || 0);
+    return 'Rp ' + Math.round(num).toLocaleString('id-ID');
+};
+
+const computePromoPrice = (normalPrice, pricingType, pricingValue) => {
+    const normal = Number(normalPrice || 0);
+    const val = Number(pricingValue || 0);
+    if (!val || val <= 0) return normal;
+    if (pricingType === 'discount_amount') {
+        return Math.max(0, Math.round(normal - val));
+    }
+    if (pricingType === 'discount_percent') {
+        const pct = Math.min(99, Math.max(0, val));
+        return Math.max(0, Math.round(normal * (1 - pct / 100)));
+    }
+    return Math.max(0, Math.round(val));
+};
+
 export default function FlashSaleIndex({
     flashSales = [],
-    stats = {}
+    stats = {},
 }) {
     const { businessUnits } = usePage().props;
 
@@ -41,18 +63,34 @@ export default function FlashSaleIndex({
     });
     const [isSubmittingEvent, setIsSubmittingEvent] = useState(false);
 
-    // Modal Item State
+    // Modal Item (Batch Multi-Varian & Second Per-IMEI) State
     const [isItemModalOpen, setIsItemModalOpen] = useState(false);
-    const [targetFlashSaleId, setTargetFlashSaleId] = useState(null);
+    const [targetSession, setTargetSession] = useState(null);
+    const [targetMode, setTargetMode] = useState('sku_batch'); // 'sku_batch' | 'second_units'
+
+    // SKU Batch State
     const [productSearch, setProductSearch] = useState('');
+    const [onlyInStock, setOnlyInStock] = useState(true);
     const [searchResults, setSearchResults] = useState([]);
     const [isSearchingProduct, setIsSearchingProduct] = useState(false);
-    const [selectedProduct, setSelectedProduct] = useState(null);
-    const [itemFormData, setItemFormData] = useState({
-        flash_sale_price: '',
-        original_price: '',
-        quota_stock: 10,
-    });
+    const [variantTargets, setVariantTargets] = useState([]); // daftar SKU kandidat (source + siblings)
+    const [variantMeta, setVariantMeta] = useState({ suggestedQuery: '', storage: null });
+    const [isLoadingVariants, setIsLoadingVariants] = useState(false);
+    const [selectedProductIds, setSelectedProductIds] = useState([]);
+    const [quotaStock, setQuotaStock] = useState(10);
+
+    // Second Per-IMEI State
+    const [unitSearch, setUnitSearch] = useState('');
+    const [minAgingDays, setMinAgingDays] = useState('');
+    const [unitResults, setUnitResults] = useState([]);
+    const [isSearchingUnits, setIsSearchingUnits] = useState(false);
+    const [selectedUnitsMap, setSelectedUnitsMap] = useState({}); // { [unit_id]: unitObj }
+
+    // Pricing & Guardrail State
+    const [pricingType, setPricingType] = useState('fixed_price'); // fixed_price | discount_amount | discount_percent
+    const [pricingValue, setPricingValue] = useState('');
+    const [allowBelowHpp, setAllowBelowHpp] = useState(false);
+    const [submitError, setSubmitError] = useState(null);
     const [isSubmittingItem, setIsSubmittingItem] = useState(false);
 
     // Open Event Create Modal
@@ -71,7 +109,6 @@ export default function FlashSaleIndex({
         setIsEventModalOpen(true);
     };
 
-    // Submit Event Form
     const handleSubmitEvent = (e) => {
         e.preventDefault();
         setIsSubmittingEvent(true);
@@ -85,7 +122,6 @@ export default function FlashSaleIndex({
         });
     };
 
-    // Toggle Event Active
     const handleToggleEvent = async (fs) => {
         try {
             await axios.post(`/crm/flash-sale/event/${fs.id}/toggle`);
@@ -95,7 +131,6 @@ export default function FlashSaleIndex({
         }
     };
 
-    // Delete Event
     const handleDeleteEvent = (fs) => {
         if (confirm(`Yakin ingin menghapus sesi Flash Sale '${fs.title}' dan semua produk di dalamnya?`)) {
             router.delete(`/crm/flash-sale/event/${fs.id}`, {
@@ -104,28 +139,59 @@ export default function FlashSaleIndex({
         }
     };
 
-    // Open Item Add Modal
-    const handleOpenAddItem = (flashSaleId) => {
-        setTargetFlashSaleId(flashSaleId);
-        setSelectedProduct(null);
+    // Open Batch Add Item Modal
+    const handleOpenAddItem = (fs) => {
+        const defaultMode = fs.is_second_session ? 'second_units' : 'sku_batch';
+        setTargetSession(fs);
+        setTargetMode(defaultMode);
+        setPricingType(defaultMode === 'second_units' ? 'discount_amount' : 'fixed_price');
+        setPricingValue('');
+        setQuotaStock(10);
+        setAllowBelowHpp(false);
+        setSubmitError(null);
+
+        // Reset SKU state
         setProductSearch('');
         setSearchResults([]);
-        setItemFormData({
-            flash_sale_price: '',
-            original_price: '',
-            quota_stock: 10,
-        });
+        setVariantTargets([]);
+        setVariantMeta({ suggestedQuery: '', storage: null });
+        setSelectedProductIds([]);
+
+        // Reset Second Units state
+        setUnitSearch('');
+        setMinAgingDays('');
+        setUnitResults([]);
+        setSelectedUnitsMap({});
+
         setIsItemModalOpen(true);
     };
 
-    // Search Products with debounce
+    const handleSwitchMode = (mode) => {
+        setTargetMode(mode);
+        setSubmitError(null);
+        setAllowBelowHpp(false);
+        if (mode === 'second_units' && pricingType === 'fixed_price') {
+            setPricingType('discount_amount');
+            setPricingValue('');
+        } else if (mode === 'sku_batch' && pricingType !== 'fixed_price' && !pricingValue) {
+            setPricingType('fixed_price');
+        }
+    };
+
+    // Search Products (SKU Batch tab) with debounce
     useEffect(() => {
+        if (!isItemModalOpen || targetMode !== 'sku_batch') return;
+
         const timer = setTimeout(async () => {
             if (productSearch.trim().length >= 2) {
                 setIsSearchingProduct(true);
                 try {
                     const res = await axios.get('/crm/flash-sale/search-products', {
-                        params: { q: productSearch },
+                        params: {
+                            q: productSearch.trim(),
+                            business_unit_id: targetSession?.business_unit_id || undefined,
+                            only_in_stock: onlyInStock ? 1 : 0,
+                        },
                     });
                     setSearchResults(res.data || []);
                 } catch (e) {
@@ -139,50 +205,237 @@ export default function FlashSaleIndex({
         }, 250);
 
         return () => clearTimeout(timer);
-    }, [productSearch]);
+    }, [productSearch, onlyInStock, isItemModalOpen, targetMode, targetSession?.business_unit_id]);
 
-    const handleSelectProduct = (product) => {
-        setSelectedProduct(product);
-        const original = product.base_price;
-        const discounted = Math.round(original * 0.9); // Diskon default 10%
-        setItemFormData({
-            original_price: String(original),
-            flash_sale_price: String(discounted),
-            quota_stock: 10,
-        });
+    // Search Second Units (Per-IMEI tab)
+    useEffect(() => {
+        if (!isItemModalOpen || targetMode !== 'second_units') return;
+
+        const timer = setTimeout(async () => {
+            setIsSearchingUnits(true);
+            try {
+                const res = await axios.get('/crm/flash-sale/search-second-units', {
+                    params: {
+                        q: unitSearch.trim() || undefined,
+                        business_unit_id: targetSession?.is_second_session ? targetSession.business_unit_id : undefined,
+                        min_aging_days: minAgingDays !== '' ? minAgingDays : undefined,
+                        limit: 40,
+                    },
+                });
+                setUnitResults(res.data || []);
+            } catch (e) {
+                console.error('Search second units failed:', e);
+            } finally {
+                setIsSearchingUnits(false);
+            }
+        }, 250);
+
+        return () => clearTimeout(timer);
+    }, [unitSearch, minAgingDays, isItemModalOpen, targetMode, targetSession?.business_unit_id, targetSession?.is_second_session]);
+
+    // Select a SKU -> fetch sibling colors with same model & storage
+    const handleSelectBaseProduct = async (product) => {
         setSearchResults([]);
-        setProductSearch(product.name);
+        setProductSearch('');
+        setIsLoadingVariants(true);
+        setSubmitError(null);
+        setAllowBelowHpp(false);
+
+        try {
+            const res = await axios.get('/crm/flash-sale/variant-targets', {
+                params: { product_id: product.id },
+            });
+            const source = res.data?.source || product;
+            const targets = res.data?.targets || [];
+            const combined = [source, ...targets.filter((t) => t.id !== source.id)];
+
+            setVariantTargets((prev) => {
+                // Pertahankan yang sudah ada bila user memilih produk tambahan, atau replace? Replace lebih bersih utk alur 1 model multi-warna
+                return combined;
+            });
+            setVariantMeta({
+                suggestedQuery: res.data?.suggested_query || '',
+                storage: res.data?.storage || null,
+            });
+            // Otomatis centang produk utama saja (user bisa klik "Pilih Semua Warna")
+            setSelectedProductIds((prev) => (prev.includes(source.id) ? prev : [source.id]));
+
+            if (pricingType === 'fixed_price' && !pricingValue && source.base_price > 0) {
+                setPricingValue(String(Math.round(source.base_price * 0.95)));
+            }
+        } catch (err) {
+            setVariantTargets([product]);
+            setSelectedProductIds([product.id]);
+            if (pricingType === 'fixed_price' && !pricingValue && product.base_price > 0) {
+                setPricingValue(String(Math.round(product.base_price * 0.95)));
+            }
+        } finally {
+            setIsLoadingVariants(false);
+        }
     };
 
-    // Submit Item Form
-    const handleSubmitItem = (e) => {
+    const toggleProductSelection = (id) => {
+        setAllowBelowHpp(false);
+        setSubmitError(null);
+        setSelectedProductIds((prev) =>
+            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+        );
+    };
+
+    const selectAllVariantColors = () => {
+        setAllowBelowHpp(false);
+        setSubmitError(null);
+        setSelectedProductIds(variantTargets.map((t) => t.id));
+    };
+
+    const clearSelectedProducts = () => {
+        setSelectedProductIds([]);
+        setAllowBelowHpp(false);
+        setSubmitError(null);
+    };
+
+    const toggleUnitSelection = (unit) => {
+        setAllowBelowHpp(false);
+        setSubmitError(null);
+        setSelectedUnitsMap((prev) => {
+            const next = { ...prev };
+            if (next[unit.unit_id]) {
+                delete next[unit.unit_id];
+            } else {
+                next[unit.unit_id] = unit;
+            }
+            return next;
+        });
+    };
+
+    const selectAllVisibleUnits = () => {
+        setAllowBelowHpp(false);
+        setSubmitError(null);
+        setSelectedUnitsMap((prev) => {
+            const next = { ...prev };
+            unitResults.forEach((u) => {
+                next[u.unit_id] = u;
+            });
+            return next;
+        });
+    };
+
+    const clearSelectedUnits = () => {
+        setSelectedUnitsMap({});
+        setAllowBelowHpp(false);
+        setSubmitError(null);
+    };
+
+    // Live Preview HPP & Margin
+    const previewRows = useMemo(() => {
+        const val = Number(pricingValue || 0);
+        if (targetMode === 'sku_batch') {
+            return variantTargets
+                .filter((p) => selectedProductIds.includes(p.id))
+                .map((p) => {
+                    const normal = Number(p.base_price || 0);
+                    const hpp = p.base_cost !== null && p.base_cost !== undefined ? Number(p.base_cost) : null;
+                    const promo = val > 0 ? computePromoPrice(normal, pricingType, val) : null;
+                    const margin = promo !== null && hpp !== null ? promo - hpp : null;
+                    const isBelowHpp = promo !== null && hpp !== null && hpp > 0 && promo < hpp;
+                    const isInvalidPrice = promo !== null && (promo <= 0 || (normal > 0 && promo >= normal));
+
+                    return {
+                        key: `sku-${p.id}`,
+                        label: p.name,
+                        sublabel: `${p.item_no || ''} · Stok: ${p.stock ?? 0}`,
+                        normalPrice: normal,
+                        hpp,
+                        promoPrice: promo,
+                        margin,
+                        isBelowHpp,
+                        isInvalidPrice,
+                    };
+                });
+        }
+
+        return Object.values(selectedUnitsMap).map((u) => {
+            const normal = Number(u.sell_price || 0);
+            const hpp = u.hpp !== null && u.hpp !== undefined ? Number(u.hpp) : null;
+            const promo = val > 0 ? computePromoPrice(normal, pricingType, val) : null;
+            const margin = promo !== null && hpp !== null ? promo - hpp : null;
+            const isBelowHpp = promo !== null && hpp !== null && hpp > 0 && promo < hpp;
+            const isInvalidPrice = promo !== null && (promo <= 0 || (normal > 0 && promo >= normal));
+
+            return {
+                key: `unit-${u.unit_id}`,
+                label: u.name,
+                sublabel: `${u.unit_code} · ${u.masked_imei} · ${u.warehouse_name}`,
+                normalPrice: normal,
+                hpp,
+                promoPrice: promo,
+                margin,
+                isBelowHpp,
+                isInvalidPrice,
+            };
+        });
+    }, [targetMode, variantTargets, selectedProductIds, selectedUnitsMap, pricingType, pricingValue]);
+
+    const belowHppCount = previewRows.filter((r) => r.isBelowHpp).length;
+    const invalidPriceCount = previewRows.filter((r) => r.isInvalidPrice).length;
+    const selectedCount = previewRows.length;
+
+    const handleSubmitItemBatch = async (e) => {
         e.preventDefault();
-        if (!selectedProduct) {
-            alert('Silakan pilih produk terlebih dahulu!');
+        setSubmitError(null);
+
+        if (selectedCount === 0) {
+            setSubmitError({ message: 'Pilih minimal 1 target terlebih dahulu.' });
+            return;
+        }
+        const valNum = Number(pricingValue || 0);
+        if (!valNum || valNum <= 0) {
+            setSubmitError({ message: 'Masukkan nominal harga atau diskon yang valid (> 0).' });
+            return;
+        }
+        if (invalidPriceCount > 0) {
+            setSubmitError({ message: 'Ada item yang harga promonya >= harga normal atau Rp 0. Periksa kembali nilainya.' });
+            return;
+        }
+        if (belowHppCount > 0 && !allowBelowHpp) {
+            setSubmitError({
+                code: 'hpp_warning',
+                message: `Terdapat ${belowHppCount} item dengan harga promo di bawah HPP. Centang konfirmasi override untuk melanjutkan.`,
+            });
             return;
         }
 
         setIsSubmittingItem(true);
-        router.post(
-            '/crm/flash-sale/item',
-            {
-                flash_sale_id: targetFlashSaleId,
-                product_accurate_id: selectedProduct.id,
-                flash_sale_price: itemFormData.flash_sale_price,
-                original_price: itemFormData.original_price,
-                quota_stock: itemFormData.quota_stock,
-            },
-            {
-                onSuccess: () => {
-                    setIsItemModalOpen(false);
-                    setIsSubmittingItem(false);
-                },
-                onError: () => setIsSubmittingItem(false),
+        try {
+            const payload = {
+                flash_sale_id: targetSession.id,
+                target_mode: targetMode,
+                pricing_type: pricingType,
+                pricing_value: valNum,
+                quota_stock: targetMode === 'second_units' ? 1 : Number(quotaStock || 1),
+                allow_below_hpp: allowBelowHpp,
+                ...(targetMode === 'sku_batch'
+                    ? { product_ids: selectedProductIds }
+                    : { unit_ids: Object.keys(selectedUnitsMap).map(Number) }),
+            };
+
+            const res = await axios.post('/crm/flash-sale/items/batch', payload);
+            if (res.data?.success) {
+                setIsItemModalOpen(false);
+                router.reload({ preserveScroll: true });
             }
-        );
+        } catch (err) {
+            const data = err.response?.data;
+            setSubmitError({
+                code: data?.code || 'error',
+                message: data?.message || 'Gagal menyimpan produk promo Flash Sale.',
+                below_hpp_items: data?.below_hpp_items || [],
+            });
+        } finally {
+            setIsSubmittingItem(false);
+        }
     };
 
-    // Delete Item
     const handleDeleteItem = (itemId) => {
         if (confirm('Hapus produk ini dari sesi Flash Sale?')) {
             router.delete(`/crm/flash-sale/item/${itemId}`, {
@@ -191,11 +444,20 @@ export default function FlashSaleIndex({
         }
     };
 
-    // Filtered flash sales
     const filteredSales = flashSales.filter((fs) => {
         if (activeFilter === 'all') return true;
         return fs.status === activeFilter;
     });
+
+    const renderPricingBadge = (item) => {
+        if (item.pricing_type === 'discount_percent' && item.discount_value) {
+            return `Pot. ${item.discount_value}%`;
+        }
+        if (item.pricing_type === 'discount_amount' && item.discount_value) {
+            return `Pot. ${formatRp(item.discount_value)}`;
+        }
+        return null;
+    };
 
     return (
         <EcommerceLayout title="Flash Sale Kilat">
@@ -212,7 +474,7 @@ export default function FlashSaleIndex({
                             Flash Sale Kilat
                         </h1>
                         <p className="text-sm text-slate-500 mt-1">
-                            Atur jadwal promo kilat dengan harga miring dan kuota stok terbatas di aplikasi mobile.
+                            Atur promo kilat multi-varian warna (HP Baru) maupun per-IMEI (HP Second) lengkap dengan guardrail HPP.
                         </p>
                     </div>
 
@@ -261,7 +523,7 @@ export default function FlashSaleIndex({
                             <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Produk Promo</div>
                             <div className="text-2xl font-black text-slate-900 mt-0.5">
                                 {stats?.total_products ?? 0}
-                                <span className="text-xs font-medium text-slate-400 ml-1.5">unit</span>
+                                <span className="text-xs font-medium text-slate-400 ml-1.5">item</span>
                             </div>
                         </div>
                     </div>
@@ -269,17 +531,17 @@ export default function FlashSaleIndex({
                     <div className="bg-gradient-to-br from-rose-950 to-slate-900 text-white p-4 rounded-2xl shadow-sm flex items-center justify-between">
                         <div>
                             <div className="text-xs font-semibold text-rose-200 uppercase tracking-wider flex items-center gap-1.5">
-                                <span>⚡ Timer Countdown</span>
+                                <span>⚡ Multi-Varian & HPP</span>
                             </div>
                             <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                                Banner flash sale otomatis muncul di mobile app saat jam mulai tercapai.
+                                Pilih banyak warna sekaligus atau tentukan promo unik untuk IMEI aging tertentu.
                             </p>
                         </div>
                     </div>
                 </div>
 
                 {/* 3. Filter Status Tabs */}
-                <div className="flex items-center gap-1 bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-2xs text-xs font-bold text-slate-600 w-fit">
+                <div className="flex flex-wrap items-center gap-1 bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-2xs text-xs font-bold text-slate-600 w-fit">
                     {[
                         { key: 'all', label: `Semua Sesi (${flashSales.length})` },
                         { key: 'ongoing', label: `Sedang Berlangsung (${stats?.ongoing_count ?? 0})` },
@@ -352,7 +614,7 @@ export default function FlashSaleIndex({
                                                 >
                                                     {fs.status_label}
                                                 </span>
-                                                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-600">
+                                                <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${fs.is_second_session ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-600'}`}>
                                                     {fs.business_unit_name}
                                                 </span>
                                             </div>
@@ -378,11 +640,11 @@ export default function FlashSaleIndex({
                                         </button>
 
                                         <button
-                                            onClick={() => handleOpenAddItem(fs.id)}
+                                            onClick={() => handleOpenAddItem(fs)}
                                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors"
                                         >
                                             <Plus className="w-3.5 h-3.5 text-rose-600" />
-                                            Tambah Produk
+                                            Tambah Produk / Unit
                                         </button>
 
                                         <button
@@ -402,83 +664,123 @@ export default function FlashSaleIndex({
                                             <ShoppingBag className="w-8 h-8 mx-auto text-slate-300 mb-2" />
                                             <p className="text-xs font-medium">Belum ada produk promo di sesi ini.</p>
                                             <button
-                                                onClick={() => handleOpenAddItem(fs.id)}
+                                                onClick={() => handleOpenAddItem(fs)}
                                                 className="mt-2 text-xs font-bold text-rose-600 hover:underline"
                                             >
-                                                + Tambah Produk Pertama
+                                                + Tambah Produk / Unit Pertama
                                             </button>
                                         </div>
                                     ) : (
                                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                                            {fs.items.map((item) => (
-                                                <div
-                                                    key={item.id}
-                                                    className="relative bg-slate-50/70 hover:bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-col justify-between transition-all hover:shadow-xs group"
-                                                >
-                                                    <div>
-                                                        <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-white mb-2.5 border border-slate-100">
-                                                            <img
-                                                                src={item.thumbnail}
-                                                                alt={item.name}
-                                                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                                                            />
-                                                            {item.discount_percent > 0 && (
-                                                                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-rose-600 text-white font-black text-[10.5px] shadow-2xs">
-                                                                    -{item.discount_percent}%
+                                            {fs.items.map((item) => {
+                                                const pricingBadge = renderPricingBadge(item);
+                                                return (
+                                                    <div
+                                                        key={item.id}
+                                                        className={`relative rounded-2xl border p-3 flex flex-col justify-between transition-all hover:shadow-xs group ${
+                                                            item.is_below_hpp
+                                                                ? 'bg-rose-50/40 border-rose-300'
+                                                                : 'bg-slate-50/70 hover:bg-white border-slate-200/80'
+                                                        }`}
+                                                    >
+                                                        <div>
+                                                            <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-white mb-2.5 border border-slate-100">
+                                                                <img
+                                                                    src={item.thumbnail}
+                                                                    alt={item.name}
+                                                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                                                                />
+                                                                {item.discount_percent > 0 && (
+                                                                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-rose-600 text-white font-black text-[10.5px] shadow-2xs">
+                                                                        -{item.discount_percent}%
+                                                                    </span>
+                                                                )}
+                                                                {item.is_unit_specific && (
+                                                                    <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-lg bg-amber-500/95 text-white font-bold text-[10px] shadow-2xs">
+                                                                        Per-IMEI
+                                                                    </span>
+                                                                )}
+                                                                <button
+                                                                    onClick={() => handleDeleteItem(item.id)}
+                                                                    className="absolute top-2 right-2 w-7 h-7 rounded-lg bg-white/90 text-rose-600 hover:bg-rose-600 hover:text-white flex items-center justify-center transition-all opacity-0 group-hover:opacity-100 shadow-2xs"
+                                                                    title="Hapus produk dari promo"
+                                                                >
+                                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                                </button>
+                                                            </div>
+
+                                                            <div className="flex flex-wrap gap-1 mb-1">
+                                                                {item.is_below_hpp && (
+                                                                    <span
+                                                                        title={item.formatted_hpp ? `HPP: ${item.formatted_hpp}` : 'Di bawah HPP'}
+                                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold"
+                                                                    >
+                                                                        <AlertTriangle className="w-3 h-3" />
+                                                                        Di Bawah HPP
+                                                                    </span>
+                                                                )}
+                                                                {pricingBadge && (
+                                                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                                                                        {pricingBadge}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+
+                                                            <h4 className="font-extrabold text-xs text-slate-900 line-clamp-2 leading-snug">
+                                                                {item.name}
+                                                            </h4>
+                                                            {item.is_unit_specific ? (
+                                                                <div className="text-[10px] text-amber-800 font-semibold mt-0.5 space-y-0.5">
+                                                                    <div className="font-mono">{item.unit_code} · {item.masked_imei}</div>
+                                                                    {item.warehouse_name && (
+                                                                        <div className="text-slate-500 font-normal truncate">{item.warehouse_name}</div>
+                                                                    )}
+                                                                </div>
+                                                            ) : item.item_no && (
+                                                                <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
+                                                                    {item.item_no}
                                                                 </span>
                                                             )}
-                                                            <button
-                                                                onClick={() => handleDeleteItem(item.id)}
-                                                                className="absolute top-2 right-2 w-7 h-7 rounded-lg bg-white/90 text-rose-600 hover:bg-rose-600 hover:text-white flex items-center justify-center transition-all opacity-0 group-hover:opacity-100 shadow-2xs"
-                                                                title="Hapus produk dari promo"
-                                                            >
-                                                                <Trash2 className="w-3.5 h-3.5" />
-                                                            </button>
                                                         </div>
 
-                                                        <h4 className="font-extrabold text-xs text-slate-900 line-clamp-2 leading-snug">
-                                                            {item.name}
-                                                        </h4>
-                                                        {item.item_no && (
-                                                            <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
-                                                                {item.item_no}
-                                                            </span>
-                                                        )}
-                                                    </div>
-
-                                                    <div className="mt-3 pt-2.5 border-t border-slate-200/60 space-y-2">
-                                                        <div>
-                                                            <div className="text-sm font-black text-rose-600 tracking-tight">
-                                                                {item.formatted_flash_sale_price}
-                                                            </div>
-                                                            {item.formatted_original_price && (
-                                                                <div className="text-[11px] text-slate-400 line-through">
-                                                                    {item.formatted_original_price}
+                                                        <div className="mt-3 pt-2.5 border-t border-slate-200/60 space-y-2">
+                                                            <div>
+                                                                <div className="text-sm font-black text-rose-600 tracking-tight">
+                                                                    {item.formatted_flash_sale_price}
                                                                 </div>
-                                                            )}
-                                                        </div>
-
-                                                        {/* Stock Progress */}
-                                                        <div>
-                                                            <div className="flex items-center justify-between text-[10.5px] text-slate-500 mb-1">
-                                                                <span>Terjual: <strong>{item.sold_stock}</strong></span>
-                                                                <span>Kuota: {item.quota_stock}</span>
+                                                                {item.formatted_original_price && (
+                                                                    <div className="text-[11px] text-slate-400 line-through">
+                                                                        {item.formatted_original_price}
+                                                                    </div>
+                                                                )}
+                                                                {item.formatted_hpp && (
+                                                                    <div className="text-[10px] text-slate-500 mt-0.5">
+                                                                        HPP: <span className="font-semibold">{item.formatted_hpp}</span>
+                                                                    </div>
+                                                                )}
                                                             </div>
-                                                            <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                                                                <div
-                                                                    className="bg-rose-500 h-full rounded-full transition-all"
-                                                                    style={{
-                                                                        width: `${Math.min(
-                                                                            100,
-                                                                            (item.sold_stock / item.quota_stock) * 100
-                                                                        )}%`,
-                                                                    }}
-                                                                />
+
+                                                            <div>
+                                                                <div className="flex items-center justify-between text-[10.5px] text-slate-500 mb-1">
+                                                                    <span>Terjual: <strong>{item.sold_stock}</strong></span>
+                                                                    <span>Kuota: {item.quota_stock}</span>
+                                                                </div>
+                                                                <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                                                                    <div
+                                                                        className="bg-rose-500 h-full rounded-full transition-all"
+                                                                        style={{
+                                                                            width: `${Math.min(
+                                                                                100,
+                                                                                item.quota_stock > 0 ? (item.sold_stock / item.quota_stock) * 100 : 0
+                                                                            )}%`,
+                                                                        }}
+                                                                    />
+                                                                </div>
                                                             </div>
                                                         </div>
                                                     </div>
-                                                </div>
-                                            ))}
+                                                );
+                                            })}
                                         </div>
                                     )}
                                 </div>
@@ -597,156 +899,536 @@ export default function FlashSaleIndex({
                 </div>
             )}
 
-            {/* Modal Form: Tambah Produk Promo */}
-            {isItemModalOpen && (
-                <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">
+            {/* Modal Form: Tambah Produk / Unit Batch Promo */}
+            {isItemModalOpen && targetSession && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
                     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-2xs" onClick={() => setIsItemModalOpen(false)} />
 
-                    <div className="relative bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-lg w-full p-6 z-10 animate-in fade-in zoom-in-95 duration-150">
-                        <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+                    <form
+                        onSubmit={handleSubmitItemBatch}
+                        className="relative bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden z-10 animate-in fade-in zoom-in-95 duration-150"
+                    >
+                        {/* Sticky Modal Header */}
+                        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
                             <div>
-                                <h3 className="text-lg font-black text-slate-900 tracking-tight">
-                                    Tambah Produk Flash Sale
+                                <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
+                                    Tambah Promo — {targetSession.title}
                                 </h3>
                                 <p className="text-xs text-slate-500">
-                                    Cari produk dan atur harga promo serta kuota stok.
+                                    Store: <strong className="text-slate-700">{targetSession.business_unit_name}</strong> · Pilih multi-varian warna atau unit IMEI spesifik.
                                 </p>
                             </div>
                             <button
+                                type="button"
                                 onClick={() => setIsItemModalOpen(false)}
-                                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors"
+                                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors shrink-0"
                             >
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
 
-                        <form onSubmit={handleSubmitItem} className="space-y-4 mt-4">
-                            {/* Product Search Input */}
-                            <div className="relative">
-                                <label className="block text-xs font-bold text-slate-700 mb-1">Cari Produk *</label>
-                                <div className="relative">
-                                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                                    <input
-                                        type="text"
-                                        value={productSearch}
-                                        onChange={(e) => setProductSearch(e.target.value)}
-                                        placeholder="Ketik nama produk atau item no..."
-                                        className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                                    />
-                                    {isSearchingProduct && (
-                                        <Loader2 className="w-4 h-4 text-rose-500 animate-spin absolute right-3.5 top-1/2 -translate-y-1/2" />
-                                    )}
-                                </div>
-
-                                {/* Autocomplete Dropdown */}
-                                {searchResults.length > 0 && (
-                                    <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-2xl shadow-xl z-20 max-h-56 overflow-y-auto divide-y divide-slate-100">
-                                        {searchResults.map((prod) => (
-                                            <button
-                                                key={prod.id}
-                                                type="button"
-                                                onClick={() => handleSelectProduct(prod)}
-                                                className="w-full p-2.5 flex items-center gap-3 text-left hover:bg-rose-50/60 transition-colors"
-                                            >
-                                                <img
-                                                    src={prod.thumbnail}
-                                                    alt={prod.name}
-                                                    className="w-10 h-10 rounded-lg object-cover bg-slate-100 shrink-0"
-                                                />
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="font-bold text-xs text-slate-900 truncate">
-                                                        {prod.name}
-                                                    </div>
-                                                    <div className="text-[11px] text-slate-500 font-semibold">
-                                                        {prod.formatted_price}
-                                                    </div>
-                                                </div>
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
+                        {/* Scrollable Body */}
+                        <div className="p-5 overflow-y-auto flex-1 space-y-5">
+                            {/* Mode Tabs */}
+                            <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-2xl">
+                                <button
+                                    type="button"
+                                    onClick={() => handleSwitchMode('sku_batch')}
+                                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-extrabold transition-all ${
+                                        targetMode === 'sku_batch'
+                                            ? 'bg-white text-slate-900 shadow-2xs'
+                                            : 'text-slate-500 hover:text-slate-800'
+                                    }`}
+                                >
+                                    <Layers className="w-4 h-4 text-rose-500" />
+                                    Multi-Varian / SKU (HP Baru)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleSwitchMode('second_units')}
+                                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-extrabold transition-all ${
+                                        targetMode === 'second_units'
+                                            ? 'bg-white text-slate-900 shadow-2xs'
+                                            : 'text-slate-500 hover:text-slate-800'
+                                    }`}
+                                >
+                                    <Smartphone className="w-4 h-4 text-amber-500" />
+                                    Unit Second Per-IMEI
+                                </button>
                             </div>
 
-                            {/* Selected Product Banner */}
-                            {selectedProduct && (
-                                <div className="p-3 bg-rose-50/80 rounded-2xl border border-rose-100 flex items-center gap-3">
-                                    <img
-                                        src={selectedProduct.thumbnail}
-                                        alt={selectedProduct.name}
-                                        className="w-12 h-12 rounded-xl object-cover bg-white shrink-0 border border-rose-200/60"
-                                    />
-                                    <div className="min-w-0 flex-1">
-                                        <div className="font-black text-xs text-slate-900 truncate">
-                                            {selectedProduct.name}
+                            {/* TAB 1: SKU BATCH (MULTI-WARNA) */}
+                            {targetMode === 'sku_batch' && (
+                                <div className="space-y-3">
+                                    <div className="relative">
+                                        <div className="flex items-center justify-between mb-1">
+                                            <label className="text-xs font-bold text-slate-700">
+                                                Cari SKU Acuan
+                                            </label>
+                                            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={onlyInStock}
+                                                    onChange={(e) => setOnlyInStock(e.target.checked)}
+                                                    className="w-3.5 h-3.5 rounded text-rose-600 focus:ring-rose-500 border-slate-300"
+                                                />
+                                                Hanya yg ada stok online
+                                            </label>
                                         </div>
-                                        <div className="text-[11px] text-slate-500">
-                                            Harga Normal: <strong>{selectedProduct.formatted_price}</strong>
+                                        <div className="relative">
+                                            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                                            <input
+                                                type="text"
+                                                value={productSearch}
+                                                onChange={(e) => setProductSearch(e.target.value)}
+                                                placeholder="Ketik model produk (mis. iPhone 17 Pro 256GB) atau item no..."
+                                                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                                            />
+                                            {isSearchingProduct && (
+                                                <Loader2 className="w-4 h-4 text-rose-500 animate-spin absolute right-3.5 top-1/2 -translate-y-1/2" />
+                                            )}
+                                        </div>
+
+                                        {searchResults.length > 0 && (
+                                            <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-2xl shadow-xl z-20 max-h-60 overflow-y-auto divide-y divide-slate-100">
+                                                {searchResults.map((prod) => (
+                                                    <button
+                                                        key={prod.id}
+                                                        type="button"
+                                                        onClick={() => handleSelectBaseProduct(prod)}
+                                                        className="w-full p-2.5 flex items-center gap-3 text-left hover:bg-rose-50/60 transition-colors"
+                                                    >
+                                                        <img
+                                                            src={prod.thumbnail}
+                                                            alt={prod.name}
+                                                            className="w-10 h-10 rounded-lg object-cover bg-slate-100 shrink-0"
+                                                        />
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="font-bold text-xs text-slate-900 truncate">{prod.name}</div>
+                                                            <div className="text-[11px] text-slate-500 flex items-center gap-2 flex-wrap">
+                                                                <span className="font-semibold text-slate-700">{prod.formatted_price}</span>
+                                                                <span>· Stok: <strong>{prod.stock}</strong></span>
+                                                                {prod.formatted_cost && (
+                                                                    <span className="text-slate-400">· HPP: {prod.formatted_cost}</span>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {isLoadingVariants && (
+                                        <div className="py-4 flex items-center justify-center gap-2 text-xs text-slate-500">
+                                            <Loader2 className="w-4 h-4 animate-spin text-rose-500" />
+                                            Mencari varian warna dengan model & memori yang sama...
+                                        </div>
+                                    )}
+
+                                    {!isLoadingVariants && variantTargets.length > 0 && (
+                                        <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                                            <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                                                <div className="text-xs font-bold text-slate-700">
+                                                    Varian Warna ({selectedProductIds.length}/{variantTargets.length} dipilih)
+                                                    {variantMeta.storage && (
+                                                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px]">
+                                                            {variantMeta.storage}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="flex items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={selectAllVariantColors}
+                                                        className="text-[11px] font-bold text-rose-600 hover:underline"
+                                                    >
+                                                        Pilih Semua Warna
+                                                    </button>
+                                                    <span className="text-slate-300">|</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={clearSelectedProducts}
+                                                        className="text-[11px] font-semibold text-slate-500 hover:text-slate-700"
+                                                    >
+                                                        Reset
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div className="max-h-48 overflow-y-auto divide-y divide-slate-100">
+                                                {variantTargets.map((t) => {
+                                                    const checked = selectedProductIds.includes(t.id);
+                                                    return (
+                                                        <button
+                                                            key={t.id}
+                                                            type="button"
+                                                            onClick={() => toggleProductSelection(t.id)}
+                                                            className={`w-full px-3.5 py-2.5 flex items-center gap-3 text-left transition-colors ${
+                                                                checked ? 'bg-rose-50/50' : 'hover:bg-slate-50'
+                                                            }`}
+                                                        >
+                                                            {checked ? (
+                                                                <CheckSquare className="w-4 h-4 text-rose-600 shrink-0" />
+                                                            ) : (
+                                                                <Square className="w-4 h-4 text-slate-300 shrink-0" />
+                                                            )}
+                                                            <img
+                                                                src={t.thumbnail}
+                                                                alt={t.name}
+                                                                className="w-9 h-9 rounded-lg object-cover bg-slate-100 shrink-0"
+                                                            />
+                                                            <div className="min-w-0 flex-1">
+                                                                <div className="text-xs font-bold text-slate-900 truncate">{t.name}</div>
+                                                                <div className="text-[11px] text-slate-500 flex items-center gap-2 flex-wrap">
+                                                                    <span>{t.formatted_price}</span>
+                                                                    {t.formatted_cost && <span>· HPP: {t.formatted_cost}</span>}
+                                                                    <span className={t.stock > 0 ? 'text-emerald-600 font-semibold' : 'text-rose-500 font-semibold'}>
+                                                                        · Stok: {t.stock}
+                                                                    </span>
+                                                                </div>
+                                                            </div>
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {/* TAB 2: SECOND UNITS PER-IMEI */}
+                            {targetMode === 'second_units' && (
+                                <div className="space-y-3">
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                        <div className="sm:col-span-2 relative">
+                                            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                                            <input
+                                                type="text"
+                                                value={unitSearch}
+                                                onChange={(e) => setUnitSearch(e.target.value)}
+                                                placeholder="Cari model HP Second, IMEI, atau catatan..."
+                                                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                                            />
+                                        </div>
+                                        <select
+                                            value={minAgingDays}
+                                            onChange={(e) => setMinAgingDays(e.target.value)}
+                                            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                                        >
+                                            <option value="">Semua Aging</option>
+                                            <option value="14">Aging ≥ 14 hari</option>
+                                            <option value="30">Aging ≥ 30 hari</option>
+                                            <option value="60">Aging ≥ 60 hari</option>
+                                        </select>
+                                    </div>
+
+                                    <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                                        <div className="px-3.5 py-2.5 bg-amber-50/70 border-b border-amber-200/70 flex flex-wrap items-center justify-between gap-2">
+                                            <div className="text-xs font-bold text-amber-900">
+                                                Unit IMEI Tersedia ({Object.keys(selectedUnitsMap).length} dipilih)
+                                                <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200/70 text-amber-900 text-[10px]">
+                                                    Kuota = 1 / unit
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={selectAllVisibleUnits}
+                                                    className="text-[11px] font-bold text-amber-800 hover:underline"
+                                                >
+                                                    Pilih Semua Tampil
+                                                </button>
+                                                <span className="text-amber-300">|</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={clearSelectedUnits}
+                                                    className="text-[11px] font-semibold text-slate-500 hover:text-slate-700"
+                                                >
+                                                    Reset
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div className="max-h-52 overflow-y-auto divide-y divide-slate-100">
+                                            {isSearchingUnits ? (
+                                                <div className="py-6 flex items-center justify-center gap-2 text-xs text-slate-500">
+                                                    <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
+                                                    Memuat unit Second...
+                                                </div>
+                                            ) : unitResults.length === 0 ? (
+                                                <div className="py-6 text-center text-xs text-slate-400">
+                                                    Tidak ada unit Second Available dengan harga jual online yang cocok.
+                                                </div>
+                                            ) : (
+                                                unitResults.map((u) => {
+                                                    const checked = Boolean(selectedUnitsMap[u.unit_id]);
+                                                    return (
+                                                        <button
+                                                            key={u.unit_id}
+                                                            type="button"
+                                                            onClick={() => toggleUnitSelection(u)}
+                                                            className={`w-full px-3.5 py-2.5 flex items-center gap-3 text-left transition-colors ${
+                                                                checked ? 'bg-amber-50/60' : 'hover:bg-slate-50'
+                                                            }`}
+                                                        >
+                                                            {checked ? (
+                                                                <CheckSquare className="w-4 h-4 text-amber-600 shrink-0" />
+                                                            ) : (
+                                                                <Square className="w-4 h-4 text-slate-300 shrink-0" />
+                                                            )}
+                                                            <img
+                                                                src={u.thumbnail}
+                                                                alt={u.name}
+                                                                className="w-9 h-9 rounded-lg object-cover bg-slate-100 shrink-0"
+                                                            />
+                                                            <div className="min-w-0 flex-1">
+                                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                                    <span className="text-xs font-bold text-slate-900 truncate">{u.name}</span>
+                                                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-mono">
+                                                                        {u.unit_code}
+                                                                    </span>
+                                                                    {u.aging_days !== null && (
+                                                                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${u.aging_days >= 30 ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>
+                                                                            {u.aging_days} hr
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                <div className="text-[11px] text-slate-500 flex items-center gap-2 flex-wrap mt-0.5">
+                                                                    <span className="font-mono">{u.masked_imei}</span>
+                                                                    <span>· {u.warehouse_name}</span>
+                                                                    <span className="font-bold text-slate-800">· {u.formatted_price}</span>
+                                                                    {u.formatted_hpp && (
+                                                                        <span className="text-slate-400">· HPP: {u.formatted_hpp}</span>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </button>
+                                                    );
+                                                })
+                                            )}
                                         </div>
                                     </div>
                                 </div>
                             )}
 
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                                        Harga Flash Sale (Rp) *
-                                    </label>
-                                    <input
-                                        type="number"
-                                        value={itemFormData.flash_sale_price}
-                                        onChange={(e) => setItemFormData({ ...itemFormData, flash_sale_price: e.target.value })}
-                                        required
-                                        min={1}
-                                        className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-black text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                                        Harga Normal / Coret (Rp)
-                                    </label>
-                                    <input
-                                        type="number"
-                                        value={itemFormData.original_price}
-                                        onChange={(e) => setItemFormData({ ...itemFormData, original_price: e.target.value })}
-                                        min={0}
-                                        className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-rose-500/20"
-                                    />
-                                </div>
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1">
-                                    Kuota Stok Promo *
+                            {/* PRICING MODE SWITCHER */}
+                            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-3">
+                                <label className="block text-xs font-extrabold text-slate-800">
+                                    Skema Harga Promo
                                 </label>
-                                <input
-                                    type="number"
-                                    value={itemFormData.quota_stock}
-                                    onChange={(e) => setItemFormData({ ...itemFormData, quota_stock: e.target.value })}
-                                    required
-                                    min={1}
-                                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-rose-500/20"
-                                />
+                                <div className="grid grid-cols-3 gap-2">
+                                    {[
+                                        { key: 'fixed_price', label: 'Harga Tetap', icon: Tag },
+                                        { key: 'discount_amount', label: 'Pot. Nominal', icon: DollarSign },
+                                        { key: 'discount_percent', label: 'Diskon %', icon: Percent },
+                                    ].map((opt) => {
+                                        const Icon = opt.icon;
+                                        const active = pricingType === opt.key;
+                                        return (
+                                            <button
+                                                key={opt.key}
+                                                type="button"
+                                                onClick={() => {
+                                                    setPricingType(opt.key);
+                                                    setAllowBelowHpp(false);
+                                                    setSubmitError(null);
+                                                }}
+                                                className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-[11px] font-bold border transition-all ${
+                                                    active
+                                                        ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
+                                                        : 'bg-white text-slate-600 border-slate-200 hover:border-rose-300'
+                                                }`}
+                                            >
+                                                <Icon className="w-3.5 h-3.5" />
+                                                {opt.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                <div className={`grid gap-3 ${targetMode === 'sku_batch' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                                    <div>
+                                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                            {pricingType === 'fixed_price'
+                                                ? 'Harga Promo Final (Rp) *'
+                                                : pricingType === 'discount_amount'
+                                                ? 'Potongan Nominal (Rp) *'
+                                                : 'Persentase Diskon (%) *'}
+                                        </label>
+                                        <input
+                                            type="number"
+                                            value={pricingValue}
+                                            onChange={(e) => {
+                                                setPricingValue(e.target.value);
+                                                setAllowBelowHpp(false);
+                                                setSubmitError(null);
+                                            }}
+                                            required
+                                            min={1}
+                                            max={pricingType === 'discount_percent' ? 99 : undefined}
+                                            placeholder={
+                                                pricingType === 'fixed_price'
+                                                    ? 'Contoh: 18999000'
+                                                    : pricingType === 'discount_amount'
+                                                    ? 'Contoh: 300000'
+                                                    : 'Contoh: 10'
+                                            }
+                                            className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm font-black text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                                        />
+                                    </div>
+
+                                    {targetMode === 'sku_batch' && (
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                                Kuota Stok Promo per SKU *
+                                            </label>
+                                            <input
+                                                type="number"
+                                                value={quotaStock}
+                                                onChange={(e) => setQuotaStock(e.target.value)}
+                                                required
+                                                min={1}
+                                                className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+                                            />
+                                        </div>
+                                    )}
+                                </div>
                             </div>
 
-                            <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
+                            {/* LIVE HPP & MARGIN PREVIEW TABLE */}
+                            {previewRows.length > 0 && (
+                                <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                                    <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                                        <span className="text-xs font-bold text-slate-700">
+                                            Preview Harga & Guardrail HPP ({previewRows.length} item)
+                                        </span>
+                                        {belowHppCount > 0 && (
+                                            <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-rose-600">
+                                                <AlertTriangle className="w-3.5 h-3.5" />
+                                                {belowHppCount} di bawah HPP
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="overflow-x-auto max-h-48 overflow-y-auto">
+                                        <table className="w-full text-[11px]">
+                                            <thead className="bg-slate-50/70 text-slate-500 uppercase tracking-wider text-[10px]">
+                                                <tr>
+                                                    <th className="px-3 py-1.5 text-left font-bold">Item</th>
+                                                    <th className="px-2 py-1.5 text-right font-bold">Normal</th>
+                                                    <th className="px-2 py-1.5 text-right font-bold">HPP</th>
+                                                    <th className="px-2 py-1.5 text-right font-bold">Promo</th>
+                                                    <th className="px-3 py-1.5 text-right font-bold">Margin</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100">
+                                                {previewRows.map((row) => (
+                                                    <tr
+                                                        key={row.key}
+                                                        className={
+                                                            row.isBelowHpp || row.isInvalidPrice
+                                                                ? 'bg-rose-50/80 text-rose-900'
+                                                                : 'bg-white'
+                                                        }
+                                                    >
+                                                        <td className="px-3 py-2">
+                                                            <div className="font-bold line-clamp-1">{row.label}</div>
+                                                            <div className="text-[10px] text-slate-500 font-mono truncate">{row.sublabel}</div>
+                                                        </td>
+                                                        <td className="px-2 py-2 text-right whitespace-nowrap text-slate-500">
+                                                            {formatRp(row.normalPrice)}
+                                                        </td>
+                                                        <td className="px-2 py-2 text-right whitespace-nowrap text-slate-600">
+                                                            {row.hpp !== null ? formatRp(row.hpp) : '—'}
+                                                        </td>
+                                                        <td className="px-2 py-2 text-right whitespace-nowrap font-black text-rose-600">
+                                                            {row.promoPrice !== null ? formatRp(row.promoPrice) : '—'}
+                                                        </td>
+                                                        <td className="px-3 py-2 text-right whitespace-nowrap font-bold">
+                                                            {row.isInvalidPrice ? (
+                                                                <span className="text-rose-600">Tidak Valid</span>
+                                                            ) : row.margin !== null ? (
+                                                                <span className={row.margin < 0 ? 'text-rose-600' : 'text-emerald-600'}>
+                                                                    {row.margin < 0 ? '-' : '+'}{formatRp(Math.abs(row.margin))}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-slate-400">—</span>
+                                                            )}
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* BELOW HPP OVERRIDE CONFIRMATION */}
+                            {(belowHppCount > 0 || submitError?.code === 'hpp_warning') && (
+                                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 space-y-2">
+                                    <div className="flex items-start gap-2 text-rose-800">
+                                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                                        <div className="text-xs leading-relaxed">
+                                            <strong>Peringatan Margin di Bawah HPP:</strong>{' '}
+                                            Promo ini menghasilkan harga jual di bawah modal (HPP) pada{' '}
+                                            <strong>{belowHppCount || submitError?.below_hpp_items?.length || 0} item</strong>.
+                                        </div>
+                                    </div>
+                                    <label className="flex items-center gap-2 text-xs font-bold text-rose-900 cursor-pointer pt-1">
+                                        <input
+                                            type="checkbox"
+                                            checked={allowBelowHpp}
+                                            onChange={(e) => {
+                                                setAllowBelowHpp(e.target.checked);
+                                                if (e.target.checked && submitError?.code === 'hpp_warning') {
+                                                    setSubmitError(null);
+                                                }
+                                            }}
+                                            className="w-4 h-4 rounded text-rose-600 focus:ring-rose-500 border-rose-300"
+                                        />
+                                        Saya mengonfirmasi tetap menjalankan promo di bawah HPP (override)
+                                    </label>
+                                </div>
+                            )}
+
+                            {submitError && submitError.code !== 'hpp_warning' && (
+                                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+                                    {submitError.message}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Sticky Modal Footer */}
+                        <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3 shrink-0">
+                            <div className="text-xs text-slate-500 font-semibold">
+                                {selectedCount > 0
+                                    ? `${selectedCount} ${targetMode === 'second_units' ? 'unit IMEI' : 'SKU produk'} siap disimpan`
+                                    : 'Belum ada item dipilih'}
+                            </div>
+                            <div className="flex items-center gap-2">
                                 <button
                                     type="button"
                                     onClick={() => setIsItemModalOpen(false)}
-                                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 text-xs font-bold transition-colors"
+                                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-200/70 text-xs font-bold transition-colors"
                                 >
                                     Batal
                                 </button>
                                 <button
                                     type="submit"
-                                    disabled={isSubmittingItem || !selectedProduct}
+                                    disabled={
+                                        isSubmittingItem ||
+                                        selectedCount === 0 ||
+                                        !pricingValue ||
+                                        invalidPriceCount > 0 ||
+                                        (belowHppCount > 0 && !allowBelowHpp)
+                                    }
                                     className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-rose-600 hover:from-rose-600 hover:to-rose-700 text-white text-xs font-bold shadow-md shadow-rose-500/20 disabled:opacity-50 transition-all"
                                 >
                                     {isSubmittingItem && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                    Simpan Produk
+                                    Simpan {selectedCount > 0 ? `(${selectedCount})` : ''}
                                 </button>
                             </div>
-                        </form>
-                    </div>
+                        </div>
+                    </form>
                 </div>
             )}
         </EcommerceLayout>
