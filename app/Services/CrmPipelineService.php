@@ -534,6 +534,12 @@ class CrmPipelineService
             if (array_key_exists('business_unit_id', $payload)) {
                 $updateData['business_unit_id'] = $payload['business_unit_id'] ?: null;
             }
+            if (!empty($payload['interest_type'])) {
+                $updateData['interest_type'] = $payload['interest_type'];
+            }
+            if (array_key_exists('product_accurate_id', $payload) && $payload['product_accurate_id']) {
+                $updateData['product_accurate_id'] = (int) $payload['product_accurate_id'];
+            }
 
             if ($targetStage->isWon()) {
                 $wonAmount = isset($payload['won_amount'])
@@ -548,13 +554,15 @@ class CrmPipelineService
                     ?? $lead->assigned_to_user_id;
                 $updateData['lost_at'] = null;
                 $updateData['lost_reason'] = null;
+                $updateData['next_follow_up_at'] = null;
                 $updateData['temperature'] = CrmLead::TEMP_HOT;
-                if (!empty($payload['order_id'])) {
-                    $updateData['order_id'] = (int) $payload['order_id'];
+                if (array_key_exists('order_id', $payload)) {
+                    $updateData['order_id'] = $payload['order_id'] ? (int) $payload['order_id'] : null;
                 }
             } elseif ($targetStage->isLost()) {
                 $updateData['lost_at'] = now();
                 $updateData['lost_reason'] = $payload['lost_reason'] ?? ($lead->lost_reason ?: 'Lainnya');
+                $updateData['next_follow_up_at'] = null;
                 $updateData['won_at'] = null;
                 $updateData['won_by_user_id'] = null;
             } else {
@@ -620,6 +628,9 @@ class CrmPipelineService
                     'won_by_user_id' => $targetStage->isWon() ? $lead->won_by_user_id : null,
                     'lost_reason' => $targetStage->isLost() ? $lead->lost_reason : null,
                     'order_id' => $lead->order_id,
+                    'interest_type' => $lead->interest_type,
+                    'product_accurate_id' => $lead->product_accurate_id,
+                    'next_follow_up_at' => $lead->next_follow_up_at?->toIso8601String(),
                 ],
             ]);
 

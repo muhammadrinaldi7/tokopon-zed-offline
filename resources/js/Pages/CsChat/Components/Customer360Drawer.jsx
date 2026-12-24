@@ -646,7 +646,22 @@ export default function Customer360Drawer({
                                             <span className="text-[10px] text-slate-500">
                                                 {d.wonByName}
                                             </span>
+                                            {d.orderNumber && (
+                                                <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/80 font-mono text-[9.5px] font-bold">
+                                                    #{d.orderNumber}
+                                                </span>
+                                            )}
                                         </div>
+                                        {d.stageType === 'lost' && d.lostReason && (
+                                            <p className="text-[10px] font-semibold text-rose-700 mt-0.5">
+                                                Alasan: {d.lostReason}
+                                            </p>
+                                        )}
+                                        {d.productName && (
+                                            <p className="text-[10px] font-medium text-indigo-700 mt-0.5 truncate">
+                                                {d.productName}
+                                            </p>
+                                        )}
                                         {d.notes && (
                                             <p className="text-[10.5px] text-slate-600 mt-1 line-clamp-2">
                                                 {d.notes}

@@ -89,6 +89,8 @@ class CsChatController extends Controller
                 'leads.stage',
                 'leads.wonBy:id,name',
                 'leads.assignedTo:id,name',
+                'leads.order:id,order_number,accurate_invoice_no',
+                'leads.productAccurate:id,name',
             ];
             if ($this->chatProductService->hasConversationSerialColumn()) {
                 $convRelations[] = 'productSerialNumber.warehouse';
@@ -470,7 +472,7 @@ class CsChatController extends Controller
         $allConvLeads = $conv->relationLoaded('leads')
             ? $conv->leads
             : (Schema::hasTable('crm_leads')
-                ? $conv->leads()->with(['stage', 'wonBy:id,name', 'assignedTo:id,name'])->get()
+                ? $conv->leads()->with(['stage', 'wonBy:id,name', 'assignedTo:id,name', 'order:id,order_number,accurate_invoice_no', 'productAccurate:id,name'])->get()
                 : collect());
 
         $wonLeads = $allConvLeads->filter(fn ($l) => $l->stage?->stage_type === CrmPipelineStage::TYPE_WON);
@@ -486,6 +488,11 @@ class CsChatController extends Controller
             'closedAt' => ($l->won_at ?? $l->lost_at ?? $l->created_at)?->format('d M Y, H:i'),
             'notes' => $l->notes,
             'lostReason' => $l->lost_reason,
+            'interestType' => $l->interest_type,
+            'orderId' => $l->order_id,
+            'orderNumber' => $l->order?->order_number,
+            'accurateInvoiceNo' => $l->order?->accurate_invoice_no,
+            'productName' => $l->productAccurate?->name,
         ])->values()->all();
 
         $activeLead = $allConvLeads->first(fn ($l) => $l->stage?->stage_type === CrmPipelineStage::TYPE_OPEN)
@@ -521,6 +528,8 @@ class CsChatController extends Controller
             'stageColor' => $activeLead?->stage?->color,
             'stageType' => $activeLead?->stage?->stage_type,
             'leadTemperature' => $activeLead?->temperature,
+            'leadInterestType' => $activeLead?->interest_type,
+            'nextFollowUpAt' => $activeLead?->next_follow_up_at?->format('Y-m-d\TH:i'),
             'nextFollowUpLabel' => $activeLead?->next_follow_up_at?->format('d M Y, H:i'),
             'wonCount' => $wonLeads->count(),
             'totalWonAmount' => $totalWonAmount,
@@ -681,22 +690,27 @@ class CsChatController extends Controller
             $address = $primaryAddr?->full_address ?: ($primaryAddr?->city ?? null);
         }
 
-        // 3 Pesanan terakhir customer
+        // 5 Pesanan terakhir customer (untuk tampilan Customer 360 & penghubung nota closing)
         $recentOrders = [];
         if ($user) {
             $recentOrders = Order::where('user_id', $user->id)
                 ->with(['items'])
                 ->latest()
-                ->take(3)
+                ->take(5)
                 ->get()
                 ->map(function ($order) {
+                    $numericTotal = (float) ($order->grand_total ?? $order->total_amount ?? 0);
                     return [
                         'id' => $order->id,
                         'orderNumber' => $order->order_number,
+                        'accurateInvoiceNo' => $order->accurate_invoice_no ?? null,
+                        'orderChannel' => $order->order_channel ?? null,
                         'date' => $order->created_at?->format('d M Y'),
-                        'status' => $order->status,
-                        'paymentStatus' => $order->payment_status,
-                        'grandTotal' => 'Rp ' . number_format($order->grand_total, 0, ',', '.'),
+                        'status' => $order->order_status ?? $order->status,
+                        'paymentStatus' => $order->payment_status ?? $order->order_status,
+                        'grandTotal' => 'Rp ' . number_format($numericTotal, 0, ',', '.'),
+                        'numericGrandTotal' => $numericTotal,
+                        'businessUnitId' => $order->business_unit_id ?? null,
                         'itemCount' => $order->items?->count() ?? 1,
                         'firstItemName' => $order->items?->first()?->product_name ?? 'Produk Gadget',
                     ];
@@ -1470,7 +1484,7 @@ class CsChatController extends Controller
     }
 
     /**
-     * Simpan status Closing Deal (dilengkapi proteksi anti-double-closing & deteksi duplikat identik)
+     * Simpan status Closing Deal (dilengkapi proteksi anti-double-closing, deteksi duplikat identik, & penghubung nota)
      */
     public function saveClosing(Request $request, int $conversationId): JsonResponse
     {
@@ -1478,8 +1492,17 @@ class CsChatController extends Controller
             'status' => 'required|in:deal,follow_up,lost',
             'amount' => 'nullable|numeric|min:0',
             'notes' => 'nullable|string|max:1000',
-            'business_unit_id' => 'nullable|integer|exists:business_units,id',
+            'business_unit_id' => 'required_if:status,deal|nullable|integer|exists:business_units,id',
+            'lost_reason' => 'required_if:status,lost|nullable|string|max:150',
+            'next_follow_up_at' => 'nullable|date',
+            'temperature' => 'nullable|in:cold,warm,hot',
+            'interest_type' => 'nullable|in:new,second,trade_in,other',
+            'product_accurate_id' => 'nullable|integer|exists:product_accurates,id',
+            'order_id' => 'nullable|integer|exists:orders,id',
             'force_duplicate' => 'nullable|boolean',
+        ], [
+            'business_unit_id.required_if' => 'Pilih Unit Usaha / Toko terlebih dahulu untuk transaksi Deal.',
+            'lost_reason.required_if' => 'Pilih alasan batal (Lost) terlebih dahulu.',
         ]);
 
         $conv = Conversation::findOrFail($conversationId);
@@ -1489,7 +1512,37 @@ class CsChatController extends Controller
         $selectedBuId = $request->filled('business_unit_id')
             ? (int) $request->input('business_unit_id')
             : $conv->business_unit_id;
+        $lostReason = $status === 'lost' ? trim((string) ($request->input('lost_reason') ?? '')) : null;
+        $nextFollowUpAt = ($status === 'follow_up' && $request->filled('next_follow_up_at'))
+            ? \Carbon\Carbon::parse($request->input('next_follow_up_at'))
+            : null;
+        $temperature = $status === 'follow_up' && $request->filled('temperature')
+            ? (string) $request->input('temperature')
+            : null;
+        $interestType = $request->filled('interest_type')
+            ? (string) $request->input('interest_type')
+            : null;
+        $productAccurateId = $request->filled('product_accurate_id')
+            ? (int) $request->input('product_accurate_id')
+            : null;
+        $orderId = ($status === 'deal' && $request->filled('order_id'))
+            ? (int) $request->input('order_id')
+            : null;
         $forceDuplicate = $request->boolean('force_duplicate');
+
+        if ($status === 'deal' && $amount <= 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Nominal omset closing wajib diisi lebih dari Rp 0 untuk status Deal.',
+            ], 422);
+        }
+
+        if ($status === 'deal' && !$selectedBuId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pilih Unit Usaha / Toko terlebih dahulu untuk transaksi Deal.',
+            ], 422);
+        }
 
         $pipelineService = app(CrmPipelineService::class);
         $openLead = null;
@@ -1517,9 +1570,32 @@ class CsChatController extends Controller
                 $openLead = $pipelineService->syncLeadFromConversation($conv, Auth::id());
             }
 
-            // Lapis 2: Deteksi duplikat identik (nominal + catatan sama persis dalam 10 menit terakhir)
+            // Lapis 2 & 3: Deteksi duplikat nota atau duplikat identik (nominal + catatan sama persis dalam 10 menit terakhir)
             if ($status === 'deal' && !$forceDuplicate) {
                 $wonStageIds = CrmPipelineStage::where('stage_type', CrmPipelineStage::TYPE_WON)->pluck('id');
+
+                if ($orderId) {
+                    $existingOrderLead = CrmLead::with(['wonBy:id,name', 'order:id,order_number'])
+                        ->where('order_id', $orderId)
+                        ->whereIn('stage_id', $wonStageIds)
+                        ->when($openLead, fn ($q) => $q->where('id', '!=', $openLead->id))
+                        ->first();
+
+                    if ($existingOrderLead) {
+                        $closerName = $existingOrderLead->wonBy?->name ?? 'CS';
+                        $orderNo = $existingOrderLead->order?->order_number ?? ('#' . $orderId);
+                        return response()->json([
+                            'success' => false,
+                            'code' => 'DUPLICATE_CLOSING',
+                            'message' => sprintf(
+                                'Nota / Order %s sudah ditautkan ke closing WON lain atas nama %s. Yakin ingin tetap menautkan nota ini?',
+                                $orderNo,
+                                $closerName
+                            ),
+                        ], 409);
+                    }
+                }
+
                 $recentIdentical = CrmLead::with('wonBy:id,name')
                     ->where('conversation_id', $conv->id)
                     ->whereIn('stage_id', $wonStageIds)
@@ -1548,7 +1624,7 @@ class CsChatController extends Controller
             }
         }
 
-        $conv->update([
+        $convUpdateData = [
             'closing_status' => $status,
             'closing_amount' => $amount,
             'closing_notes' => $notes !== '' ? $notes : null,
@@ -1556,7 +1632,11 @@ class CsChatController extends Controller
             'closed_by_user_id' => Auth::id(),
             'closed_at' => now(),
             'status' => $status === 'deal' ? 'closed' : $conv->status,
-        ]);
+        ];
+        if ($status === 'deal' && $productAccurateId) {
+            $convUpdateData['product_accurate_id'] = $productAccurateId;
+        }
+        $conv->update($convUpdateData);
 
         // Sinkronkan ke lead aktif (openLead)
         $createdOrUpdatedLead = null;
@@ -1567,13 +1647,31 @@ class CsChatController extends Controller
                     'lost' => $pipelineService->getLostStage(),
                     default => $pipelineService->getFollowUpStage(),
                 };
-                $createdOrUpdatedLead = $pipelineService->moveLeadToStage($openLead, $targetStage, Auth::id(), [
+                $movePayload = [
                     'won_amount' => $status === 'deal' ? $amount : null,
                     'won_by_user_id' => $status === 'deal' ? Auth::id() : null,
                     'business_unit_id' => $selectedBuId,
-                    'lost_reason' => $status === 'lost' ? ($notes ?: 'Lainnya') : null,
+                    'lost_reason' => $status === 'lost' ? ($lostReason ?: 'Lainnya') : null,
                     'notes' => $notes !== '' ? $notes : null,
-                ]);
+                ];
+                if ($interestType) {
+                    $movePayload['interest_type'] = $interestType;
+                }
+                if ($productAccurateId) {
+                    $movePayload['product_accurate_id'] = $productAccurateId;
+                }
+                if ($status === 'deal') {
+                    $movePayload['order_id'] = $orderId;
+                }
+                if ($status === 'follow_up') {
+                    if ($request->has('next_follow_up_at')) {
+                        $movePayload['next_follow_up_at'] = $nextFollowUpAt;
+                    }
+                    if ($temperature) {
+                        $movePayload['temperature'] = $temperature;
+                    }
+                }
+                $createdOrUpdatedLead = $pipelineService->moveLeadToStage($openLead, $targetStage, Auth::id(), $movePayload);
             }
         } catch (\Throwable $e) {
             Log::warning('Sync closing to CRM Pipeline skipped: ' . $e->getMessage());
@@ -1583,21 +1681,26 @@ class CsChatController extends Controller
 
         // Hitung total multi-closing terbaru untuk dikirim balik ke UI Live Chat
         $allConvLeads = Schema::hasTable('crm_leads')
-            ? $conv->leads()->with(['stage', 'wonBy:id,name', 'assignedTo:id,name'])->get()
+            ? $conv->leads()->with(['stage', 'wonBy:id,name', 'assignedTo:id,name', 'order:id,order_number,accurate_invoice_no', 'productAccurate:id,name'])->get()
             : collect();
         $wonLeads = $allConvLeads->filter(fn ($l) => $l->stage?->stage_type === CrmPipelineStage::TYPE_WON);
         $totalWonAmount = (float) $wonLeads->sum(fn ($l) => (float) ($l->won_amount ?? $l->estimated_value ?? 0));
 
         $successMsg = match ($status) {
             'deal' => 'Closing WON berhasil dicatat (Rp ' . number_format($amount, 0, ',', '.') . ') atas nama ' . (Auth::user()?->name ?? 'Anda') . '!',
-            'lost' => 'Status percakapan ditandai Batal (LOST).',
-            default => 'Status percakapan diperbarui ke Follow Up.',
+            'lost' => 'Status percakapan ditandai Batal (LOST) — ' . ($lostReason ?: 'Lainnya') . '.',
+            default => 'Status percakapan diperbarui ke Follow Up' . ($nextFollowUpAt ? ' (jadwal: ' . $nextFollowUpAt->format('d M Y, H:i') . ')' : '') . '.',
         };
 
         return response()->json([
             'success' => true,
             'message' => $successMsg,
             'leadId' => $createdOrUpdatedLead?->id,
+            'leadTemperature' => $createdOrUpdatedLead?->temperature,
+            'leadInterestType' => $createdOrUpdatedLead?->interest_type,
+            'nextFollowUpAt' => $createdOrUpdatedLead?->next_follow_up_at?->format('Y-m-d\TH:i'),
+            'nextFollowUpLabel' => $createdOrUpdatedLead?->next_follow_up_at?->format('d M Y, H:i'),
+            'closingNotes' => $conv->closing_notes,
             'businessUnitId' => $conv->business_unit_id,
             'businessUnitName' => $conv->businessUnit?->name ?? 'Umum',
             'wonCount' => $wonLeads->count(),
@@ -1614,6 +1717,11 @@ class CsChatController extends Controller
                 'closedAt' => ($l->won_at ?? $l->lost_at ?? $l->created_at)?->format('d M Y, H:i'),
                 'notes' => $l->notes,
                 'lostReason' => $l->lost_reason,
+                'interestType' => $l->interest_type,
+                'orderId' => $l->order_id,
+                'orderNumber' => $l->order?->order_number,
+                'accurateInvoiceNo' => $l->order?->accurate_invoice_no,
+                'productName' => $l->productAccurate?->name,
             ])->values()->all(),
         ]);
     }
@@ -1756,6 +1864,88 @@ class CsChatController extends Controller
         $results = $this->chatProductService->searchForCsPicker($s, $mode, $buId);
 
         return response()->json($results);
+    }
+
+    /**
+     * Pencarian Nota / Order (POS & Online) untuk ditautkan saat Closing Deal di Live Chat CS.
+     */
+    public function searchOrders(Request $request): JsonResponse
+    {
+        $s = trim((string) $request->input('q', ''));
+        $buId = $request->filled('business_unit_id') ? (int) $request->input('business_unit_id') : null;
+        $customerUserId = $request->filled('user_id') ? (int) $request->input('user_id') : null;
+
+        $hasBuCol = Schema::hasColumn('orders', 'business_unit_id');
+        $hasInvCol = Schema::hasColumn('orders', 'accurate_invoice_no');
+        $hasRecCol = Schema::hasColumn('orders', 'accurate_receipt_no');
+        $hasChannelCol = Schema::hasColumn('orders', 'order_channel');
+
+        $query = Order::with(['user:id,name', 'businessUnit:id,name'])
+            ->latest('id');
+
+        if ($buId && $hasBuCol) {
+            $query->where('business_unit_id', $buId);
+        }
+
+        if ($s !== '') {
+            $query->where(function ($q) use ($s, $hasInvCol, $hasRecCol) {
+                $q->where('order_number', 'like', "%{$s}%");
+                if ($hasInvCol) {
+                    $q->orWhere('accurate_invoice_no', 'like', "%{$s}%");
+                }
+                if ($hasRecCol) {
+                    $q->orWhere('accurate_receipt_no', 'like', "%{$s}%");
+                }
+                $q->orWhereHas('user', function ($uq) use ($s) {
+                    $uq->where('name', 'like', "%{$s}%");
+                });
+            });
+        } elseif ($customerUserId) {
+            $query->where('user_id', $customerUserId);
+        } else {
+            // Batasi 14 hari terakhir jika belum mengetik query
+            $query->where('created_at', '>=', now()->subDays(14));
+        }
+
+        $orders = $query->take(10)->get();
+
+        // Tandai apakah order sudah tertaut ke closing WON lain
+        $linkedMap = [];
+        if ($orders->isNotEmpty() && Schema::hasTable('crm_leads') && Schema::hasTable('crm_pipeline_stages')) {
+            $wonStageIds = CrmPipelineStage::where('stage_type', CrmPipelineStage::TYPE_WON)->pluck('id');
+            $linkedLeads = CrmLead::with('wonBy:id,name')
+                ->whereIn('order_id', $orders->pluck('id'))
+                ->whereIn('stage_id', $wonStageIds)
+                ->get();
+            foreach ($linkedLeads as $ll) {
+                $linkedMap[(int) $ll->order_id] = $ll->wonBy?->name ?? 'CS';
+            }
+        }
+
+        $items = $orders->map(function (Order $order) use ($hasChannelCol, $hasInvCol, $hasBuCol, $linkedMap) {
+            $numericTotal = (float) ($order->grand_total ?? $order->total_amount ?? 0);
+            $oid = (int) $order->id;
+            return [
+                'id' => $oid,
+                'orderNumber' => $order->order_number,
+                'accurateInvoiceNo' => $hasInvCol ? ($order->accurate_invoice_no ?: null) : null,
+                'orderChannel' => $hasChannelCol ? ($order->order_channel ?: 'ONLINE') : 'ONLINE',
+                'status' => $order->order_status ?? $order->status ?? '-',
+                'grandTotal' => 'Rp ' . number_format($numericTotal, 0, ',', '.'),
+                'numericGrandTotal' => $numericTotal,
+                'businessUnitId' => $hasBuCol ? ($order->business_unit_id ? (int) $order->business_unit_id : null) : null,
+                'businessUnitName' => $order->businessUnit?->name,
+                'customerName' => $order->user?->name ?? 'Walk-in / Guest',
+                'date' => $order->created_at?->format('d M Y, H:i'),
+                'alreadyLinked' => array_key_exists($oid, $linkedMap),
+                'linkedCloserName' => $linkedMap[$oid] ?? null,
+            ];
+        })->values();
+
+        return response()->json([
+            'success' => true,
+            'orders' => $items,
+        ]);
     }
 
     /**
@@ -1983,7 +2173,7 @@ class CsChatController extends Controller
             if ($scope === 'closed_only') {
                 $query->where(function ($q) {
                     $q->where('status', 'closed')
-                        ->orWhereIn('closing_status', ['won', 'lost']);
+                        ->orWhereIn('closing_status', ['deal', 'won', 'lost']);
                 });
             } elseif ($scope === 'guest_only') {
                 $query->whereNull('user_id');

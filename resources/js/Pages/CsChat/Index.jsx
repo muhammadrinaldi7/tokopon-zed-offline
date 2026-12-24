@@ -602,6 +602,21 @@ export default function CsChatIndex({
                       businessUnitName: responseData.businessUnitName || 'Umum',
                   }
                 : {}),
+            ...(responseData?.leadTemperature !== undefined
+                ? { leadTemperature: responseData.leadTemperature }
+                : {}),
+            ...(responseData?.leadInterestType !== undefined
+                ? { leadInterestType: responseData.leadInterestType }
+                : {}),
+            ...(responseData?.nextFollowUpLabel !== undefined
+                ? {
+                      nextFollowUpLabel: responseData.nextFollowUpLabel,
+                      nextFollowUpAt: responseData.nextFollowUpAt || '',
+                  }
+                : {}),
+            ...(responseData?.closingNotes !== undefined
+                ? { closingNotes: responseData.closingNotes }
+                : {}),
             ...(matchedStage
                 ? {
                       stageId: matchedStage.id,
@@ -624,6 +639,21 @@ export default function CsChatIndex({
                       businessUnitId: responseData.businessUnitId,
                       businessUnitName: responseData.businessUnitName || 'Umum',
                   }
+                : {}),
+            ...(responseData?.leadTemperature !== undefined
+                ? { leadTemperature: responseData.leadTemperature }
+                : {}),
+            ...(responseData?.leadInterestType !== undefined
+                ? { leadInterestType: responseData.leadInterestType }
+                : {}),
+            ...(responseData?.nextFollowUpLabel !== undefined
+                ? {
+                      nextFollowUpLabel: responseData.nextFollowUpLabel,
+                      nextFollowUpAt: responseData.nextFollowUpAt || '',
+                  }
+                : {}),
+            ...(responseData?.closingNotes !== undefined
+                ? { closingNotes: responseData.closingNotes }
                 : {}),
             ...(matchedStage
                               ? {
@@ -947,6 +977,9 @@ export default function CsChatIndex({
                     isOpen={isClosingModalOpen}
                     onClose={() => setIsClosingModalOpen(false)}
                     activeConv={activeConv}
+                    customerCrm={activeCrm}
+                    selectedProduct={selectedProduct}
+                    lostReasons={lostReasons}
                     onClosingSuccess={handleClosingSuccess}
                 />
 

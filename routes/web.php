@@ -136,6 +136,7 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/chat/quick-replies/{quickReply}/toggle', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'toggleActive'])->name('chat.quick-replies.toggle')->middleware('can:manage-chat-quick-replies');
             Route::delete('/chat/quick-replies/{quickReply}', [\App\Http\Controllers\Crm\ChatQuickReplyController::class, 'destroy'])->name('chat.quick-replies.destroy')->middleware('can:manage-chat-quick-replies');
             Route::get('/chat/search-products', [\App\Http\Controllers\Crm\CsChatController::class, 'searchProducts'])->name('chat.search-products');
+            Route::get('/chat/search-orders', [\App\Http\Controllers\Crm\CsChatController::class, 'searchOrders'])->name('chat.search-orders');
             Route::get('/chat/unit-info/{unitId}', [\App\Http\Controllers\Crm\CsChatController::class, 'unitInfo'])->name('chat.unit-info');
             Route::get('/chat/buyback/filter-options', [\App\Http\Controllers\Crm\BuybackSimulatorController::class, 'getFilterOptions'])->name('chat.buyback.filters');
             Route::get('/chat/buyback/search-devices', [\App\Http\Controllers\Crm\BuybackSimulatorController::class, 'searchDevices'])->name('chat.buyback.search');
