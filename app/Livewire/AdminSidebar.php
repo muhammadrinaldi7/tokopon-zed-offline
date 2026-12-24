@@ -278,8 +278,17 @@ class AdminSidebar extends Component
             ]);
         }
 
+        if ($user->canAny(['manage-users', 'manage-orders', 'manage-settings'])) {
+            $approvalChildren = [
+                $makeLink('Antrean Persetujuan', 'admin.approvals.index', ['admin.approvals.*']),
+            ];
+            if ($user->can('manage-settings')) {
+                $approvalChildren[] = $makeLink('Aturan Persetujuan', 'admin.settings.approval-rules', ['admin.settings.approval-rules']);
+            }
+            $sysItems[] = $makeGroup('approvals', 'Persetujuan (Approval)', 'check-circle', $approvalChildren);
+        }
+
         if ($user->can('manage-users')) {
-            $sysItems[] = $makeLink('Persetujuan Transaksi', 'admin.approvals.index', ['admin.approvals.*'], 'check-circle');
             $sysItems[] = $makeGroup('users', 'Pengguna & Akses', 'users', [
                 $makeLink('Kelola Pengguna', 'admin.users', ['admin.users']),
                 $makeLink('User Operational', 'admin.user.operational', ['admin.user.operational']),
@@ -295,7 +304,6 @@ class AdminSidebar extends Component
                 $makeLink('Unit Usaha', 'admin.settings.business-units', ['admin.settings.business-units']),
                 $makeLink('Pengaturan Gudang', 'admin.settings.warehouse', ['admin.settings.warehouse']),
                 $makeLink('List Bank & Pembayaran', 'admin.settings.payment-methods', ['admin.settings.payment-methods']),
-                $makeLink('Aturan Persetujuan', 'admin.settings.approval-rules', ['admin.settings.approval-rules']),
                 $makeLink('Integrasi WhatsApp', 'admin.settings.whatsapp', ['admin.settings.whatsapp']),
                 $makeLink('Integrasi Telegram', 'admin.settings.telegram', ['admin.settings.telegram']),
                 $makeLink('Import Purchase Invoice', 'admin.purchase.invoice.export', ['admin.purchase.invoice.export']),
