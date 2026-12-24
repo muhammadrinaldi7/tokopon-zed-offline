@@ -374,6 +374,27 @@ class CsChatAiAssistantTest extends TestCase
             ], 200),
         ]);
 
+        // Tanpa permission use-cs-chat-ai, endpoint AI draft & toggle wajib 403 dan prop canUseAi = false
+        $this->actingAs($this->csUser)
+            ->postJson(route('crm.chat.ai-draft', $this->conversation->id))
+            ->assertStatus(403);
+        $this->actingAs($this->csUser)
+            ->postJson(route('crm.chat.toggle-ai', $this->conversation->id))
+            ->assertStatus(403);
+
+        $pageWithoutPerm = $this->actingAs($this->csUser)
+            ->get(route('crm.chat', ['active' => $this->conversation->id]))
+            ->assertOk();
+        $this->assertFalse($pageWithoutPerm->original->getData()['page']['props']['canUseAi']);
+
+        $useCsChatAi = Permission::firstOrCreate(['name' => 'use-cs-chat-ai', 'guard_name' => 'web']);
+        $this->csUser->givePermissionTo($useCsChatAi);
+
+        $pageWithPerm = $this->actingAs($this->csUser)
+            ->get(route('crm.chat', ['active' => $this->conversation->id]))
+            ->assertOk();
+        $this->assertTrue($pageWithPerm->original->getData()['page']['props']['canUseAi']);
+
         // Copilot draft tidak boleh menyimpan pesan ke tabel messages
         $this->actingAs($this->csUser)
             ->postJson(route('crm.chat.ai-draft', $this->conversation->id))
@@ -393,6 +414,16 @@ class CsChatAiAssistantTest extends TestCase
             ->postJson(route('crm.chat.toggle-ai', $this->conversation->id))
             ->assertOk()
             ->assertJsonPath('aiPaused', false);
+
+        // Saat cs_ai_enabled dimatikan global di Pengaturan CRM, kedua endpoint wajib 403 walau user punya permission & API key aktif
+        app(SettingService::class)->set('cs_ai_enabled', false, 'boolean');
+
+        $this->actingAs($this->csUser)
+            ->postJson(route('crm.chat.ai-draft', $this->conversation->id))
+            ->assertStatus(403);
+        $this->actingAs($this->csUser)
+            ->postJson(route('crm.chat.toggle-ai', $this->conversation->id))
+            ->assertStatus(403);
     }
 
     public function test_unassigned_auto_executes_after_response_without_writing_to_database_jobs_table(): void

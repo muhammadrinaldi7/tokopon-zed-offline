@@ -121,8 +121,8 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/chat/{conversation}/claim', [\App\Http\Controllers\Crm\CsChatController::class, 'claim'])->name('chat.claim');
             Route::post('/chat/{conversation}/release', [\App\Http\Controllers\Crm\CsChatController::class, 'release'])->name('chat.release');
             Route::post('/chat/{conversation}/transfer', [\App\Http\Controllers\Crm\CsChatController::class, 'transfer'])->name('chat.transfer');
-            Route::post('/chat/{conversation}/ai-draft', [\App\Http\Controllers\Crm\CsChatController::class, 'generateAiDraft'])->name('chat.ai-draft');
-            Route::post('/chat/{conversation}/toggle-ai', [\App\Http\Controllers\Crm\CsChatController::class, 'toggleAiPause'])->name('chat.toggle-ai');
+            Route::post('/chat/{conversation}/ai-draft', [\App\Http\Controllers\Crm\CsChatController::class, 'generateAiDraft'])->name('chat.ai-draft')->middleware('can:use-cs-chat-ai');
+            Route::post('/chat/{conversation}/toggle-ai', [\App\Http\Controllers\Crm\CsChatController::class, 'toggleAiPause'])->name('chat.toggle-ai')->middleware('can:use-cs-chat-ai');
             Route::post('/chat/{conversation}/closing', [\App\Http\Controllers\Crm\CsChatController::class, 'saveClosing'])->name('chat.closing');
             Route::post('/chat/{conversation}/notes', [\App\Http\Controllers\Crm\CsChatController::class, 'saveNotes'])->name('chat.notes');
             Route::post('/chat/{conversation}/send-wa-handoff', [\App\Http\Controllers\Crm\CsChatController::class, 'sendWaHandoff'])->name('chat.send-wa-handoff');

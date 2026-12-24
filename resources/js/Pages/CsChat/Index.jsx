@@ -26,6 +26,7 @@ export default function CsChatIndex({
     canManageQuickReplies = false,
     canClearChat = false,
     canCreateQuickVoucher = false,
+    canUseAi = false,
     quickReplyCategories = [],
     csAgents = [],
     aiCsConfig = {},
@@ -464,7 +465,7 @@ export default function CsChatIndex({
     };
 
     const handleToggleAiPause = async () => {
-        if (!activeConv?.id) return;
+        if (!canUseAi || !aiCsConfig?.enabled || !activeConv?.id) return;
         try {
             const res = await axios.post(`/crm/chat/${activeConv.id}/toggle-ai`);
             if (res.data?.success) {
@@ -835,6 +836,7 @@ export default function CsChatIndex({
                         quickReplies={quickReplyList}
                         canManageQuickReplies={canManageQuickReplies}
                         canClearChat={canClearChat}
+                        canUseAi={canUseAi}
                         onOpenQuickReplyManager={() => setIsQuickReplyManagerOpen(true)}
                         onOpenClearMessages={() => setClearModalMode('clear_messages')}
                         onOpenDeleteConversation={() => setClearModalMode('delete_conversation')}

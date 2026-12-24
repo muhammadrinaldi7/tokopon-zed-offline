@@ -10,7 +10,7 @@ use Spatie\Permission\PermissionRegistrar;
 
 class CrmPermissionRegistrar
 {
-    public const SYNC_CACHE_KEY = 'crm_permissions_synced_v2';
+    public const SYNC_CACHE_KEY = 'crm_permissions_synced_v3';
 
     public const UNIT_PRICING_BACKFILL_KEY = 'crm_unit_pricing_perm_backfilled_v1';
 
@@ -119,7 +119,12 @@ class CrmPermissionRegistrar
     public const CRM_PERMISSIONS = [
         'access-cs-chat' => [
             'label' => 'Live Chat CS',
-            'description' => 'Buka inbox chat, balas pesan, klaim, oper shift, AI draft & WA handoff',
+            'description' => 'Buka inbox chat, balas pesan, klaim, oper shift & WA handoff',
+            'group' => 'crm_chat_sales',
+        ],
+        'use-cs-chat-ai' => [
+            'label' => 'Gunakan Asisten AI di Live Chat',
+            'description' => 'Buat draft balasan AI & jeda/aktifkan asisten AI pada percakapan CS',
             'group' => 'crm_chat_sales',
         ],
         'manage-chat-quick-replies' => [
@@ -522,6 +527,7 @@ class CrmPermissionRegistrar
      */
     public const ADMIN_DEFAULT_PERMISSIONS = [
         'access-cs-chat',
+        'use-cs-chat-ai',
         'manage-chat-quick-replies',
         'clear-cs-chat',
         'create-cs-quick-voucher',

@@ -44,6 +44,7 @@ export default function ChatStream({
     quickReplies = [],
     canManageQuickReplies = false,
     canClearChat = false,
+    canUseAi = false,
     onOpenQuickReplyManager,
     onOpenClearMessages,
     onOpenDeleteConversation,
@@ -78,6 +79,9 @@ export default function ChatStream({
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isQuickReplyOpen, setIsQuickReplyOpen] = useState(false);
     const [isActionMenuOpen, setIsActionMenuOpen] = useState(false);
+
+    const canToggleAi = Boolean(canUseAi && aiCsConfig?.enabled);
+    const canUseAiDraft = Boolean(canUseAi && aiCsConfig?.enabled && aiCsConfig?.has_api_key);
     const [quickReplySearch, setQuickReplySearch] = useState('');
     const [highlightedQrIdx, setHighlightedQrIdx] = useState(0);
     const [isGeneratingDraft, setIsGeneratingDraft] = useState(false);
@@ -167,7 +171,7 @@ export default function ChatStream({
     }, [inputText]);
 
     const handleGenerateAiDraft = async () => {
-        if (!activeConv?.id || isGeneratingDraft) return;
+        if (!canUseAiDraft || !activeConv?.id || isGeneratingDraft) return;
         setIsGeneratingDraft(true);
         setAiDraftHint('');
         try {
@@ -491,7 +495,7 @@ export default function ChatStream({
                                     CS: {activeConv.assignedToName}
                                 </span>
                             ) : null}
-                            {aiCsConfig?.enabled && (
+                            {canToggleAi && (
                                 <button
                                     type="button"
                                     onClick={() => onToggleAiPause?.()}
@@ -768,7 +772,7 @@ export default function ChatStream({
             </div>
 
             {/* 1.2 Mobile Compact CRM Sub-Bar (< md): Stage Pipeline + Status CS + Toggle AI */}
-            {(pipelineStages.length > 0 || aiCsConfig?.enabled || !activeConv.isAssignedToMe) && (
+            {(pipelineStages.length > 0 || canToggleAi || !activeConv.isAssignedToMe) && (
                 <div className="md:hidden px-2.5 py-1.5 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0">
                     <div className="flex items-center gap-1.5 min-w-0 flex-1">
                         {pipelineStages.length > 0 && (
@@ -804,7 +808,7 @@ export default function ChatStream({
                             </span>
                         ) : null}
                     </div>
-                    {aiCsConfig?.enabled && (
+                    {canToggleAi && (
                         <button
                             type="button"
                             onClick={() => onToggleAiPause?.()}
@@ -1544,7 +1548,7 @@ export default function ChatStream({
                             )}
                         </div>
 
-                        {(aiCsConfig?.has_api_key || aiCsConfig?.enabled) && (
+                        {canUseAiDraft && (
                             <button
                                 type="button"
                                 disabled={isGeneratingDraft}

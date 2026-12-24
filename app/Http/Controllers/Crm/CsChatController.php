@@ -181,6 +181,7 @@ class CsChatController extends Controller
         Conversation::ensureClearPermissionExist();
         $canClearChat = Conversation::userCanClear(Auth::user());
         $canCreateQuickVoucher = Auth::user() && (Auth::user()->hasAnyRole(['superadmin', 'admin']) || Auth::user()->can('create-cs-quick-voucher'));
+        $canUseAi = (bool) (Auth::user()?->can('use-cs-chat-ai'));
         $aiFullCfg = app(CsChatAiService::class)->getConfig();
 
         return Inertia::render('CsChat/Index', [
@@ -195,6 +196,7 @@ class CsChatController extends Controller
             'canManageQuickReplies' => $canManageQuickReplies,
             'canClearChat' => $canClearChat,
             'canCreateQuickVoucher' => $canCreateQuickVoucher,
+            'canUseAi' => $canUseAi,
             'quickReplyCategories' => ChatQuickReply::DEFAULT_CATEGORIES,
             'csAgents' => $this->loadCsAgents(),
             'aiCsConfig' => [
@@ -1430,6 +1432,20 @@ class CsChatController extends Controller
      */
     public function generateAiDraft(Request $request, int $conversationId, CsChatAiService $aiService): JsonResponse
     {
+        $aiCfg = $aiService->getConfig();
+        if (empty($aiCfg['enabled'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Asisten AI sedang dinonaktifkan di Pengaturan CRM.',
+            ], 403);
+        }
+        if (empty($aiCfg['has_api_key'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'API key Asisten AI belum dikonfigurasi.',
+            ], 422);
+        }
+
         $conv = Conversation::with(['businessUnit', 'productAccurate'])->findOrFail($conversationId);
 
         try {
@@ -1461,6 +1477,14 @@ class CsChatController extends Controller
      */
     public function toggleAiPause(Request $request, int $conversationId, CsChatAiService $aiService): JsonResponse
     {
+        $aiCfg = $aiService->getConfig();
+        if (empty($aiCfg['enabled'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Asisten AI sedang dinonaktifkan di Pengaturan CRM.',
+            ], 403);
+        }
+
         $conv = Conversation::findOrFail($conversationId);
 
         if ((bool) ($conv->ai_paused ?? false)) {
