@@ -503,6 +503,11 @@ class GoogleReviewController extends Controller
             'caption' => 'nullable|string|max:500',
             'is_visible' => 'nullable|boolean',
             'is_featured' => 'nullable|boolean',
+        ], [
+            'screenshots.required' => 'Pilih minimal 1 gambar screenshot terlebih dahulu.',
+            'screenshots.*.image' => 'Salah satu file yang dipilih bukan gambar yang valid.',
+            'screenshots.*.mimes' => 'Format gambar harus JPG, PNG, atau WebP.',
+            'screenshots.*.max' => 'Ukuran setiap gambar maksimal 10 MB.',
         ]);
 
         $source = !empty($validated['source']) ? $validated['source'] : 'google_screenshot';

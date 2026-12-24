@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Head, router, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import EcommerceLayout from '@/Layouts/EcommerceLayout';
+import { compressImageFile, formatFileSize } from '@/Utils/compressImageFile';
 import {
     AlertCircle,
     AlertTriangle,
@@ -170,7 +171,8 @@ export default function GoogleReviewsIndex({
 
     // Bulk Screenshot Upload Modal
     const [isBulkSsModalOpen, setIsBulkSsModalOpen] = useState(false);
-    const [bulkSsFiles, setBulkSsFiles] = useState([]);
+    const [bulkSsFiles, setBulkSsFiles] = useState([]); // Array<{ id, file, previewUrl, originalSize }>
+    const bulkSsFilesRef = useRef([]);
     const [bulkSsForm, setBulkSsForm] = useState({
         source: 'google_screenshot',
         google_review_location_id: '',
@@ -182,12 +184,49 @@ export default function GoogleReviewsIndex({
         is_featured: false,
     });
     const [bulkSsErrors, setBulkSsErrors] = useState({});
+    const [bulkSsErrorList, setBulkSsErrorList] = useState([]);
+    const [bulkSsProgress, setBulkSsProgress] = useState({
+        phase: 'idle',
+        current: 0,
+        total: 0,
+        label: '',
+    });
     const [isUploadingBulkSs, setIsUploadingBulkSs] = useState(false);
     const [isDraggingBulkSs, setIsDraggingBulkSs] = useState(false);
 
-    const openBulkScreenshotModal = () => {
-        setBulkSsErrors({});
+    useEffect(() => {
+        bulkSsFilesRef.current = bulkSsFiles;
+    }, [bulkSsFiles]);
+
+    useEffect(() => {
+        return () => {
+            bulkSsFilesRef.current.forEach((item) => {
+                if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
+            });
+        };
+    }, []);
+
+    const clearBulkSsFiles = () => {
+        bulkSsFilesRef.current.forEach((item) => {
+            if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
+        });
         setBulkSsFiles([]);
+    };
+
+    const closeBulkScreenshotModal = () => {
+        if (isUploadingBulkSs) return;
+        clearBulkSsFiles();
+        setBulkSsErrors({});
+        setBulkSsErrorList([]);
+        setBulkSsProgress({ phase: 'idle', current: 0, total: 0, label: '' });
+        setIsBulkSsModalOpen(false);
+    };
+
+    const openBulkScreenshotModal = () => {
+        clearBulkSsFiles();
+        setBulkSsErrors({});
+        setBulkSsErrorList([]);
+        setBulkSsProgress({ phase: 'idle', current: 0, total: 0, label: '' });
         setBulkSsForm({
             source: 'google_screenshot',
             google_review_location_id: '',
@@ -202,48 +241,191 @@ export default function GoogleReviewsIndex({
     };
 
     const handleAddBulkScreenshots = (fileList) => {
-        const incoming = Array.from(fileList || []).filter((f) => f && f.type?.startsWith('image/'));
+        const incoming = Array.from(fileList || []).filter((f) => {
+            if (!f) return false;
+            if (f.type?.startsWith('image/')) return true;
+            return /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || '');
+        });
         if (incoming.length === 0) return;
-        setBulkSsFiles((prev) => [...prev, ...incoming].slice(0, 20));
+
+        setBulkSsErrors({});
+        setBulkSsErrorList([]);
+        setBulkSsFiles((prev) => {
+            const remainingSlots = Math.max(0, 20 - prev.length);
+            const accepted = incoming.slice(0, remainingSlots).map((file, idx) => ({
+                id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${idx}`,
+                file,
+                previewUrl: URL.createObjectURL(file),
+                originalSize: file.size || 0,
+            }));
+            return [...prev, ...accepted];
+        });
     };
 
-    const handleSubmitBulkScreenshots = (e) => {
+    const removeBulkScreenshot = (itemId) => {
+        if (isUploadingBulkSs) return;
+        setBulkSsFiles((prev) => {
+            const target = prev.find((it) => it.id === itemId);
+            if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+            return prev.filter((it) => it.id !== itemId);
+        });
+    };
+
+    const extractUploadErrorMessages = (err) => {
+        const status = err?.response?.status;
+        if (status === 413) {
+            return ['Ukuran file melebihi batas upload server (HTTP 413).'];
+        }
+        const valErrors = err?.response?.data?.errors;
+        if (valErrors && typeof valErrors === 'object') {
+            const msgs = Object.values(valErrors)
+                .flat()
+                .filter(Boolean);
+            if (msgs.length > 0) return [...new Set(msgs)];
+        }
+        const fallback = err?.response?.data?.message || err?.message || 'Gagal mengunggah batch screenshot.';
+        return [fallback];
+    };
+
+    const handleSubmitBulkScreenshots = async (e) => {
         e.preventDefault();
+        if (isUploadingBulkSs) return;
         if (bulkSsFiles.length === 0) {
             setBulkSsErrors({ screenshots: 'Pilih minimal 1 gambar screenshot terlebih dahulu.' });
             return;
         }
+
         setIsUploadingBulkSs(true);
         setBulkSsErrors({});
+        setBulkSsErrorList([]);
 
-        router.post(
-            '/crm/google-reviews/reviews/bulk-screenshots',
-            {
-                screenshots: bulkSsFiles,
-                source: bulkSsForm.source,
-                google_review_location_id: bulkSsForm.google_review_location_id || null,
-                business_unit_id: bulkSsForm.business_unit_id || null,
-                rating: bulkSsForm.rating,
-                author_label: bulkSsForm.author_label || null,
-                caption: bulkSsForm.caption || null,
-                is_visible: bulkSsForm.is_visible ? 1 : 0,
-                is_featured: bulkSsForm.is_featured ? 1 : 0,
-            },
-            {
-                forceFormData: true,
-                preserveScroll: true,
-                onSuccess: () => {
-                    setIsUploadingBulkSs(false);
-                    setIsBulkSsModalOpen(false);
-                    setBulkSsFiles([]);
-                    setActiveTab('reviews');
-                },
-                onError: (errors) => {
-                    setBulkSsErrors(errors || {});
-                    setIsUploadingBulkSs(false);
-                },
+        const totalCount = bulkSsFiles.length;
+        const compressedQueue = [];
+        const failedErrors = [];
+        let totalOriginalBytes = 0;
+        let totalCompressedBytes = 0;
+
+        // Tahap 1: Kompres semua gambar di sisi browser (Windows, macOS, Android, iOS)
+        for (let i = 0; i < bulkSsFiles.length; i++) {
+            const item = bulkSsFiles[i];
+            setBulkSsProgress({
+                phase: 'compressing',
+                current: i + 1,
+                total: totalCount,
+                label: `Mengompres gambar ${i + 1} / ${totalCount}...`,
+            });
+
+            try {
+                const res = await compressImageFile(item.file, {
+                    maxWidth: 1600,
+                    maxHeight: 1600,
+                    quality: 0.82,
+                    jpegQuality: 0.84,
+                    preserveTransparency: false,
+                });
+                totalOriginalBytes += res.originalBytes;
+                totalCompressedBytes += res.compressedBytes;
+                compressedQueue.push({ item, file: res.file });
+            } catch (err) {
+                failedErrors.push(err?.message || `Gagal memproses ${item.file?.name || 'gambar'}.`);
             }
-        );
+        }
+
+        // Tahap 2: Upload bertahap (3 gambar per batch) agar ringan & bebas HTTP 413 / timeout
+        const BATCH_SIZE = 3;
+        const succeededIds = new Set();
+        let totalUploaded = 0;
+        const totalBatches = Math.max(1, Math.ceil(compressedQueue.length / BATCH_SIZE));
+
+        for (let b = 0; b < compressedQueue.length; b += BATCH_SIZE) {
+            const batch = compressedQueue.slice(b, b + BATCH_SIZE);
+            const batchIndex = Math.floor(b / BATCH_SIZE) + 1;
+
+            setBulkSsProgress({
+                phase: 'uploading',
+                current: Math.min(compressedQueue.length, b + batch.length),
+                total: compressedQueue.length,
+                label: `Mengunggah batch ${batchIndex} / ${totalBatches} (${Math.min(compressedQueue.length, b + batch.length)} / ${compressedQueue.length} gambar)...`,
+            });
+
+            const formData = new FormData();
+            batch.forEach((entry) => {
+                formData.append('screenshots[]', entry.file, entry.file.name);
+            });
+            formData.append('source', bulkSsForm.source || 'google_screenshot');
+            if (bulkSsForm.google_review_location_id) {
+                formData.append('google_review_location_id', bulkSsForm.google_review_location_id);
+            }
+            if (bulkSsForm.business_unit_id) {
+                formData.append('business_unit_id', bulkSsForm.business_unit_id);
+            }
+            formData.append('rating', String(bulkSsForm.rating || 5));
+            if (bulkSsForm.author_label) {
+                formData.append('author_label', bulkSsForm.author_label);
+            }
+            if (bulkSsForm.caption) {
+                formData.append('caption', bulkSsForm.caption);
+            }
+            formData.append('is_visible', bulkSsForm.is_visible ? '1' : '0');
+            formData.append('is_featured', bulkSsForm.is_featured ? '1' : '0');
+
+            try {
+                const res = await axios.post(
+                    '/crm/google-reviews/reviews/bulk-screenshots',
+                    formData,
+                    {
+                        headers: {
+                            Accept: 'application/json',
+                        },
+                    }
+                );
+                if (res.data?.success) {
+                    totalUploaded += Number(res.data?.created_count || batch.length);
+                    batch.forEach((entry) => succeededIds.add(entry.item.id));
+                } else {
+                    failedErrors.push(res.data?.message || `Batch ${batchIndex} gagal disimpan.`);
+                }
+            } catch (err) {
+                const errs = extractUploadErrorMessages(err);
+                errs.forEach((m) => failedErrors.push(`Batch ${batchIndex}: ${m}`));
+            }
+        }
+
+        setIsUploadingBulkSs(false);
+        setBulkSsProgress({ phase: 'idle', current: 0, total: 0, label: '' });
+
+        // Hapus file yang sudah berhasil diunggah dari daftar
+        if (succeededIds.size > 0) {
+            setBulkSsFiles((prev) => {
+                prev.forEach((it) => {
+                    if (succeededIds.has(it.id) && it.previewUrl) {
+                        URL.revokeObjectURL(it.previewUrl);
+                    }
+                });
+                return prev.filter((it) => !succeededIds.has(it.id));
+            });
+        }
+
+        const compressionNote =
+            totalOriginalBytes > 0 && totalCompressedBytes > 0 && totalCompressedBytes < totalOriginalBytes
+                ? ` (${formatFileSize(totalOriginalBytes)} → ${formatFileSize(totalCompressedBytes)})`
+                : '';
+
+        if (failedErrors.length === 0 && totalUploaded > 0) {
+            setIsBulkSsModalOpen(false);
+            setActiveTab('reviews');
+            showToast(`${totalUploaded} screenshot ulasan berhasil diunggah${compressionNote}.`, 'success');
+            router.reload({ preserveScroll: true });
+        } else {
+            setBulkSsErrorList(failedErrors);
+            if (totalUploaded > 0) {
+                showToast(
+                    `${totalUploaded} gambar berhasil diunggah${compressionNote}, namun ${failedErrors.length} kendala ditemukan.`,
+                    'error'
+                );
+                router.reload({ preserveScroll: true });
+            }
+        }
     };
 
     const manualSourceEntries = useMemo(() => {
@@ -2157,8 +2339,9 @@ export default function GoogleReviewsIndex({
                             </div>
                             <button
                                 type="button"
-                                onClick={() => setIsBulkSsModalOpen(false)}
-                                className="p-1.5 rounded-lg text-[#6B685E] hover:bg-[#F0EFEA]"
+                                disabled={isUploadingBulkSs}
+                                onClick={closeBulkScreenshotModal}
+                                className="p-1.5 rounded-lg text-[#6B685E] hover:bg-[#F0EFEA] disabled:opacity-40"
                             >
                                 <X className="w-4 h-4" />
                             </button>
@@ -2167,12 +2350,22 @@ export default function GoogleReviewsIndex({
                         <div className="p-5 overflow-y-auto flex-1 space-y-4">
                             {/* Multi-file Dropzone */}
                             <div className="space-y-2">
-                                <div className="flex items-center justify-between">
+                                <div className="flex items-center justify-between gap-2">
                                     <label className="text-xs font-bold text-[#2B2A26]">
                                         Pilih Gambar Screenshot <span className="text-[#9A3F30]">*</span>
                                     </label>
                                     <span className="text-[11px] font-semibold text-[#5E646F]">
                                         {bulkSsFiles.length} / 20 gambar
+                                        {bulkSsFiles.length > 0 && (
+                                            <span className="text-[#7C818B] font-normal">
+                                                {' '}
+                                                (Total asli:{' '}
+                                                {formatFileSize(
+                                                    bulkSsFiles.reduce((sum, it) => sum + (it.originalSize || 0), 0)
+                                                )}
+                                                )
+                                            </span>
+                                        )}
                                     </span>
                                 </div>
 
@@ -2185,25 +2378,30 @@ export default function GoogleReviewsIndex({
                                     onDrop={(e) => {
                                         e.preventDefault();
                                         setIsDraggingBulkSs(false);
-                                        handleAddBulkScreenshots(e.dataTransfer?.files);
+                                        if (!isUploadingBulkSs) {
+                                            handleAddBulkScreenshots(e.dataTransfer?.files);
+                                        }
                                     }}
-                                    className={`flex flex-col items-center justify-center gap-1.5 p-6 rounded-2xl border-2 border-dashed cursor-pointer transition-all ${
-                                        isDraggingBulkSs
-                                            ? 'border-[#455A7C] bg-[#EEF2F7]'
-                                            : 'border-[#D8D4C9] bg-[#FCFBF8] hover:border-[#455A7C] hover:bg-[#F5F7FA]'
+                                    className={`flex flex-col items-center justify-center gap-1.5 p-6 rounded-2xl border-2 border-dashed transition-all ${
+                                        isUploadingBulkSs
+                                            ? 'border-[#E2DFD5] bg-[#F5F4F0] opacity-60 cursor-not-allowed'
+                                            : isDraggingBulkSs
+                                            ? 'border-[#455A7C] bg-[#EEF2F7] cursor-pointer'
+                                            : 'border-[#D8D4C9] bg-[#FCFBF8] hover:border-[#455A7C] hover:bg-[#F5F7FA] cursor-pointer'
                                     }`}
                                 >
                                     <Upload className="w-7 h-7 text-[#455A7C]" />
                                     <div className="text-xs font-bold text-[#1F242D]">
                                         Klik untuk pilih banyak gambar sekaligus
                                     </div>
-                                    <div className="text-[11px] text-[#7C818B]">
-                                        atau seret &amp; lepas ke sini (JPG, PNG, WebP · maks. 10MB/gambar, otomatis dikompres WebP)
+                                    <div className="text-[11px] text-[#7C818B] text-center">
+                                        atau seret &amp; lepas ke sini (JPG, PNG, WebP · otomatis dikompres di browser untuk Windows, macOS, Android &amp; iOS lalu diunggah bertahap)
                                     </div>
                                     <input
                                         type="file"
                                         multiple
-                                        accept="image/jpeg,image/png,image/webp"
+                                        disabled={isUploadingBulkSs}
+                                        accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
                                         className="hidden"
                                         onChange={(e) => {
                                             handleAddBulkScreenshots(e.target.files);
@@ -2212,23 +2410,64 @@ export default function GoogleReviewsIndex({
                                     />
                                 </label>
 
-                                {bulkSsErrors.screenshots && (
-                                    <p className="text-[11px] text-[#9A3F30]">{bulkSsErrors.screenshots}</p>
+                                {(bulkSsErrors.screenshots || bulkSsErrorList.length > 0) && (
+                                    <div className="p-3 rounded-xl bg-[#FDF2F0] border border-[#F0C8C0] text-[11px] text-[#9A3F30] space-y-1">
+                                        <div className="font-bold flex items-center gap-1.5">
+                                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                            <span>Kendala Upload Screenshot</span>
+                                        </div>
+                                        {bulkSsErrors.screenshots && <p>{bulkSsErrors.screenshots}</p>}
+                                        {bulkSsErrorList.map((msg, idx) => (
+                                            <p key={idx}>• {msg}</p>
+                                        ))}
+                                    </div>
+                                )}
+
+                                {isUploadingBulkSs && bulkSsProgress.total > 0 && (
+                                    <div className="p-3 rounded-xl bg-[#EEF2F7] border border-[#CFD8E6] space-y-1.5">
+                                        <div className="flex items-center justify-between text-[11px] font-semibold text-[#2E3F5B]">
+                                            <span className="inline-flex items-center gap-1.5">
+                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                <span>{bulkSsProgress.label}</span>
+                                            </span>
+                                            <span>
+                                                {Math.round((bulkSsProgress.current / Math.max(1, bulkSsProgress.total)) * 100)}%
+                                            </span>
+                                        </div>
+                                        <div className="w-full h-1.5 rounded-full bg-white/80 overflow-hidden">
+                                            <div
+                                                className="h-full bg-[#455A7C] transition-all duration-300"
+                                                style={{
+                                                    width: `${Math.min(
+                                                        100,
+                                                        Math.round((bulkSsProgress.current / Math.max(1, bulkSsProgress.total)) * 100)
+                                                    )}%`,
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
                                 )}
 
                                 {bulkSsFiles.length > 0 && (
                                     <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 pt-1">
-                                        {bulkSsFiles.map((file, idx) => (
-                                            <div key={`${file.name}-${idx}`} className="relative aspect-square rounded-xl overflow-hidden border border-[#E2DFD5] bg-[#F5F4F0] group">
+                                        {bulkSsFiles.map((item) => (
+                                            <div
+                                                key={item.id}
+                                                className="relative aspect-square rounded-xl overflow-hidden border border-[#E2DFD5] bg-[#F5F4F0] group"
+                                            >
                                                 <img
-                                                    src={URL.createObjectURL(file)}
-                                                    alt={file.name}
+                                                    src={item.previewUrl}
+                                                    alt={item.file?.name || 'screenshot'}
                                                     className="w-full h-full object-cover"
                                                 />
+                                                <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/65 text-white text-[9px] font-mono">
+                                                    {formatFileSize(item.originalSize)}
+                                                </span>
                                                 <button
                                                     type="button"
-                                                    onClick={() => setBulkSsFiles((prev) => prev.filter((_, i) => i !== idx))}
-                                                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-sm"
+                                                    disabled={isUploadingBulkSs}
+                                                    onClick={() => removeBulkScreenshot(item.id)}
+                                                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-sm disabled:opacity-40"
                                                     title="Hapus gambar"
                                                 >
                                                     <X className="w-3 h-3" />
@@ -2349,8 +2588,9 @@ export default function GoogleReviewsIndex({
                             <div className="flex items-center gap-2">
                                 <button
                                     type="button"
-                                    onClick={() => setIsBulkSsModalOpen(false)}
-                                    className="px-4 py-2 rounded-xl border border-[#E2DFD5] text-xs font-semibold text-[#5E646F] hover:bg-[#F5F4F0]"
+                                    disabled={isUploadingBulkSs}
+                                    onClick={closeBulkScreenshotModal}
+                                    className="px-4 py-2 rounded-xl border border-[#E2DFD5] text-xs font-semibold text-[#5E646F] hover:bg-[#F5F4F0] disabled:opacity-40"
                                 >
                                     Batal
                                 </button>
@@ -2360,7 +2600,13 @@ export default function GoogleReviewsIndex({
                                     className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#455A7C] hover:bg-[#374864] text-white text-xs font-semibold disabled:opacity-60"
                                 >
                                     {isUploadingBulkSs && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                    <span>{isUploadingBulkSs ? 'Mengunggah...' : `Unggah (${bulkSsFiles.length})`}</span>
+                                    <span>
+                                        {isUploadingBulkSs
+                                            ? bulkSsProgress.phase === 'compressing'
+                                                ? 'Mengompres...'
+                                                : 'Mengunggah...'
+                                            : `Unggah (${bulkSsFiles.length})`}
+                                    </span>
                                 </button>
                             </div>
                         </div>
