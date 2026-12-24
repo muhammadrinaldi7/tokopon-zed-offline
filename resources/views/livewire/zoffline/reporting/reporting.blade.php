@@ -213,7 +213,7 @@
             </div>
         </div>
 
-        @can('laba-rugi')
+        <!-- @can('laba-rugi')
             <div wire:click="navigateToIncomeStatement"
                 class="w-full h-64 bg-white rounded-2xl relative flex flex-col justify-between overflow-hidden p-6 lg:p-8 group cursor-pointer shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-200 ease-out">
                 <div class="rounded-full w-16 h-16 bg-indigo-50 flex items-center justify-center text-indigo-600">
@@ -243,7 +243,7 @@
                     <p class="text-blue-100 text-sm mt-2 line-clamp-2">Analisis Net Profit & HPP per Invoice</p>
                 </div>
             </div>
-        @endcan
+        @endcan -->
 
         @can('closing-kasir-report')
             <!-- Card 8: Closing Kasir -->
