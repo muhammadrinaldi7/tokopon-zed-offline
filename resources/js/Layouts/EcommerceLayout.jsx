@@ -502,7 +502,7 @@ export default function EcommerceLayout({ children, title = 'E-Commerce & CRM Su
             : 'Tim Online & CRM';
 
     return (
-        <div className="flex h-screen bg-[#F7F6F2] overflow-hidden text-[#23272F] font-sans antialiased selection:bg-[#2C333F] selection:text-[#FAF9F6]">
+        <div className="flex h-dvh bg-[#F7F6F2] overflow-hidden text-[#23272F] font-sans antialiased selection:bg-[#2C333F] selection:text-[#FAF9F6]">
             {/* Audio chime tag */}
             <audio id="global-chat-chime" preload="auto" src="/sounds/notification.mp3" className="hidden" />
 

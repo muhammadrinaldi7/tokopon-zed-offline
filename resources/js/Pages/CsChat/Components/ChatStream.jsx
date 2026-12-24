@@ -31,6 +31,7 @@ import {
     Repeat,
     Clock,
     Sparkles,
+    ArrowLeft,
 } from 'lucide-react';
 import axios from 'axios';
 import { resolveTemplateVariables as applyTemplateVariables } from '../utils/templateVariables';
@@ -39,6 +40,7 @@ export default function ChatStream({
     activeConv,
     customerCrm = null,
     messages = [],
+    onMobileBack,
     quickReplies = [],
     canManageQuickReplies = false,
     canClearChat = false,
@@ -423,6 +425,16 @@ export default function ChatStream({
                     Klik salah satu pelanggan di daftar antrean untuk mulai membalas pesan,
                     mengirim katalog produk, atau mencatat closing.
                 </p>
+                {onMobileBack && (
+                    <button
+                        type="button"
+                        onClick={onMobileBack}
+                        className="md:hidden mt-4 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                    >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Buka Daftar Chat</span>
+                    </button>
+                )}
             </div>
         );
     }
@@ -431,12 +443,24 @@ export default function ChatStream({
 
     return (
         <div className="flex-1 flex flex-col bg-white h-full overflow-hidden">
-            {/* 1. Slim 1-Row Chat Header (56px, Zero Wrapping, Clean Hierarchy) */}
-            <div className="h-14 px-4 border-b border-slate-200/80 bg-white flex items-center justify-between gap-3 shrink-0 z-20">
-                {/* Left: Avatar + Name + Compact Single-Line Meta */}
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            {/* 1. Slim 1-Row Chat Header (56px, Responsive Mobile + Desktop) */}
+            <div className="h-14 px-2.5 sm:px-4 border-b border-slate-200/80 bg-white flex items-center justify-between gap-2 sm:gap-3 shrink-0 z-20">
+                {/* Left: Mobile Back + Avatar + Name + Compact Single-Line Meta */}
+                <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+                    {onMobileBack && (
+                        <button
+                            type="button"
+                            onClick={onMobileBack}
+                            className="md:hidden p-1.5 -ml-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
+                            title="Kembali ke daftar antrean chat"
+                            aria-label="Kembali ke daftar chat"
+                        >
+                            <ArrowLeft className="w-4 h-4" />
+                        </button>
+                    )}
+
                     <div
-                        className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
+                        className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
                             activeConv.isGuest
                                 ? 'bg-amber-100 text-amber-800'
                                 : 'bg-indigo-100 text-indigo-700'
@@ -446,17 +470,17 @@ export default function ChatStream({
                     </div>
 
                     <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 min-w-0">
-                            <h3 className="text-[13.5px] font-bold text-slate-900 truncate leading-tight">
+                        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                            <h3 className="text-[13px] sm:text-[13.5px] font-bold text-slate-900 truncate leading-tight">
                                 {activeConv.userName}
                             </h3>
                             {!activeConv.assignedToName ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200/80 text-[10px] font-semibold shrink-0">
+                                <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200/80 text-[10px] font-semibold shrink-0">
                                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                                     Bebas
                                 </span>
                             ) : !activeConv.isAssignedToMe ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold shrink-0 truncate max-w-[110px]">
+                                <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold shrink-0 truncate max-w-[110px]">
                                     CS: {activeConv.assignedToName}
                                 </span>
                             ) : null}
@@ -469,7 +493,7 @@ export default function ChatStream({
                                             ? `AI dijeda (${activeConv.aiPausedReason || 'manual'}). Klik untuk aktifkan kembali.`
                                             : 'AI aktif pada percakapan ini. Klik untuk jeda.'
                                     }
-                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer shrink-0 ${
+                                    className={`hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer shrink-0 ${
                                         activeConv.aiPaused
                                             ? 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
                                             : 'bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100'
@@ -481,7 +505,7 @@ export default function ChatStream({
                             )}
                         </div>
 
-                        <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-0.5 min-w-0">
+                        <div className="flex items-center gap-1.5 text-[10.5px] sm:text-[11px] text-slate-500 mt-0.5 min-w-0">
                             {activeConv.userPhone && (
                                 <>
                                     <button
@@ -497,10 +521,10 @@ export default function ChatStream({
                                             <Copy className="w-3 h-3 text-slate-400" />
                                         )}
                                     </button>
-                                    <span className="text-slate-300 shrink-0">•</span>
+                                    <span className="text-slate-300 shrink-0 hidden sm:inline">•</span>
                                 </>
                             )}
-                            <span className="inline-flex items-center gap-1 truncate">
+                            <span className={`${activeConv.userPhone ? 'hidden sm:inline-flex' : 'inline-flex'} items-center gap-1 truncate`}>
                                 <Store className="w-3 h-3 text-slate-400 shrink-0" />
                                 <span className="truncate font-medium text-slate-600">
                                     {activeConv.businessUnitName || 'Umum'}
@@ -510,16 +534,16 @@ export default function ChatStream({
                     </div>
                 </div>
 
-                {/* Right: Stage Dropdown + 1 Smart Primary CTA + Overflow Menu + Panel Toggle */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                    {/* 1. Compact Stage Selector */}
+                {/* Right: Stage Dropdown (Desktop) + 1 Smart Primary CTA + Overflow Menu + Panel Toggle */}
+                <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                    {/* 1. Compact Stage Selector (tampil di header pada >= md, pindah ke sub-bar pada mobile) */}
                     {pipelineStages.length > 0 && (
                         <select
                             value={activeConv.stageId || ''}
                             disabled={isUpdatingStage}
                             onChange={(e) => onQuickStageChange?.(Number(e.target.value))}
                             title="Ubah tahap kualifikasi CRM Pipeline"
-                            className={`max-w-[155px] px-2.5 py-1.5 rounded-lg text-xs font-semibold border outline-none cursor-pointer transition-colors disabled:opacity-60 truncate ${
+                            className={`hidden md:block max-w-[155px] px-2.5 py-1.5 rounded-lg text-xs font-semibold border outline-none cursor-pointer transition-colors disabled:opacity-60 truncate ${
                                 activeConv.stageType === 'won'
                                     ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                                     : activeConv.stageType === 'lost'
@@ -541,36 +565,40 @@ export default function ChatStream({
                         <button
                             type="button"
                             onClick={() => onClaimToggle?.('claim')}
-                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
+                            className="px-2 sm:px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
                         >
                             <UserCheck className="w-3.5 h-3.5" />
-                            <span>Ambil Chat</span>
+                            <span className="sm:hidden">Ambil</span>
+                            <span className="hidden sm:inline">Ambil Chat</span>
                         </button>
                     ) : isWonOrLost ? (
                         <button
                             type="button"
                             onClick={() => onCreateNewDeal?.()}
                             disabled={isUpdatingStage}
-                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer shadow-2xs"
+                            className="px-2 sm:px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] sm:text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer shadow-2xs"
                             title="Buka peluang transaksi baru untuk pelanggan ini"
                         >
                             <Plus className="w-3.5 h-3.5" />
-                            <span>Transaksi Baru</span>
+                            <span className="sm:hidden">Baru</span>
+                            <span className="hidden sm:inline">Transaksi Baru</span>
                         </button>
                     ) : activeConv.isAssignedToMe ? (
                         <button
                             type="button"
                             onClick={onOpenClosingModal}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
+                            className="px-2 sm:px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
                         >
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Closing Deal</span>
+                            <span className="sm:hidden">Closing</span>
+                            <span className="hidden sm:inline">Closing Deal</span>
                         </button>
                     ) : (
                         <button
                             type="button"
                             onClick={onOpenClosingModal}
-                            className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                            className="px-2 sm:px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                            title="Catat Closing"
                         >
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                             <span className="hidden sm:inline">Closing</span>
@@ -732,9 +760,63 @@ export default function ChatStream({
                 </div>
             </div>
 
+            {/* 1.2 Mobile Compact CRM Sub-Bar (< md): Stage Pipeline + Status CS + Toggle AI */}
+            {(pipelineStages.length > 0 || aiCsConfig?.enabled || !activeConv.isAssignedToMe) && (
+                <div className="md:hidden px-2.5 py-1.5 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        {pipelineStages.length > 0 && (
+                            <select
+                                value={activeConv.stageId || ''}
+                                disabled={isUpdatingStage}
+                                onChange={(e) => onQuickStageChange?.(Number(e.target.value))}
+                                title="Ubah tahap kualifikasi CRM Pipeline"
+                                className={`min-w-0 max-w-[165px] px-2 py-1 rounded-lg text-[11px] font-semibold border outline-none cursor-pointer transition-colors disabled:opacity-60 truncate ${
+                                    activeConv.stageType === 'won'
+                                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                        : activeConv.stageType === 'lost'
+                                        ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                        : 'bg-white border-slate-200 text-slate-700'
+                                }`}
+                            >
+                                {!activeConv.stageId && <option value="">Tahap CRM...</option>}
+                                {pipelineStages.map((st) => (
+                                    <option key={st.id} value={st.id}>
+                                        {st.name}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
+                        {!activeConv.assignedToName ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200/80 text-[10px] font-semibold shrink-0">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                Bebas
+                            </span>
+                        ) : !activeConv.isAssignedToMe ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 text-[10px] font-semibold truncate">
+                                CS: {activeConv.assignedToName}
+                            </span>
+                        ) : null}
+                    </div>
+                    {aiCsConfig?.enabled && (
+                        <button
+                            type="button"
+                            onClick={() => onToggleAiPause?.()}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold border transition-colors cursor-pointer shrink-0 ${
+                                activeConv.aiPaused
+                                    ? 'bg-white text-slate-500 border-slate-200'
+                                    : 'bg-violet-50 text-violet-700 border-violet-200'
+                            }`}
+                        >
+                            <Sparkles className="w-2.5 h-2.5" />
+                            <span>{activeConv.aiPaused ? 'AI Dijeda' : 'AI Aktif'}</span>
+                        </button>
+                    )}
+                </div>
+            )}
+
             {/* 1.5 Banner Konteks Produk / Unit Second yang Sedang Ditanyakan Pelanggan */}
             {activeConv?.product && (
-                <div className="px-4 py-2 bg-indigo-50/60 border-b border-indigo-100 flex items-center justify-between gap-3 shrink-0">
+                <div className="px-3 sm:px-4 py-2 bg-indigo-50/60 border-b border-indigo-100 flex items-center justify-between gap-2.5 sm:gap-3 shrink-0">
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <img
                             src={activeConv.product.thumbnail || '/images/placeholder-product.png'}
@@ -792,7 +874,7 @@ export default function ChatStream({
             )}
 
             {/* 2. Messages Stream Body */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5 bg-slate-50/70">
+            <div className="flex-1 overflow-y-auto px-3 sm:px-5 py-3 sm:py-4 space-y-3.5 bg-slate-50/70">
                 {timelineItems.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-slate-400 text-xs">
                         <p>Belum ada riwayat pesan di ruang obrolan ini.</p>
@@ -878,7 +960,7 @@ export default function ChatStream({
 
                             {/* Product Attachment Card */}
                             {msg.product && (
-                                <div className="mb-1.5 p-2.5 bg-white border border-slate-200 rounded-xl shadow-2xs flex items-start gap-3 max-w-sm">
+                                <div className="mb-1.5 p-2.5 bg-white border border-slate-200 rounded-xl shadow-2xs flex items-start gap-2.5 sm:gap-3 max-w-[88%] sm:max-w-sm">
                                     <img
                                         src={
                                             msg.product.thumbnail ||
@@ -1066,7 +1148,7 @@ export default function ChatStream({
                             ) : (
                                 (msg.text || msg.message) && (
                                     <div
-                                        className={`px-3.5 py-2.5 rounded-2xl max-w-md text-[12.5px] leading-relaxed whitespace-pre-line shadow-2xs ${
+                                        className={`px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-2xl max-w-[88%] sm:max-w-md text-[12.5px] leading-relaxed whitespace-pre-line break-words shadow-2xs ${
                                             msg.isCs
                                                 ? 'bg-indigo-600 text-white rounded-tr-sm'
                                                 : 'bg-white text-slate-800 border border-slate-200/80 rounded-tl-sm'
@@ -1159,10 +1241,10 @@ export default function ChatStream({
             )}
 
             {/* 4. 1-Row Modern Composer + Popover & Slash Command (/) Quick Replies */}
-            <div className="px-3.5 py-2.5 bg-white border-t border-slate-200/80 shrink-0 relative" ref={qrPopoverRef}>
+            <div className="px-2.5 sm:px-3.5 py-2 sm:py-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-white border-t border-slate-200/80 shrink-0 relative" ref={qrPopoverRef}>
                 {/* Popover Balas Cepat (dipicu tombol ⚡ atau ketik "/" di kotak pesan) */}
                 {showQrPopover && (
-                    <div className="absolute bottom-full left-3.5 right-3.5 mb-2 max-w-lg bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden z-30">
+                    <div className="absolute bottom-full left-2.5 right-2.5 sm:left-3.5 sm:right-3.5 mb-2 max-w-lg bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden z-30">
                         <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
                                 <Zap className="w-3.5 h-3.5 text-amber-500" />
@@ -1334,7 +1416,7 @@ export default function ChatStream({
                             </button>
 
                             {isActionMenuOpen && (
-                                <div className="absolute bottom-full left-0 mb-2.5 w-72 sm:w-80 bg-white rounded-2xl shadow-2xl border border-slate-200 p-2.5 z-30">
+                                <div className="absolute bottom-full left-0 mb-2.5 w-[min(20rem,calc(100vw-1.25rem))] bg-white rounded-2xl shadow-2xl border border-slate-200 p-2.5 z-30">
                                     <div className="px-1.5 pb-2 mb-1.5 border-b border-slate-100 flex items-center justify-between">
                                         <span className="text-[11px] font-bold text-slate-700">
                                             Aksi &amp; Lampiran CS
@@ -1499,22 +1581,23 @@ export default function ChatStream({
                         onChange={(e) => setInputText(e.target.value)}
                         onKeyDown={handleInputKeyDown}
                         onPaste={handlePaste}
-                        placeholder='Ketik pesan, "/" balas cepat, Shift+Enter baris baru, Ctrl+V gambar...'
-                        className="flex-1 px-3.5 py-2 bg-slate-100/90 border border-slate-200/80 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30 transition-all outline-none resize-none max-h-28 overflow-y-auto leading-relaxed"
+                        placeholder='Ketik pesan atau "/" balas cepat...'
+                        className="flex-1 min-w-0 px-3 sm:px-3.5 py-2 bg-slate-100/90 border border-slate-200/80 rounded-lg text-[13px] sm:text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30 transition-all outline-none resize-none max-h-28 overflow-y-auto leading-relaxed"
                     />
 
                     {/* Send Button */}
                     <button
                         type="submit"
                         disabled={isSending}
-                        className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
+                        aria-label="Kirim pesan"
+                        className="px-2.5 sm:px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
                     >
                         {isSending ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
                         ) : (
                             <>
-                                <span>Kirim</span>
-                                <Send className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Kirim</span>
+                                <Send className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             </>
                         )}
                     </button>

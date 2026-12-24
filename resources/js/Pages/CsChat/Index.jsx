@@ -54,6 +54,17 @@ export default function CsChatIndex({
     const [isDesktopPanelOpen, setIsDesktopPanelOpen] = useState(true);
     const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
 
+    // Tampilan Mobile (< md): master-detail ('list' <-> 'chat') ala WhatsApp
+    const [mobileView, setMobileView] = useState(() => {
+        if (typeof window !== 'undefined') {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('active') && activeConversation?.id) {
+                return 'chat';
+            }
+        }
+        return 'list';
+    });
+
     // Modals state
     const [isVoucherModalOpen, setIsVoucherModalOpen] = useState(false);
     const [isClosingModalOpen, setIsClosingModalOpen] = useState(false);
@@ -96,6 +107,9 @@ export default function CsChatIndex({
 
     // Handle select conversation dari sidebar
     const handleSelectChat = (convId) => {
+        // Di mobile, selalu buka ruang chat meski yang diklik adalah percakapan aktif saat ini
+        setMobileView('chat');
+
         if (activeConv?.id === convId) return;
 
         // Reset selected product
@@ -779,7 +793,7 @@ export default function CsChatIndex({
 
             {chatToast && (
                 <div
-                    className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-xl text-xs font-bold text-white flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 ${
+                    className={`fixed bottom-16 sm:bottom-5 left-3 right-3 sm:left-auto sm:right-5 z-50 px-4 py-3 rounded-2xl shadow-xl text-xs font-bold text-white flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 ${
                         chatToast.tone === 'info' ? 'bg-indigo-700' : 'bg-slate-900'
                     }`}
                 >
@@ -788,8 +802,12 @@ export default function CsChatIndex({
             )}
 
             <div className="flex h-full w-full overflow-hidden relative bg-white">
-                {/* 1. Sidebar Antrean Chat (Kiri) */}
-                <div className="w-76 xl:w-80 shrink-0 h-full border-r border-slate-200/80 bg-white flex flex-col">
+                {/* 1. Sidebar Antrean Chat (Kiri — Full width di HP saat mode 'list', docked di >= md) */}
+                <div
+                    className={`${
+                        mobileView === 'chat' ? 'hidden md:flex' : 'flex'
+                    } w-full md:w-72 lg:w-76 xl:w-80 shrink-0 h-full md:border-r border-slate-200/80 bg-white flex-col overflow-hidden`}
+                >
                     <ChatSidebar
                         conversations={convList}
                         activeId={activeConv?.id}
@@ -803,12 +821,17 @@ export default function CsChatIndex({
                     />
                 </div>
 
-                {/* 2. Workspace Percakapan (Tengah) */}
-                <div className="flex-1 h-full min-w-0 bg-slate-50 flex flex-col relative overflow-hidden">
+                {/* 2. Workspace Percakapan (Tengah — Full width di HP saat mode 'chat', selalu tampil di >= md) */}
+                <div
+                    className={`${
+                        mobileView === 'list' ? 'hidden md:flex' : 'flex'
+                    } flex-1 h-full min-w-0 bg-slate-50 flex-col relative overflow-hidden`}
+                >
                     <ChatStream
                         activeConv={activeConv}
                         customerCrm={activeCrm}
                         messages={activeMessages}
+                        onMobileBack={() => setMobileView('list')}
                         quickReplies={quickReplyList}
                         canManageQuickReplies={canManageQuickReplies}
                         canClearChat={canClearChat}
@@ -1043,9 +1066,11 @@ export default function CsChatIndex({
                             setConvList((prev) => prev.filter((c) => c.id !== deletedId));
                             setActiveConv(null);
                             setActiveMessages([]);
+                            setMobileView('list');
                             showChatToast(data?.message || 'Percakapan berhasil dihapus.');
                             router.get('/crm/chat', { ...filters, active: '' }, { preserveScroll: true });
                         } else if (mode === 'bulk_clear') {
+                            setMobileView('list');
                             showChatToast(data?.message || 'Pembersihan chat massal selesai.');
                             router.get('/crm/chat', { ...filters, active: '' }, { preserveScroll: true });
                         }
