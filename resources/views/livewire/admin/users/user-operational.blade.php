@@ -30,14 +30,14 @@
         </div>
         <div class="flex flex-wrap items-center gap-3">
             <select wire:model.live="filterBusinessUnitId"
-                class="w-full md:w-auto bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all appearance-none cursor-pointer">
+                class="w-full md:w-auto bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all appearance-none cursor-pointer">
                 <option value="">Semua Unit Usaha</option>
                 @foreach ($businessUnits as $bu)
                     <option value="{{ $bu->id }}">{{ $bu->name }}</option>
                 @endforeach
             </select>
             <input type="text" wire:model.live.debounce.300ms="search" placeholder="Cari nama atau email..."
-                class="w-full md:w-72 bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all">
+                class="w-full md:w-72 bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all">
             <button wire:click="exportExcel" wire:loading.attr="disabled"
                 class="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-emerald-700 transition-all shadow-md shadow-emerald-600/20 shrink-0 disabled:opacity-50 cursor-pointer">
                 <svg wire:loading.remove wire:target="exportExcel" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -51,7 +51,7 @@
                 <span wire:loading wire:target="exportExcel">Mengunduh...</span>
             </button>
             <button wire:click="openCreateModal"
-                class="flex items-center gap-2 bg-[#4E44DB] text-white px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-[#3c34af] transition-all shadow-md shadow-[#4E44DB]/20 shrink-0">
+                class="flex items-center gap-2 bg-[#1c69d4] text-white px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-[#1557B0] transition-all shadow-md shadow-[#1c69d4]/20 shrink-0">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
                 </svg>
@@ -79,7 +79,7 @@
                         <tr class="hover:bg-gray-50/50 transition-colors" wire:key="user-{{ $user->id }}">
                             <td class="px-6 py-4 font-medium text-gray-900 flex items-center gap-3">
                                 <div
-                                    class="w-8 h-8 rounded-full bg-linear-to-br from-[#4E44DB] to-[#766bf2] text-white flex items-center justify-center font-bold text-xs shrink-0">
+                                    class="w-8 h-8 rounded-full bg-linear-to-br from-[#1c69d4] to-[#766bf2] text-white flex items-center justify-center font-bold text-xs shrink-0">
                                     {{ strtoupper(substr($user->name, 0, 2)) }}
                                 </div>
                                 {{ $user->name }}
@@ -109,7 +109,7 @@
                             </td>
                             <td class="px-6 py-4 flex flex-col gap-2 text-right">
                                 <button wire:click="editUser({{ $user->id }})"
-                                    class="inline-flex flex-row items-center justify-center gap-2 px-3 py-1.5 text-xs font-bold text-[#4E44DB] bg-[#eff2ff] hover:bg-[#4E44DB] hover:text-white rounded-lg transition-colors cursor-pointer">
+                                    class="inline-flex flex-row items-center justify-center gap-2 px-3 py-1.5 text-xs font-bold text-[#1c69d4] bg-[#eff2ff] hover:bg-[#1c69d4] hover:text-white rounded-lg transition-colors cursor-pointer">
                                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
                                         stroke-width="2.5">
                                         <path stroke-linecap="round" stroke-linejoin="round"
@@ -118,7 +118,7 @@
                                     Kelola Role
                                 </button>
                                 <button wire:click="$dispatch('open-branch-modal', { userId: {{ $user->id }} })"
-                                    class="inline-flex flex-row items-center justify-center gap-2 px-3 py-1.5 text-xs font-bold text-[#4E44DB] bg-[#eff2ff] hover:bg-[#4E44DB] hover:text-white rounded-lg transition-colors cursor-pointer">
+                                    class="inline-flex flex-row items-center justify-center gap-2 px-3 py-1.5 text-xs font-bold text-[#1c69d4] bg-[#eff2ff] hover:bg-[#1c69d4] hover:text-white rounded-lg transition-colors cursor-pointer">
                                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
                                         stroke-width="2.5">
                                         <path stroke-linecap="round" stroke-linejoin="round"
@@ -194,7 +194,7 @@
                             <div>
                                 <label class="block text-sm font-semibold text-gray-700 mb-1.5">Penugasan Unit Usaha <span class="text-rose-500">*</span></label>
                                 <select wire:model.live="createBusinessUnitId"
-                                    class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all appearance-none cursor-pointer">
+                                    class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all appearance-none cursor-pointer">
                                     <option value="">-- Pilih Unit Usaha --</option>
                                     @foreach ($businessUnits as $bu)
                                         <option value="{{ $bu->id }}">{{ $bu->name }}</option>
@@ -207,7 +207,7 @@
                                 <div>
                                     <label class="block text-sm font-semibold text-gray-700 mb-1.5">Cabang</label>
                                     <select wire:model="createBranchId"
-                                        class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all appearance-none cursor-pointer">
+                                        class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all appearance-none cursor-pointer">
                                         <option value="">-- Pilih Cabang --</option>
                                         @foreach ($branches as $branch)
                                             <option value="{{ $branch->id }}">{{ $branch->name }}</option>
@@ -219,7 +219,7 @@
                                 <div>
                                     <label class="block text-sm font-semibold text-gray-700 mb-1.5">Gudang</label>
                                     <select wire:model="createWarehouseId"
-                                        class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all appearance-none cursor-pointer">
+                                        class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all appearance-none cursor-pointer">
                                         <option value="">-- Pilih Gudang --</option>
                                         @foreach ($warehouses as $warehouse)
                                             <option value="{{ $warehouse->id }}">{{ $warehouse->name }}</option>
@@ -231,7 +231,7 @@
                             <div class="mt-3">
                                 <label class="block text-sm font-semibold text-gray-700 mb-1.5">Telegram Chat ID (Opsional)</label>
                                 <input type="text" wire:model="createTelegramChatId" placeholder="Contoh: 123456789"
-                                    class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all">
+                                    class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all">
                                 <p class="text-[10px] text-gray-500 mt-1">Dapatkan ID ini dari bot @userinfobot di Telegram.</p>
                             </div>
                         </div>
@@ -242,12 +242,12 @@
 
                             @foreach ($availableRoles as $role)
                                 <label
-                                    class="flex items-center gap-3 p-3 rounded-xl border border-gray-100 hover:bg-gray-50 hover:border-[#4E44DB] cursor-pointer transition-colors mb-2 group">
+                                    class="flex items-center gap-3 p-3 rounded-xl border border-gray-100 hover:bg-gray-50 hover:border-[#1c69d4] cursor-pointer transition-colors mb-2 group">
                                     <input type="checkbox" wire:model="selectedRoles" value="{{ $role->name }}"
-                                        class="w-5 h-5 text-[#4E44DB] border-gray-300 rounded focus:ring-[#4E44DB] focus:ring-opacity-20 cursor-pointer">
+                                        class="w-5 h-5 text-[#1c69d4] border-gray-300 rounded focus:ring-[#1c69d4] focus:ring-opacity-20 cursor-pointer">
                                     <div>
                                         <p
-                                            class="text-sm font-semibold text-gray-800 capitalize group-hover:text-[#4E44DB] transition-colors">
+                                            class="text-sm font-semibold text-gray-800 capitalize group-hover:text-[#1c69d4] transition-colors">
                                             {{ $role->name }}</p>
                                         <p class="text-[10px] text-gray-500">Berikan akses fitur terkait panel atau
                                             tugas {{ $role->name }}.</p>
@@ -273,7 +273,7 @@
                             Batal
                         </button>
                         <button type="submit"
-                            class="px-5 py-2.5 text-sm font-bold text-white bg-[#4E44DB] rounded-xl hover:bg-[#3c34af] shadow-md shadow-[#4E44DB]/20 transition-all flex items-center gap-2 cursor-pointer">
+                            class="px-5 py-2.5 text-sm font-bold text-white bg-[#1c69d4] rounded-xl hover:bg-[#1557B0] shadow-md shadow-[#1c69d4]/20 transition-all flex items-center gap-2 cursor-pointer">
                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"
                                 stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
@@ -308,7 +308,7 @@
                         <div>
                             <label class="block text-sm font-semibold text-gray-700 mb-1.5">Nama Lengkap <span class="text-rose-500">*</span></label>
                             <input type="text" wire:model="createName" placeholder="Contoh: Ahmad Fauzi"
-                                class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all"
+                                class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all"
                                 required>
                             @error('createName')
                                 <span class="text-xs text-rose-500 font-medium mt-1 block">{{ $message }}</span>
@@ -319,7 +319,7 @@
                         <div>
                             <label class="block text-sm font-semibold text-gray-700 mb-1.5">Email <span class="text-rose-500">*</span></label>
                             <input type="email" wire:model="createEmail" placeholder="staff@tokopun.com"
-                                class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all"
+                                class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all"
                                 required>
                             @error('createEmail')
                                 <span class="text-xs text-rose-500 font-medium mt-1 block">{{ $message }}</span>
@@ -331,7 +331,7 @@
                             <div>
                                 <label class="block text-sm font-semibold text-gray-700 mb-1.5">Password <span class="text-rose-500">*</span></label>
                                 <input type="password" wire:model="createPassword" placeholder="Min. 8 karakter"
-                                    class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all"
+                                    class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all"
                                     required>
                                 @error('createPassword')
                                     <span class="text-xs text-rose-500 font-medium mt-1 block">{{ $message }}</span>
@@ -340,7 +340,7 @@
                             <div>
                                 <label class="block text-sm font-semibold text-gray-700 mb-1.5">Konfirmasi <span class="text-rose-500">*</span></label>
                                 <input type="password" wire:model="createPasswordConfirmation" placeholder="Ulangi password"
-                                    class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all"
+                                    class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all"
                                     required>
                                 @error('createPasswordConfirmation')
                                     <span class="text-xs text-rose-500 font-medium mt-1 block">{{ $message }}</span>
@@ -357,7 +357,7 @@
                                 <div>
                                     <label class="block text-xs font-medium text-gray-500 mb-1">Unit Usaha <span class="text-rose-500">*</span></label>
                                     <select wire:model.live="createBusinessUnitId" required
-                                        class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all appearance-none cursor-pointer">
+                                        class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all appearance-none cursor-pointer">
                                         <option value="">-- Pilih Unit Usaha --</option>
                                         @foreach ($businessUnits as $bu)
                                             <option value="{{ $bu->id }}">{{ $bu->name }}</option>
@@ -370,7 +370,7 @@
                                     <div>
                                         <label class="block text-xs font-medium text-gray-500 mb-1">Cabang</label>
                                         <select wire:model="createBranchId" required
-                                            class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all appearance-none cursor-pointer">
+                                            class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all appearance-none cursor-pointer">
                                             <option value="">-- Pilih Cabang --</option>
                                             @foreach ($branches as $branch)
                                                 <option value="{{ $branch->id }}">{{ $branch->name }}</option>
@@ -382,7 +382,7 @@
                                     <div>
                                         <label class="block text-xs font-medium text-gray-500 mb-1">Gudang</label>
                                         <select wire:model="createWarehouseId" required
-                                            class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all appearance-none cursor-pointer">
+                                            class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all appearance-none cursor-pointer">
                                             <option value="">-- Pilih Gudang --</option>
                                             @foreach ($warehouses as $warehouse)
                                                 <option value="{{ $warehouse->id }}">{{ $warehouse->name }}</option>
@@ -395,7 +395,7 @@
                             <div class="mt-3">
                                 <label class="block text-sm font-semibold text-gray-700 mb-1.5">Telegram Chat ID (Opsional)</label>
                                 <input type="text" wire:model="createTelegramChatId" placeholder="Contoh: 123456789"
-                                    class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all">
+                                    class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all">
                                 <p class="text-[10px] text-gray-500 mt-1">Dapatkan ID ini dari bot @userinfobot di Telegram.</p>
                             </div>
                         </div>
@@ -410,12 +410,12 @@
                                 @foreach ($availableRoles as $role)
                                     @if (!in_array($role->name, ['customer', 'user']))
                                         <label
-                                            class="flex items-center gap-3 p-3 rounded-xl border border-gray-100 hover:bg-gray-50 hover:border-[#4E44DB] cursor-pointer transition-colors group">
+                                            class="flex items-center gap-3 p-3 rounded-xl border border-gray-100 hover:bg-gray-50 hover:border-[#1c69d4] cursor-pointer transition-colors group">
                                             <input type="checkbox" wire:model="selectedCreateRoles"
                                                 value="{{ $role->name }}"
-                                                class="w-5 h-5 text-[#4E44DB] border-gray-300 rounded focus:ring-[#4E44DB] focus:ring-opacity-20 cursor-pointer">
+                                                class="w-5 h-5 text-[#1c69d4] border-gray-300 rounded focus:ring-[#1c69d4] focus:ring-opacity-20 cursor-pointer">
                                             <div>
-                                                <p class="text-sm font-semibold text-gray-800 capitalize group-hover:text-[#4E44DB] transition-colors">
+                                                <p class="text-sm font-semibold text-gray-800 capitalize group-hover:text-[#1c69d4] transition-colors">
                                                     {{ $role->name }}</p>
                                                 <p class="text-[10px] text-gray-500">Akses fitur panel
                                                     {{ $role->name }}.</p>
@@ -433,7 +433,7 @@
                             Batal
                         </button>
                         <button type="submit"
-                            class="px-5 py-2.5 text-sm font-bold text-white bg-[#4E44DB] rounded-xl hover:bg-[#3c34af] shadow-md shadow-[#4E44DB]/20 transition-all flex items-center gap-2 cursor-pointer">
+                            class="px-5 py-2.5 text-sm font-bold text-white bg-[#1c69d4] rounded-xl hover:bg-[#1557B0] shadow-md shadow-[#1c69d4]/20 transition-all flex items-center gap-2 cursor-pointer">
                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"
                                 stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round"

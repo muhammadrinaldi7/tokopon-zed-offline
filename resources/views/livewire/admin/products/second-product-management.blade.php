@@ -68,7 +68,7 @@
                                 </div>
                                 <div class="flex flex-col">
                                     <button wire:click="viewDetail({{ $product->id }})"
-                                        class="font-bold text-[#1c69d4] hover:text-[#3f36b8] hover:underline text-left transition-colors">
+                                        class="font-bold text-[#1c69d4] hover:text-[#1557B0] hover:underline text-left transition-colors">
                                         {{ $product->name }}
                                     </button>
                                     <span
@@ -296,7 +296,7 @@
                         <div class="flex items-center justify-between mb-2 ml-1">
                             <label class="block text-sm font-medium text-gray-700">Spesifikasi Master</label>
                             <button type="button" wire:click="addSpecification"
-                                class="text-xs font-bold text-[#1c69d4] hover:text-[#3f36b8] bg-[#eff2ff] px-2 py-1 rounded-lg transition-colors">
+                                class="text-xs font-bold text-[#1c69d4] hover:text-[#1557B0] bg-[#eff2ff] px-2 py-1 rounded-lg transition-colors">
                                 + Tambah Atribut
                             </button>
                         </div>
@@ -337,7 +337,7 @@
                             Batal
                         </button>
                         <button type="submit"
-                            class="flex-1 bg-[#1c69d4] text-white py-3 rounded-lg text-[15px] font-semibold hover:bg-[#3f36b8] hover:shadow-sm hover:shadow-[#1c69d4]/30 active:scale-[0.98] transition-all">
+                            class="flex-1 bg-[#1c69d4] text-white py-3 rounded-lg text-[15px] font-semibold hover:bg-[#1557B0] hover:shadow-sm hover:shadow-[#1c69d4]/30 active:scale-[0.98] transition-all">
                             Simpan
                         </button>
                     </div>

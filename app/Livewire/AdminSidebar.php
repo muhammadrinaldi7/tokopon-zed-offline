@@ -55,8 +55,8 @@ class AdminSidebar extends Component
     }
 
     /**
-     * Single source of truth katalog menu Admin (sidebar, filter cepat, Ctrl+K, & judul topbar).
-     * Seluruh route diverifikasi terhadap routes/web.php pada branch aktif.
+     * Single source of truth katalog menu Admin (5 pilar bisnis).
+     * Dipakai oleh sidebar, filter cepat, Ctrl+K command palette, topbar breadcrumb, & sub-tabs.
      */
     public static function menuCatalog(?User $user = null, int $pendingSalesCount = 0): array
     {
@@ -123,34 +123,61 @@ class AdminSidebar extends Component
 
         $rawSections = [];
 
-        // ─── 1. Utama ─────────────────────────────────────────────────────
-        $utamaItems = [
-            $makeLink('Dashboard', 'admin.dashboard', ['admin.dashboard'], 'home'),
-            $makeLink('Beranda Toko (POS)', 'zoffline', ['zoffline'], 'storefront'),
+        // ─── 1. Ringkasan ─────────────────────────────────────────────────
+        $ringkasanItems = [
+            $makeLink('Dashboard Admin', 'admin.dashboard', ['admin.dashboard'], 'home'),
         ];
+        if ($user->can('view-reporting')) {
+            $ringkasanItems[] = $makeLink('Pusat Laporan', 'admin.reporting.index', ['admin.reporting.*', 'zoffline.reporting*', 'reporting.*'], 'chart-bar');
+        }
+        if ($user->can('manage-settings')) {
+            $ringkasanItems[] = $makeLink('AI Assistant', 'admin.ai-assistant.index', ['admin.ai-assistant.*'], 'sparkles');
+        }
+        $ringkasanItems[] = $makeLink('Beranda POS Hub', 'zoffline', ['zoffline'], 'storefront');
+
+        $rawSections[] = [
+            'label' => 'Ringkasan',
+            'items' => $ringkasanItems,
+        ];
+
+        // ─── 2. Penjualan & Keuangan ──────────────────────────────────────
+        $salesItems = [];
+        if ($user->can('view-pos')) {
+            $salesItems[] = $makeLink('Kasir (POS)', 'zoffline.pos', ['zoffline.pos*'], 'calculator');
+        }
+        if ($user->can('manage-orders')) {
+            $salesItems[] = $makeGroup('orders', 'Pesanan & SO', 'shopping-bag', [
+                $makeLink('Kelola Transaksi', 'admin.orders.management', ['admin.orders.management', 'admin.orders.import-draft']),
+                $makeLink('Pesanan & Tagihan (SO)', 'admin.sales-orders.index', ['admin.sales-orders.*']),
+                $makeLink('Deposit Pelanggan', 'admin.customer-deposits.index', ['admin.customer-deposits.*']),
+                $makeLink('Kendala Pesanan', 'admin.orders.issues', ['admin.orders.issues']),
+                $makeLink('Reset ke Draft', 'admin.orders.reset-to-draft', ['admin.orders.reset-to-draft']),
+            ]);
+        }
         if ($user->can('manage-promos')) {
-            $utamaItems[] = $makeLink('Promo & Voucher', 'admin.promos.index', ['admin.promos.*'], 'tag');
-            $utamaItems[] = $makeLink('Promo Internal Diskon', 'admin.manual-discount.index', ['admin.manual-discount.*'], 'currency');
+            $salesItems[] = $makeGroup('promos', 'Promo & Diskon', 'tag', [
+                $makeLink('Promo & Voucher', 'admin.promos.index', ['admin.promos.*']),
+                $makeLink('Promo Internal Diskon', 'admin.manual-discount.index', ['admin.manual-discount.*']),
+            ]);
+        }
+        if ($user->can('manage-orders') || $user->hasRole('superadmin')) {
+            $financeChildren = [];
+            if ($user->can('manage-orders')) {
+                $financeChildren[] = $makeLink('Proses Pembelian', 'zoffline.sell-phone', ['zoffline.sell-phone']);
+                $financeChildren[] = $makeLink('Proses Garansi / Retur', 'admin.finance.warranty-return', ['admin.finance.warranty-return*']);
+            }
+            if ($user->hasRole('superadmin')) {
+                $financeChildren[] = $makeLink('Margin & Saldo Merek', 'admin.brand-capital.settings', ['admin.brand-capital.settings']);
+            }
+            $salesItems[] = $makeGroup('finance', 'Finance & Modal', 'currency', $financeChildren);
         }
         $rawSections[] = [
-            'label' => 'Utama',
-            'items' => $utamaItems,
+            'label' => 'Penjualan & Keuangan',
+            'items' => array_values(array_filter($salesItems)),
         ];
 
-        // ─── 2. Toko & Katalog ────────────────────────────────────────────
-        $tokoItems = [];
-        if ($user->can('view-pos')) {
-            $tokoItems[] = $makeLink('Kasir (POS)', 'zoffline.pos', ['zoffline.pos*'], 'calculator');
-        }
-        if ($user->can('view-stock')) {
-            $tokoItems[] = $makeLink('Cek Stock', 'zoffline.cek-stock', ['zoffline.cek-stock'], 'doc-search');
-            $tokoItems[] = $makeLink('Pemakaian Inventaris', 'zoffline.pemakaian-inventaris', ['zoffline.pemakaian-inventaris', 'admin.adjustment.*'], 'cube');
-        }
-        if ($user->canAny(['view-pos', 'view-stock'])) {
-            $tokoItems[] = $makeLink('Stock Opname', 'zoffline.stock-opname.index', ['zoffline.stock-opname.*'], 'clipboard-check');
-        }
-        $tokoItems[] = $makeLink('Device Passport', 'zoffline.device-passport', ['zoffline.device-passport', 'admin.qc.device-passport'], 'passport');
-
+        // ─── 3. Katalog & Inventaris ──────────────────────────────────────
+        $catalogItems = [];
         if ($user->can('view-catalog-menu')) {
             $catalogChildren = [];
             if ($user->can('manage-new-catalog')) {
@@ -168,63 +195,44 @@ class AdminSidebar extends Component
             if ($user->can('view-warehouse-stocks')) {
                 $catalogChildren[] = $makeLink('Stok Gudang', 'admin.warehouse-stocks', ['admin.warehouse-stocks']);
             }
-            $tokoItems[] = $makeGroup('catalog', 'Katalog Pusat', 'cube', $catalogChildren);
+            $catalogItems[] = $makeGroup('catalog', 'Katalog Pusat', 'cube', $catalogChildren);
         }
+
+        $inventoryChildren = [];
+        if ($user->can('view-stock')) {
+            $inventoryChildren[] = $makeLink('Cek Stock', 'zoffline.cek-stock', ['zoffline.cek-stock']);
+            $inventoryChildren[] = $makeLink('Pemakaian Inventaris', 'zoffline.pemakaian-inventaris', ['zoffline.pemakaian-inventaris', 'admin.adjustment.*']);
+        }
+        if ($user->canAny(['view-pos', 'view-stock'])) {
+            $inventoryChildren[] = $makeLink('Stock Opname', 'zoffline.stock-opname.index', ['zoffline.stock-opname.*']);
+        }
+        $inventoryChildren[] = $makeLink('Device Passport', 'zoffline.device-passport', ['zoffline.device-passport', 'admin.qc.device-passport']);
+        $catalogItems[] = $makeGroup('inventory', 'Inventaris & Opname', 'clipboard-check', $inventoryChildren);
+
         $rawSections[] = [
-            'label' => 'Toko & Katalog',
-            'items' => array_values(array_filter($tokoItems)),
+            'label' => 'Katalog & Inventaris',
+            'items' => array_values(array_filter($catalogItems)),
         ];
 
-        // ─── 3. Transaksi & Accurate ──────────────────────────────────────
-        $trxItems = [];
-        if ($user->can('manage-orders')) {
-            $trxItems[] = $makeLink('Kelola Transaksi', 'admin.orders.management', ['admin.orders.management'], 'shopping-bag');
-            $trxItems[] = $makeLink('Pesanan & Tagihan (SO)', 'admin.sales-orders.index', ['admin.sales-orders.*'], 'document-text');
-            $trxItems[] = $makeLink('Deposit Pelanggan', 'admin.customer-deposits.index', ['admin.customer-deposits.*'], 'currency');
-            $trxItems[] = $makeLink('Kendala Pesanan', 'admin.orders.issues', ['admin.orders.issues'], 'chat-alert');
-            $trxItems[] = $makeLink('Reset ke Draft', 'admin.orders.reset-to-draft', ['admin.orders.reset-to-draft'], 'reply');
-
-            $trxItems[] = $makeGroup('accurate', 'Integrasi Accurate', 'arrows-switch', [
-                $makeLink('Faktur Penjualan', 'admin.accurate.sales-invoices', ['admin.accurate.sales-invoices'], 'dot', ['tag' => 'SI', 'tagTone' => 'blue']),
-                $makeLink('Faktur Pembelian', 'admin.accurate.purchase-invoices', ['admin.accurate.purchase-invoices'], 'dot', ['tag' => 'PI', 'tagTone' => 'amber']),
-                $makeLink('Kendali Dokumen', 'admin.accurate.document-control', ['admin.accurate.document-control'], 'dot', ['tag' => '2-Arah', 'tagTone' => 'purple']),
-                $makeLink('Log & Antrean', 'admin.accurate.sales-sync-logs', ['admin.accurate.sales-sync-logs'], 'dot', ['badge' => $pendingBadge, 'badgeTone' => 'amber']),
-                $makeLink('Sync Issues', 'admin.accurate.sync-issues', ['admin.accurate.sync-issues']),
-                $makeLink('Audit SN & HPP', 'admin.accurate-sync-sn', ['admin.accurate-sync-sn']),
-                $makeLink('Katalog Produk Accurate', 'admin.accurate-products', ['admin.accurate-products']),
-                $makeLink('Pelanggan Accurate', 'admin.accurate-customers', ['admin.accurate-customers']),
-            ], [
-                'badge' => $pendingBadge,
-                'badgeTone' => 'amber',
-            ]);
-
-            $trxItems[] = $makeGroup('finance', 'Finance Dashboard', 'currency', [
-                $makeLink('Proses Pembelian', 'zoffline.sell-phone', ['zoffline.sell-phone']),
-                $makeLink('Proses Garansi / Retur', 'admin.finance.warranty-return', ['admin.finance.warranty-return*']),
-            ]);
-        }
-        $rawSections[] = [
-            'label' => 'Transaksi & Accurate',
-            'items' => array_values(array_filter($trxItems)),
-        ];
-
-        // ─── 4. Buyback, Garansi & QC ─────────────────────────────────────
+        // ─── 4. Layanan & Purna Jual ──────────────────────────────────────
         $afterSalesItems = [];
-        if ($user->can('manage-trade-in')) {
-            $afterSalesItems[] = $makeLink('Pembelian HP', 'admin.sell-phones.index', ['admin.sell-phones.index', 'admin.sell-phones.show'], 'currency');
-            $afterSalesItems[] = $makeLink('Kendala Penjualan HP', 'admin.sell-phones.issues', ['admin.sell-phones.issues'], 'alert');
-        }
-        if ($user->can('manage-buyback')) {
-            $buybackChildren = [
-                $makeLink('Daftar Harga Beli Dasar', 'admin.buyback.index', ['admin.buyback.index']),
-                $makeLink('Perangkat Tertaut', 'admin.buyback.mapped-devices', ['admin.buyback.mapped-devices*', 'admin.buyback.create']),
-                $makeLink('Aturan Harga Beli', 'admin.buyback.tiers', ['admin.buyback.tiers']),
-            ];
-            if ($user->can('sell-phone')) {
-                $buybackChildren[] = $makeLink('Estimasi Harga Beli', 'zoffline.estimasi-harga-beli', ['zoffline.estimasi-harga-beli']);
+        if ($user->canAny(['manage-trade-in', 'manage-buyback'])) {
+            $buybackChildren = [];
+            if ($user->can('manage-trade-in')) {
+                $buybackChildren[] = $makeLink('Pembelian HP', 'admin.sell-phones.index', ['admin.sell-phones.index', 'admin.sell-phones.show']);
+                $buybackChildren[] = $makeLink('Kendala Penjualan HP', 'admin.sell-phones.issues', ['admin.sell-phones.issues']);
             }
-            $afterSalesItems[] = $makeGroup('buyback', 'Master Harga Buyback', 'document-text', $buybackChildren);
+            if ($user->can('manage-buyback')) {
+                $buybackChildren[] = $makeLink('Harga Beli Dasar', 'admin.buyback.index', ['admin.buyback.index']);
+                $buybackChildren[] = $makeLink('Perangkat Tertaut', 'admin.buyback.mapped-devices', ['admin.buyback.mapped-devices*', 'admin.buyback.create']);
+                $buybackChildren[] = $makeLink('Aturan Harga Beli', 'admin.buyback.tiers', ['admin.buyback.tiers']);
+                if ($user->can('sell-phone')) {
+                    $buybackChildren[] = $makeLink('Estimasi Harga Beli', 'zoffline.estimasi-harga-beli', ['zoffline.estimasi-harga-beli']);
+                }
+            }
+            $afterSalesItems[] = $makeGroup('buyback', 'Buyback & Pembelian HP', 'document-text', $buybackChildren);
         }
+
         if ($user->canAny(['manage-orders', 'manage-settings'])) {
             $warrantyChildren = [
                 $makeLink('Kebijakan Garansi', 'admin.warranty.policies', ['admin.warranty.policies']),
@@ -235,33 +243,41 @@ class AdminSidebar extends Component
             }
             $afterSalesItems[] = $makeGroup('warranty', 'Garansi & Klaim', 'shield-check', $warrantyChildren);
         }
+
         if ($user->canAny(['manage-qc-templates', 'manage-qc-inspections'])) {
             $qcChildren = [];
-            if ($user->can('manage-qc-templates')) {
-                $qcChildren[] = $makeLink('Templates QC', 'admin.qc.templates', ['admin.qc.templates']);
-            }
             if ($user->can('manage-qc-inspections')) {
                 $qcChildren[] = $makeLink('Pemeriksaan Perangkat', 'admin.qc.device-search', ['admin.qc.device-search', 'admin.qc.inspect']);
             }
+            if ($user->can('manage-qc-templates')) {
+                $qcChildren[] = $makeLink('Templates QC', 'admin.qc.templates', ['admin.qc.templates']);
+            }
             $afterSalesItems[] = $makeGroup('qc', 'QC & Inspeksi', 'clipboard-list', $qcChildren);
         }
+
         $rawSections[] = [
-            'label' => 'Buyback, Garansi & QC',
+            'label' => 'Layanan & Purna Jual',
             'items' => array_values(array_filter($afterSalesItems)),
         ];
 
-        // ─── 5. Laporan ───────────────────────────────────────────────────
-        $reportItems = [];
-        if ($user->can('view-reporting')) {
-            $reportItems[] = $makeLink('Pusat Laporan', 'zoffline.reporting', ['zoffline.reporting*', 'reporting.*'], 'chart-bar');
-        }
-        $rawSections[] = [
-            'label' => 'Laporan',
-            'items' => $reportItems,
-        ];
-
-        // ─── 6. Administrator & Sistem ────────────────────────────────────
+        // ─── 5. ERP & Sistem ──────────────────────────────────────────────
         $sysItems = [];
+        if ($user->can('manage-orders')) {
+            $sysItems[] = $makeGroup('accurate', 'Integrasi Accurate', 'arrows-switch', [
+                $makeLink('Faktur Penjualan', 'admin.accurate.sales-invoices', ['admin.accurate.sales-invoices'], 'dot', ['tag' => 'SI', 'tagTone' => 'blue']),
+                $makeLink('Faktur Pembelian', 'admin.accurate.purchase-invoices', ['admin.accurate.purchase-invoices'], 'dot', ['tag' => 'PI', 'tagTone' => 'amber']),
+                $makeLink('Kendali Dokumen', 'admin.accurate.document-control', ['admin.accurate.document-control'], 'dot', ['tag' => '2-Arah', 'tagTone' => 'purple']),
+                $makeLink('Log & Antrean', 'admin.accurate.sales-sync-logs', ['admin.accurate.sales-sync-logs'], 'dot', ['badge' => $pendingBadge, 'badgeTone' => 'amber']),
+                $makeLink('Sync Issues', 'admin.accurate.sync-issues', ['admin.accurate.sync-issues']),
+                $makeLink('Audit SN & HPP', 'admin.accurate-sync-sn', ['admin.accurate-sync-sn']),
+                $makeLink('Produk Accurate', 'admin.accurate-products', ['admin.accurate-products']),
+                $makeLink('Pelanggan Accurate', 'admin.accurate-customers', ['admin.accurate-customers']),
+            ], [
+                'badge' => $pendingBadge,
+                'badgeTone' => 'amber',
+            ]);
+        }
+
         if ($user->can('manage-users')) {
             $sysItems[] = $makeLink('Persetujuan Transaksi', 'admin.approvals.index', ['admin.approvals.*'], 'check-circle');
             $sysItems[] = $makeGroup('users', 'Pengguna & Akses', 'users', [
@@ -273,8 +289,8 @@ class AdminSidebar extends Component
                 $makeLink('Kelola Role & Akses', 'admin.roles', ['admin.roles']),
             ]);
         }
+
         if ($user->can('manage-settings')) {
-            $sysItems[] = $makeLink('AI Assistant', 'admin.ai-assistant.index', ['admin.ai-assistant.*'], 'sparkles');
             $sysItems[] = $makeGroup('settings', 'Pengaturan Sistem', 'cog', [
                 $makeLink('Unit Usaha', 'admin.settings.business-units', ['admin.settings.business-units']),
                 $makeLink('Pengaturan Gudang', 'admin.settings.warehouse', ['admin.settings.warehouse']),
@@ -286,11 +302,9 @@ class AdminSidebar extends Component
                 $makeLink('System Reset', 'admin.settings.system-reset', ['admin.settings.system-reset'], 'dot', ['danger' => true]),
             ]);
         }
-        if ($user->hasRole('superadmin')) {
-            $sysItems[] = $makeLink('Margin & Saldo Merek', 'admin.brand-capital.settings', ['admin.brand-capital.settings'], 'currency');
-        }
+
         $rawSections[] = [
-            'label' => 'Administrator & Sistem',
+            'label' => 'ERP & Sistem',
             'items' => array_values(array_filter($sysItems)),
         ];
 
@@ -301,9 +315,9 @@ class AdminSidebar extends Component
     }
 
     /**
-     * Resolusi judul halaman & kategori aktif untuk breadcrumb sticky topbar.
+     * Resolusi judul halaman, breadcrumb kategori, & horizontal sub-tabs modul aktif.
      *
-     * @return array{title: string, section: string}
+     * @return array{title: string, section: string, subTabs: array}
      */
     public static function resolvePageContext(?string $explicitTitle = null): array
     {
@@ -319,6 +333,7 @@ class AdminSidebar extends Component
 
         $matchedLabel = null;
         $matchedGroupLabel = null;
+        $subTabs = [];
 
         try {
             $groups = self::menuCatalog(Auth::user());
@@ -334,6 +349,9 @@ class AdminSidebar extends Component
                             if (!empty($child['active'])) {
                                 $matchedLabel = $child['label'];
                                 $matchedGroupLabel = $item['label'];
+                                if (count($item['children']) > 1) {
+                                    $subTabs = $item['children'];
+                                }
                                 break 3;
                             }
                         }
@@ -347,6 +365,7 @@ class AdminSidebar extends Component
         return [
             'title' => $cleanExplicit ?: $matchedLabel ?: 'Dashboard Admin',
             'section' => $matchedGroupLabel ?: 'Admin Panel',
+            'subTabs' => $subTabs,
         ];
     }
 

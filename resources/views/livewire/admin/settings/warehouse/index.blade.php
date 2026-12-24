@@ -128,7 +128,7 @@
                                 </div>
                             </td>
                             {{-- <td class="px-6 py-4 text-right">
-                                <a wire:navigate class="text-[#1c69d4] hover:text-[#3f36b8] font-semibold text-sm">
+                                <a wire:navigate class="text-[#1c69d4] hover:text-[#1557B0] font-semibold text-sm">
                                     Detail →
                                 </a>
                             </td> --}}

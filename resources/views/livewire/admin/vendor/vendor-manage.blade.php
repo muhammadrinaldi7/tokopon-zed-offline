@@ -29,7 +29,7 @@
         </div>
         <div class="flex items-center gap-3">
             <select wire:model.live="filterBusinessUnitId"
-                class="w-full md:w-48 bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all cursor-pointer">
+                class="w-full md:w-48 bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all cursor-pointer">
                 <option value="">Semua Unit Usaha</option>
                 @foreach ($businessUnits as $bu)
                     <option value="{{ $bu->id }}">{{ $bu->name }}</option>
@@ -37,10 +37,10 @@
             </select>
             
             <input type="text" wire:model.live.debounce.300ms="search" placeholder="Cari nama, kode, email, atau telepon..."
-                class="w-full md:w-72 bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all">
+                class="w-full md:w-72 bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all">
 
             <button wire:click="syncVendors" wire:loading.attr="disabled"
-                class="flex items-center gap-2 bg-[#4E44DB] text-white px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-[#3c34af] transition-all shadow-md shadow-[#4E44DB]/20 shrink-0 disabled:opacity-50">
+                class="flex items-center gap-2 bg-[#1c69d4] text-white px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-[#1557B0] transition-all shadow-md shadow-[#1c69d4]/20 shrink-0 disabled:opacity-50">
                 <svg wire:loading.class="animate-spin" class="w-4 h-4" fill="none" viewBox="0 0 24 24"
                     stroke="currentColor" stroke-width="2.5">
                     <path stroke-linecap="round" stroke-linejoin="round"
@@ -69,7 +69,7 @@
                         <tr class="hover:bg-gray-50/50 transition-colors" wire:key="vendor-{{ $vendor->id }}">
                             <td class="px-6 py-4 font-medium text-gray-900 flex items-center gap-3">
                                 <div
-                                    class="w-8 h-8 rounded-full bg-linear-to-br from-[#4E44DB] to-[#766bf2] text-white flex items-center justify-center font-bold text-xs shrink-0">
+                                    class="w-8 h-8 rounded-full bg-linear-to-br from-[#1c69d4] to-[#766bf2] text-white flex items-center justify-center font-bold text-xs shrink-0">
                                     {{ strtoupper(substr($vendor->vendor_name, 0, 2)) }}
                                 </div>
                                 <div>

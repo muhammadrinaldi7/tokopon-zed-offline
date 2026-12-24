@@ -1,6 +1,6 @@
 <div class="p-8">
     <div
-        class="bg-linear-to-r from-[#4E44DB] via-[#6355F6] to-[#766bf2] rounded-4xl p-8 text-white mb-8 shadow-xl shadow-[#4E44DB]/15 relative overflow-hidden">
+        class="bg-linear-to-r from-[#1c69d4] via-[#2574e0] to-[#1557B0] rounded-4xl p-8 text-white mb-8 shadow-xl shadow-[#1c69d4]/15 relative overflow-hidden">
         <div class="absolute -right-10 -bottom-10 w-44 h-44 bg-white/5 rounded-full blur-2xl"></div>
         <div class="absolute -left-10 -top-10 w-44 h-44 bg-white/5 rounded-full blur-2xl"></div>
         <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -24,12 +24,12 @@
         <div class="relative z-10 mt-6 pt-6 border-t border-white/15 flex flex-wrap items-center gap-2">
             <span class="text-xs font-bold uppercase tracking-wider text-indigo-200 mr-2">Cakupan Unit Bisnis:</span>
             <button type="button" wire:click="setBusinessUnit(null)"
-                class="px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer {{ is_null($this->businessUnitId) ? 'bg-white text-[#4E44DB] shadow-md shadow-black/10 scale-105' : 'bg-white/10 text-white hover:bg-white/20' }}">
+                class="px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer {{ is_null($this->businessUnitId) ? 'bg-white text-[#1c69d4] shadow-md shadow-black/10 scale-105' : 'bg-white/10 text-white hover:bg-white/20' }}">
                 🌐 Global Default (Semua Unit)
             </button>
             @foreach($this->businessUnits as $bu)
                 <button type="button" wire:click="setBusinessUnit({{ $bu->id }})"
-                    class="px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer {{ $this->businessUnitId == $bu->id ? 'bg-white text-[#4E44DB] shadow-md shadow-black/10 scale-105' : 'bg-white/10 text-white hover:bg-white/20' }}">
+                    class="px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer {{ $this->businessUnitId == $bu->id ? 'bg-white text-[#1c69d4] shadow-md shadow-black/10 scale-105' : 'bg-white/10 text-white hover:bg-white/20' }}">
                     🏢 Unit {{ $bu->id }}: {{ $bu->name }}
                 </button>
             @endforeach
@@ -75,7 +75,7 @@
                         <label class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Role Penyetuju
                             (Level {{ $rule['level'] }})</label>
                         <select wire:model="rules.{{ $index }}.role_id"
-                            class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2 text-sm font-semibold focus:border-[#4E44DB] focus:ring-0 transition-all cursor-pointer">
+                            class="w-full bg-white border border-gray-200 rounded-xl px-4 py-2 text-sm font-semibold focus:border-[#1c69d4] focus:ring-0 transition-all cursor-pointer">
                             <option value="">-- Pilih Role --</option>
                             @foreach ($this->roles as $role)
                                 <option value="{{ $role->id }}">{{ strtoupper($role->name) }}</option>
@@ -91,7 +91,7 @@
                     <div class="w-full md:w-44 space-y-1">
                         <label class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Min. Nominal (Rp)</label>
                         <input type="number" step="1000" wire:model="rules.{{ $index }}.min_amount"
-                            class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold focus:border-[#4E44DB] focus:ring-0 transition-all"
+                            class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold focus:border-[#1c69d4] focus:ring-0 transition-all"
                             placeholder="0 (Semua)">
                     </div>
 
@@ -99,7 +99,7 @@
                     <div class="w-full md:w-44 space-y-1">
                         <label class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Maks. Nominal (Rp)</label>
                         <input type="number" step="1000" wire:model="rules.{{ $index }}.max_amount"
-                            class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold focus:border-[#4E44DB] focus:ring-0 transition-all"
+                            class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold focus:border-[#1c69d4] focus:ring-0 transition-all"
                             placeholder="Tanpa Batas">
                     </div>
                     @endif
@@ -136,7 +136,7 @@
 
         <div class="border-t border-gray-100 mt-8 pt-6 flex justify-end">
             <button wire:click="save"
-                class="bg-[#4E44DB] hover:bg-indigo-700 text-white font-bold px-8 py-3 rounded-2xl transition-all shadow-md shadow-indigo-500/15 cursor-pointer flex items-center gap-2">
+                class="bg-[#1c69d4] hover:bg-indigo-700 text-white font-bold px-8 py-3 rounded-2xl transition-all shadow-md shadow-indigo-500/15 cursor-pointer flex items-center gap-2">
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                         d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />

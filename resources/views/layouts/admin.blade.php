@@ -27,8 +27,10 @@
         <div class="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
             <x-admin.topbar :title="$title ?? null" />
 
-            <main class="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:px-8 lg:py-6 scroll-smooth">
-                {{ $slot }}
+            <main class="admin-workspace flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:px-8 lg:py-6 scroll-smooth">
+                <div class="admin-page-container mx-auto w-full max-w-[1440px]">
+                    {{ $slot }}
+                </div>
             </main>
         </div>
     </div>

@@ -73,7 +73,7 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 text-right">
-                                <a href="{{ route('admin.trade-ins.show', $item) }}" wire:navigate class="text-[#1c69d4] hover:text-[#3f36b8] font-semibold text-sm">
+                                <a href="{{ route('admin.trade-ins.show', $item) }}" wire:navigate class="text-[#1c69d4] hover:text-[#1557B0] font-semibold text-sm">
                                     {{ $item->status === 'PENDING' ? 'Taksir Sekarang' : 'Detail' }} →
                                 </a>
                             </td>

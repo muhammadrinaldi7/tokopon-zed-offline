@@ -85,7 +85,7 @@
 
                     <div class="pt-4 flex gap-3">
                         <button type="button" wire:click="$set('showModal', false)" class="flex-1 bg-gray-100/50 hover:bg-gray-200/70 text-gray-700 py-3 rounded-lg text-[15px] font-semibold transition-all">Batal</button>
-                        <button type="submit" class="flex-1 bg-[#1c69d4] text-white py-3 rounded-lg text-[15px] font-semibold hover:bg-[#3f36b8] hover:shadow-sm hover:shadow-[#1c69d4]/30 active:scale-[0.98] transition-all">
+                        <button type="submit" class="flex-1 bg-[#1c69d4] text-white py-3 rounded-lg text-[15px] font-semibold hover:bg-[#1557B0] hover:shadow-sm hover:shadow-[#1c69d4]/30 active:scale-[0.98] transition-all">
                             {{ $isEditing ? 'Simpan Perubahan' : 'Buat Kategori' }}
                         </button>
                     </div>

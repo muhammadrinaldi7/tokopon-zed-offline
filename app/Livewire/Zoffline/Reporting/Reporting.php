@@ -3,9 +3,7 @@
 namespace App\Livewire\Zoffline\Reporting;
 
 use Livewire\Component;
-use Livewire\Attributes\Layout;
 
-#[Layout('layouts.z')]
 class Reporting extends Component
 {
     public function navigateToSales()
@@ -130,6 +128,9 @@ class Reporting extends Component
 
     public function render()
     {
-        return view('livewire.zoffline.reporting.reporting');
+        $layout = request()->routeIs('admin.*') ? 'layouts.admin' : 'layouts.z';
+
+        return view('livewire.zoffline.reporting.reporting')
+            ->layout($layout, ['title' => 'Pusat Laporan']);
     }
 }

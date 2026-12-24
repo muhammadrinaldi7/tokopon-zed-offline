@@ -5,7 +5,7 @@
             <p class="text-sm text-gray-500 mt-1">Atur opsi diskon preset yang bisa dipilih kasir secara instan.</p>
         </div>
         <a href="{{ route('admin.manual-discount.create') }}" wire:navigate
-            class="bg-[#4E44DB] hover:bg-[#3d35b3] text-white px-4 py-2.5 rounded-xl text-sm font-medium transition-colors flex items-center gap-2">
+            class="bg-[#1c69d4] hover:bg-[#3d35b3] text-white px-4 py-2.5 rounded-xl text-sm font-medium transition-colors flex items-center gap-2">
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
             </svg>
@@ -26,7 +26,7 @@
         <div class="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
             <div class="relative w-64">
                 <input type="text" wire:model.live.debounce.300ms="search" placeholder="Cari nominal atau brand..."
-                    class="w-full pl-10 pr-4 py-2 bg-white border border-gray-200 rounded-xl text-sm focus:border-[#4E44DB] focus:ring-[#4E44DB] transition-shadow">
+                    class="w-full pl-10 pr-4 py-2 bg-white border border-gray-200 rounded-xl text-sm focus:border-[#1c69d4] focus:ring-[#1c69d4] transition-shadow">
                 <svg class="w-4 h-4 text-gray-400 absolute left-3.5 top-3" fill="none" viewBox="0 0 24 24"
                     stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -48,7 +48,7 @@
                 <tbody class="divide-y divide-gray-100">
                     @forelse ($presets as $preset)
                         <tr class="hover:bg-gray-50/50 transition-colors">
-                            <td class="px-6 py-4 font-semibold text-[#4E44DB]">
+                            <td class="px-6 py-4 font-semibold text-[#1c69d4]">
                                 Rp {{ number_format($preset->amount, 0, ',', '.') }}
                             </td>
                             <td class="px-6 py-4 text-gray-600">
@@ -63,14 +63,14 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 text-center">
-                                <button wire:click="toggleActive({{ $preset->id }})" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-[#4E44DB] focus:ring-offset-2 {{ $preset->is_active ? 'bg-[#4E44DB]' : 'bg-gray-200' }}" role="switch" aria-checked="false">
+                                <button wire:click="toggleActive({{ $preset->id }})" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-[#1c69d4] focus:ring-offset-2 {{ $preset->is_active ? 'bg-[#1c69d4]' : 'bg-gray-200' }}" role="switch" aria-checked="false">
                                     <span aria-hidden="true" class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out {{ $preset->is_active ? 'translate-x-4' : 'translate-x-0' }}"></span>
                                 </button>
                             </td>
                             <td class="px-6 py-4 text-right">
                                 <div class="flex items-center justify-end gap-2">
                                     <a href="{{ route('admin.manual-discount.edit', $preset->id) }}" wire:navigate
-                                        class="p-2 text-gray-400 hover:text-[#4E44DB] hover:bg-indigo-50 rounded-lg transition-colors"
+                                        class="p-2 text-gray-400 hover:text-[#1c69d4] hover:bg-indigo-50 rounded-lg transition-colors"
                                         title="Edit">
                                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"

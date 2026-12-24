@@ -23,7 +23,7 @@
                         <!-- Info User -->
                         <div class="p-4 bg-gray-50 rounded-2xl flex items-center gap-4 border border-gray-100">
                             <div
-                                class="w-10 h-10 rounded-full bg-gradient-to-br from-[#4E44DB] to-[#766bf2] text-white flex items-center justify-center font-bold text-sm shrink-0">
+                                class="w-10 h-10 rounded-full bg-gradient-to-br from-[#1c69d4] to-[#766bf2] text-white flex items-center justify-center font-bold text-sm shrink-0">
                                 {{ strtoupper(substr($name, 0, 2)) }}
                             </div>
                             <div>
@@ -36,7 +36,7 @@
                         <div class="space-y-1">
                             <label class="block text-sm font-semibold text-gray-700">Pilih Cabang (Branch)</label>
                             <select wire:model="branch_id"
-                                class="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all">
+                                class="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all">
                                 <option value="">-- Tidak ditempatkan di cabang --</option>
                                 @foreach ($branches as $branch)
                                     <option value="{{ $branch->id }}">{{ $branch->name }}</option>
@@ -48,7 +48,7 @@
                         <div class="space-y-1">
                             <label class="block text-sm font-semibold text-gray-700">Pilih Gudang (Warehouse)</label>
                             <select wire:model="warehouse_id"
-                                class="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all">
+                                class="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all">
                                 <option value="">-- Tidak ditempatkan di gudang --</option>
                                 @foreach ($warehouses as $warehouse)
                                     <option value="{{ $warehouse->id }}">{{ $warehouse->name }}</option>
@@ -63,7 +63,7 @@
                             Batal
                         </button>
                         <button type="submit"
-                            class="px-5 py-2.5 text-sm font-bold text-white bg-[#4E44DB] rounded-xl hover:bg-[#3c34af] shadow-md shadow-[#4E44DB]/20 transition-all flex items-center gap-2 cursor-pointer">
+                            class="px-5 py-2.5 text-sm font-bold text-white bg-[#1c69d4] rounded-xl hover:bg-[#1557B0] shadow-md shadow-[#1c69d4]/20 transition-all flex items-center gap-2 cursor-pointer">
                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"
                                 stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />

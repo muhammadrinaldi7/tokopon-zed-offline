@@ -45,7 +45,7 @@
             {{-- Actions --}}
             <div class="pt-6 border-t border-gray-100 flex justify-end">
                 <button type="submit"
-                    class="bg-[#1c69d4] text-white px-8 py-3.5 rounded-lg font-bold hover:bg-[#3f36b8] transition shadow-sm shadow-[#1c69d4]/25 flex items-center gap-2"
+                    class="bg-[#1c69d4] text-white px-8 py-3.5 rounded-lg font-bold hover:bg-[#1557B0] transition shadow-sm shadow-[#1c69d4]/25 flex items-center gap-2"
                     wire:loading.attr="disabled">
                     <span wire:loading.remove wire:target="save">Simpan Pengaturan</span>
                     <span wire:loading wire:target="save" class="flex items-center gap-2">

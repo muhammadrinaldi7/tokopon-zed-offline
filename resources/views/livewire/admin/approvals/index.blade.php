@@ -372,7 +372,7 @@
                 </div>
                 @elseif($confirmingRequestType === 'STOCK_OPNAME_REPORT')
                 <div class="w-16 h-16 rounded-full bg-blue-100 flex items-center justify-center mx-auto mb-4 border-4 border-blue-50">
-                    <svg class="w-8 h-8 text-[#4E44DB]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg class="w-8 h-8 text-[#1c69d4]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
                 </div>
@@ -423,7 +423,7 @@
                         Batal
                     </button>
                     @if($confirmingRequestType === 'STOCK_OPNAME_REPORT')
-                    <button wire:click="executeApprove" type="button" class="px-5 py-2.5 text-sm font-bold text-white bg-[#4E44DB] rounded-xl hover:bg-[#3d34b3] focus:ring-4 focus:ring-blue-300 transition-colors shadow-md shadow-blue-500/20 cursor-pointer">
+                    <button wire:click="executeApprove" type="button" class="px-5 py-2.5 text-sm font-bold text-white bg-[#1c69d4] rounded-xl hover:bg-[#3d34b3] focus:ring-4 focus:ring-blue-300 transition-colors shadow-md shadow-blue-500/20 cursor-pointer">
                         Sahkan Laporan Opname
                     </button>
                     @elseif($confirmingRequestType === 'WARRANTY_EXTENSION')

@@ -268,10 +268,10 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
 
                 @foreach ($roles as $role)
                     <button wire:click="selectRole({{ $role->id }})"
-                        class="w-full text-left px-4 py-3.5 rounded-2xl border transition-all flex items-center justify-between group {{ $selectedRoleId == $role->id ? 'bg-[#4E44DB] border-[#4E44DB] shadow-md ring-4 ring-[#4E44DB]/10' : 'bg-white border-gray-200 hover:border-[#4E44DB]/40 hover:shadow-sm' }}">
+                        class="w-full text-left px-4 py-3.5 rounded-2xl border transition-all flex items-center justify-between group {{ $selectedRoleId == $role->id ? 'bg-[#1c69d4] border-[#1c69d4] shadow-md ring-4 ring-[#1c69d4]/10' : 'bg-white border-gray-200 hover:border-[#1c69d4]/40 hover:shadow-sm' }}">
                         <div class="flex items-center gap-3">
                             <div
-                                class="w-10 h-10 rounded-xl flex items-center justify-center transition-colors {{ $selectedRoleId == $role->id ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-600 group-hover:bg-[#4E44DB] group-hover:text-white' }}">
+                                class="w-10 h-10 rounded-xl flex items-center justify-center transition-colors {{ $selectedRoleId == $role->id ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-600 group-hover:bg-[#1c69d4] group-hover:text-white' }}">
                                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
                                     stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round"
@@ -320,7 +320,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
                                     <h2 class="text-xl font-bold text-gray-900 capitalize flex flex-wrap items-center gap-2">
                                         Hak Akses untuk Role:
                                         <span
-                                            class="text-[#4E44DB] px-2.5 py-0.5 bg-indigo-50 rounded-md border border-indigo-100">{{ $activeRole->name }}</span>
+                                            class="text-[#1c69d4] px-2.5 py-0.5 bg-indigo-50 rounded-md border border-indigo-100">{{ $activeRole->name }}</span>
                                     </h2>
                                     <p class="text-sm text-gray-500 mt-1.5">Akses dikelompokkan berdasarkan modul CRM,
                                         Toko Online, POS, Gudang, dan Sistem agar lebih mudah diatur.</p>
@@ -344,7 +344,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
                                             $isActiveSec = $activeSection === $secKey;
                                         @endphp
                                         <button type="button" wire:click="setSection('{{ $secKey }}')"
-                                            class="px-3.5 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer {{ $isActiveSec ? 'bg-[#4E44DB] text-white border-[#4E44DB] shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:border-[#4E44DB]/40 hover:text-gray-900' }}">
+                                            class="px-3.5 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer {{ $isActiveSec ? 'bg-[#1c69d4] text-white border-[#1c69d4] shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:border-[#1c69d4]/40 hover:text-gray-900' }}">
                                             <span>{{ $secMeta['icon'] }}</span>
                                             <span>{{ $secMeta['label'] }}</span>
                                             <span
@@ -365,7 +365,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
                                         </svg>
                                         <input type="text" wire:model.live.debounce.250ms="searchPermission"
                                             placeholder="Cari nama akses, deskripsi, atau kode permission..."
-                                            class="w-full bg-white border border-gray-200 rounded-xl pl-10 pr-4 py-2.5 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all">
+                                            class="w-full bg-white border border-gray-200 rounded-xl pl-10 pr-4 py-2.5 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all">
                                     </div>
 
                                     <div
@@ -405,7 +405,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
                                                                     <h3 class="font-bold text-gray-900 text-sm tracking-wide">
                                                                         {{ $group['title'] }}</h3>
                                                                     <span
-                                                                        class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-[#4E44DB] border border-indigo-100">
+                                                                        class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-[#1c69d4] border border-indigo-100">
                                                                         {{ $group['badge'] }}
                                                                     </span>
                                                                 </div>
@@ -436,7 +436,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
 
                                                         <button type="button"
                                                             wire:click="toggleGroupPermissions('{{ $groupId }}')"
-                                                            class="text-[11px] font-bold px-3 py-1 rounded-lg border transition-all cursor-pointer {{ $allVisibleActive ? 'bg-red-50 text-red-600 border-red-100 hover:bg-red-100' : 'bg-indigo-50 text-[#4E44DB] border-indigo-100 hover:bg-indigo-100' }}">
+                                                            class="text-[11px] font-bold px-3 py-1 rounded-lg border transition-all cursor-pointer {{ $allVisibleActive ? 'bg-red-50 text-red-600 border-red-100 hover:bg-red-100' : 'bg-indigo-50 text-[#1c69d4] border-indigo-100 hover:bg-indigo-100' }}">
                                                             {{ $allVisibleActive ? 'Cabut Semua' : 'Pilih Semua' }}
                                                         </button>
                                                     </div>
@@ -453,7 +453,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
                                                             wire:click="togglePermission('{{ $item['name'] }}')">
                                                             <div class="min-w-0">
                                                                 <p
-                                                                    class="text-sm font-bold text-gray-700 transition-colors {{ $hasPerm ? 'text-[#00bfa5]' : 'group-hover/item:text-[#4E44DB]' }}">
+                                                                    class="text-sm font-bold text-gray-700 transition-colors {{ $hasPerm ? 'text-[#00bfa5]' : 'group-hover/item:text-[#1c69d4]' }}">
                                                                     {{ $item['label'] }}</p>
                                                                 <p class="text-[10px] font-mono text-gray-400 mt-0.5 break-all">
                                                                     {{ $item['name'] }}</p>
@@ -506,7 +506,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
                                         <p class="text-sm text-gray-500 mt-1 max-w-md">Coba ubah kata kunci pencarian,
                                             tab modul, atau filter status aktif di atas.</p>
                                         <button type="button" wire:click="resetPermissionFilters"
-                                            class="mt-4 px-4 py-2 text-xs font-bold text-white bg-[#4E44DB] hover:bg-[#3c34af] rounded-xl transition-colors cursor-pointer">
+                                            class="mt-4 px-4 py-2 text-xs font-bold text-white bg-[#1c69d4] hover:bg-[#1557B0] rounded-xl transition-colors cursor-pointer">
                                             Reset Filter
                                         </button>
                                     </div>
@@ -541,7 +541,7 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
         <div class="bg-white rounded-3xl border border-gray-100 shadow-sm p-8 flex flex-col justify-between">
             <div>
                 <div
-                    class="w-14 h-14 bg-indigo-50 border border-indigo-100 rounded-2xl flex items-center justify-center text-[#4E44DB] mb-6">
+                    class="w-14 h-14 bg-indigo-50 border border-indigo-100 rounded-2xl flex items-center justify-center text-[#1c69d4] mb-6">
                     <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round"
                             d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
@@ -558,13 +558,13 @@ new #[Layout('layouts.admin', ['title' => 'Kelola Role & Akses - Syihab Store'])
                     <label class="block text-sm font-bold text-gray-700 mb-2">Nama Role</label>
                     <input type="text" wire:model="newRoleName"
                         placeholder="Ketik nama role huruf kecil (misal: kurir)..." required
-                        class="w-full bg-gray-50 border border-gray-200 rounded-xl px-5 py-4 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4E44DB]/20 focus:border-[#4E44DB] transition-all">
+                        class="w-full bg-gray-50 border border-gray-200 rounded-xl px-5 py-4 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1c69d4]/20 focus:border-[#1c69d4] transition-all">
                     @error('newRoleName')
                         <span class="text-red-500 text-xs mt-2 block font-bold">{{ $message }}</span>
                     @enderror
                 </div>
                 <button type="submit"
-                    class="w-full px-5 py-4 text-sm font-bold text-white bg-[#4E44DB] rounded-xl hover:bg-[#3c34af] shadow-lg shadow-[#4E44DB]/20 transition-all flex items-center justify-center gap-2 cursor-pointer border border-[#4E44DB]">
+                    class="w-full px-5 py-4 text-sm font-bold text-white bg-[#1c69d4] rounded-xl hover:bg-[#1557B0] shadow-lg shadow-[#1c69d4]/20 transition-all flex items-center justify-center gap-2 cursor-pointer border border-[#1c69d4]">
                     <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"
                         stroke-width="2.5">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />

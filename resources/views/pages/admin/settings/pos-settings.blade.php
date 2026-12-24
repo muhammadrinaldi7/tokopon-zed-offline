@@ -103,7 +103,7 @@ class extends Component {
 
 <div>
     {{-- Banner --}}
-    <div class="bg-linear-to-r from-[#4E44DB] via-[#6355F6] to-[#766bf2] rounded-4xl p-8 text-white mb-8 shadow-xl shadow-[#4E44DB]/15 relative overflow-hidden">
+    <div class="bg-linear-to-r from-[#1c69d4] via-[#2574e0] to-[#1557B0] rounded-4xl p-8 text-white mb-8 shadow-xl shadow-[#1c69d4]/15 relative overflow-hidden">
         <div class="absolute -right-10 -bottom-10 w-44 h-44 bg-white/5 rounded-full blur-2xl"></div>
         <div class="absolute -left-10 -top-10 w-44 h-44 bg-white/5 rounded-full blur-2xl"></div>
         <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -124,17 +124,17 @@ class extends Component {
     {{-- Tabs --}}
     <div class="flex border-b border-gray-100 mb-8 gap-2">
         <button wire:click="$set('activeTab', 'staff')" 
-            class="px-6 py-3 font-bold text-sm transition-all relative cursor-pointer {{ $activeTab === 'staff' ? 'text-[#4E44DB]' : 'text-gray-400 hover:text-gray-600' }}">
+            class="px-6 py-3 font-bold text-sm transition-all relative cursor-pointer {{ $activeTab === 'staff' ? 'text-[#1c69d4]' : 'text-gray-400 hover:text-gray-600' }}">
             Pemetaan Gudang & Cabang Staff
             @if ($activeTab === 'staff')
-                <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-[#4E44DB] rounded-t-full"></div>
+                <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-[#1c69d4] rounded-t-full"></div>
             @endif
         </button>
         <button wire:click="$set('activeTab', 'general')" 
-            class="px-6 py-3 font-bold text-sm transition-all relative cursor-pointer {{ $activeTab === 'general' ? 'text-[#4E44DB]' : 'text-gray-400 hover:text-gray-600' }}">
+            class="px-6 py-3 font-bold text-sm transition-all relative cursor-pointer {{ $activeTab === 'general' ? 'text-[#1c69d4]' : 'text-gray-400 hover:text-gray-600' }}">
             Parameter POS Umum
             @if ($activeTab === 'general')
-                <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-[#4E44DB] rounded-t-full"></div>
+                <div class="absolute bottom-0 left-0 right-0 h-0.5 bg-[#1c69d4] rounded-t-full"></div>
             @endif
         </button>
     </div>
@@ -153,7 +153,7 @@ class extends Component {
                         <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                     </svg>
                     <input type="text" wire:model.live.debounce.300ms="search"
-                        class="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl focus:border-[#4E44DB] focus:ring-0 text-sm font-semibold transition-all placeholder-gray-400 shadow-xs"
+                        class="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl focus:border-[#1c69d4] focus:ring-0 text-sm font-semibold transition-all placeholder-gray-400 shadow-xs"
                         placeholder="Cari staff...">
                 </div>
             </div>
@@ -195,7 +195,7 @@ class extends Component {
                                 </td>
                                 <td class="px-6 py-5">
                                     <select wire:change="updateStaffBranch({{ $user->id }}, $event.target.value)"
-                                        class="bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-700 focus:border-[#4E44DB] focus:ring-0 transition-all cursor-pointer">
+                                        class="bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-700 focus:border-[#1c69d4] focus:ring-0 transition-all cursor-pointer">
                                         <option value="">-- Pilih Cabang --</option>
                                         @foreach ($this->branches as $branch)
                                             <option value="{{ $branch->id }}" {{ $user->branch_id == $branch->id ? 'selected' : '' }}>
@@ -206,7 +206,7 @@ class extends Component {
                                 </td>
                                 <td class="px-6 py-5">
                                     <select wire:change="updateStaffWarehouse({{ $user->id }}, $event.target.value)"
-                                        class="bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-700 focus:border-[#4E44DB] focus:ring-0 transition-all cursor-pointer">
+                                        class="bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-700 focus:border-[#1c69d4] focus:ring-0 transition-all cursor-pointer">
                                         <option value="">-- Pilih Gudang --</option>
                                         @foreach ($this->warehouses as $warehouse)
                                             <option value="{{ $warehouse->id }}" {{ $user->warehouse_id == $warehouse->id ? 'selected' : '' }}>
@@ -252,7 +252,7 @@ class extends Component {
                     <div class="space-y-2">
                         <label class="text-xs font-black text-gray-400 uppercase tracking-widest block">Pelanggan Default (POS Cash/Guest)</label>
                         <select wire:model="default_customer_id"
-                            class="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm font-semibold focus:border-[#4E44DB] focus:ring-0 transition-all cursor-pointer">
+                            class="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm font-semibold focus:border-[#1c69d4] focus:ring-0 transition-all cursor-pointer">
                             <option value="">-- Pilih Pelanggan --</option>
                             @foreach ($this->customers as $cust)
                                 <option value="{{ $cust->id }}">
@@ -267,7 +267,7 @@ class extends Component {
                     <div class="space-y-2">
                         <label class="text-xs font-black text-gray-400 uppercase tracking-widest block">Batas Minimum Peringatan Stok</label>
                         <input type="number" wire:model="minimum_stock_alert"
-                            class="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm font-semibold focus:border-[#4E44DB] focus:ring-0 transition-all"
+                            class="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm font-semibold focus:border-[#1c69d4] focus:ring-0 transition-all"
                             min="0" placeholder="5">
                         <p class="text-[11px] text-gray-400">Ketika stok di gudang terpilih berada di bawah angka ini, POS akan menampilkan label indikator stok kritis.</p>
                     </div>
@@ -275,7 +275,7 @@ class extends Component {
 
                 <div class="border-t border-gray-50 pt-6 flex justify-end">
                     <button wire:click="saveGeneralSettings"
-                        class="bg-[#4E44DB] hover:bg-blue-700 text-white font-bold px-6 py-3 rounded-2xl transition-all shadow-md shadow-blue-500/10 cursor-pointer">
+                        class="bg-[#1c69d4] hover:bg-blue-700 text-white font-bold px-6 py-3 rounded-2xl transition-all shadow-md shadow-blue-500/10 cursor-pointer">
                         Simpan Pengaturan
                     </button>
                 </div>

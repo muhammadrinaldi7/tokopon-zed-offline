@@ -26,7 +26,7 @@
             </div>
 
             <div class="flex justify-end pt-5 border-t border-gray-50">
-                <button type="submit" wire:loading.attr="disabled" class="bg-[#1c69d4] text-white px-8 py-3 rounded-lg font-bold hover:bg-[#3f36b8] active:scale-95 transition-all shadow-sm shadow-[#1c69d4]/25 disabled:opacity-50 flex items-center gap-2">
+                <button type="submit" wire:loading.attr="disabled" class="bg-[#1c69d4] text-white px-8 py-3 rounded-lg font-bold hover:bg-[#1557B0] active:scale-95 transition-all shadow-sm shadow-[#1c69d4]/25 disabled:opacity-50 flex items-center gap-2">
                     <span wire:loading.remove wire:target="save">Simpan Perubahan</span>
                     <span wire:loading wire:target="save">Menyimpan...</span>
                 </button>
