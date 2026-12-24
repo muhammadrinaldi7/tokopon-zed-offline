@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import {
     X,
@@ -12,7 +12,13 @@ import {
     Store,
     Power,
     Sparkles,
+    Eye,
 } from 'lucide-react';
+import {
+    SMART_VARIABLE_GROUPS,
+    resolveTemplateVariables,
+    buildSamplePreviewContext,
+} from '../utils/templateVariables';
 
 const EMPTY_FORM = {
     id: null,
@@ -24,17 +30,12 @@ const EMPTY_FORM = {
     is_active: true,
 };
 
-const SMART_VARIABLES = [
-    { token: '{nama}', desc: 'Nama Pelanggan' },
-    { token: '{toko}', desc: 'Nama Toko / Unit Bisnis' },
-    { token: '{cs}', desc: 'Nama CS Bertugas' },
-];
-
 export default function QuickReplyManagerModal({
     isOpen,
     onClose,
     businessUnits = [],
     categories = [],
+    currentUserName = 'CS',
     onChanged,
 }) {
     const [items, setItems] = useState([]);
@@ -46,6 +47,8 @@ export default function QuickReplyManagerModal({
     const [isSaving, setIsSaving] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
     const [successMsg, setSuccessMsg] = useState('');
+    const [activeVarGroup, setActiveVarGroup] = useState('umum');
+    const textareaRef = useRef(null);
 
     const availableCategories =
         categories.length > 0
@@ -83,6 +86,26 @@ export default function QuickReplyManagerModal({
         }
     }, [isOpen]);
 
+    const selectedBuName = useMemo(() => {
+        if (!form.business_unit_id) return '';
+        const found = businessUnits.find((bu) => String(bu.id) === String(form.business_unit_id));
+        return found?.name || '';
+    }, [form.business_unit_id, businessUnits]);
+
+    const livePreviewText = useMemo(() => {
+        if (!form.message || !form.message.trim()) return '';
+        return resolveTemplateVariables(
+            form.message,
+            buildSamplePreviewContext({
+                businessUnitName: selectedBuName,
+                currentUserName,
+            })
+        );
+    }, [form.message, selectedBuName, currentUserName]);
+
+    const currentVarGroup =
+        SMART_VARIABLE_GROUPS.find((g) => g.key === activeVarGroup) || SMART_VARIABLE_GROUPS[0];
+
     if (!isOpen) return null;
 
     const notifyActiveList = (updatedList) => {
@@ -113,6 +136,33 @@ export default function QuickReplyManagerModal({
     };
 
     const handleInsertVar = (token) => {
+        const el = textareaRef.current;
+        if (el && typeof el.selectionStart === 'number') {
+            const start = el.selectionStart;
+            const end = el.selectionEnd ?? start;
+            const current = form.message || '';
+            const before = current.slice(0, start);
+            const after = current.slice(end);
+            const needLeadingSpace = before.length > 0 && !/[\s([{/"']$/.test(before);
+            const needTrailingSpace = after.length > 0 && !/^[\s.,!?;:)\]}"']/.test(after);
+            const insertText = `${needLeadingSpace ? ' ' : ''}${token}${needTrailingSpace ? ' ' : ''}`;
+            const nextMessage = `${before}${insertText}${after}`;
+            const nextCursorPos = before.length + insertText.length;
+
+            setForm((prev) => ({
+                ...prev,
+                message: nextMessage,
+            }));
+
+            requestAnimationFrame(() => {
+                if (textareaRef.current) {
+                    textareaRef.current.focus();
+                    textareaRef.current.setSelectionRange(nextCursorPos, nextCursorPos);
+                }
+            });
+            return;
+        }
+
         setForm((prev) => ({
             ...prev,
             message: prev.message ? `${prev.message} ${token}` : token,
@@ -369,30 +419,58 @@ export default function QuickReplyManagerModal({
                                 </div>
                             </div>
 
-                            <div>
-                                <div className="flex items-center justify-between mb-1">
+                            <div className="space-y-2">
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
                                     <label className="text-[11px] font-semibold text-slate-700">
                                         Isi Pesan Balasan <span className="text-rose-500">*</span>
                                     </label>
+                                    <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                                        <Sparkles className="w-3 h-3 text-indigo-500" />
+                                        Klik variabel untuk menyisipkan di posisi kursor
+                                    </span>
+                                </div>
+
+                                {/* Panel Pilihan Variabel Pintar Per Kategori */}
+                                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
                                     <div className="flex items-center gap-1 flex-wrap">
-                                        <span className="text-[10px] text-slate-400 flex items-center gap-0.5 mr-1">
-                                            <Sparkles className="w-3 h-3 text-indigo-500" />
-                                            Sisipkan:
-                                        </span>
-                                        {SMART_VARIABLES.map((v) => (
+                                        {SMART_VARIABLE_GROUPS.map((group) => {
+                                            const active = group.key === currentVarGroup.key;
+                                            return (
+                                                <button
+                                                    key={group.key}
+                                                    type="button"
+                                                    onClick={() => setActiveVarGroup(group.key)}
+                                                    className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors cursor-pointer ${
+                                                        active
+                                                            ? 'bg-indigo-600 text-white shadow-xs'
+                                                            : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                                                    }`}
+                                                >
+                                                    {group.label}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                        {currentVarGroup.items.map((v) => (
                                             <button
                                                 key={v.token}
                                                 type="button"
                                                 onClick={() => handleInsertVar(v.token)}
                                                 title={v.desc}
-                                                className="px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/70 text-[10px] font-mono font-semibold transition-colors cursor-pointer"
+                                                className="group inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200/80 text-[10.5px] font-mono font-semibold transition-colors cursor-pointer"
                                             >
-                                                {v.token}
+                                                <span>{v.token}</span>
+                                                <span className="font-sans font-normal text-[9.5px] text-slate-400 group-hover:text-indigo-500 hidden sm:inline">
+                                                    • {v.desc.split(' (')[0]}
+                                                </span>
                                             </button>
                                         ))}
                                     </div>
                                 </div>
+
                                 <textarea
+                                    ref={textareaRef}
                                     rows={4}
                                     required
                                     maxLength={3000}
@@ -400,9 +478,21 @@ export default function QuickReplyManagerModal({
                                     onChange={(e) =>
                                         setForm((prev) => ({ ...prev, message: e.target.value }))
                                     }
-                                    placeholder="Halo Kak {nama}, unit ready di {toko}..."
+                                    placeholder="Selamat {salam} Kak {nama}! Unit {produk} ({harga}) saat ini ready di {lokasi}..."
                                     className="w-full p-3 text-xs bg-white border border-slate-300 rounded-lg focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none leading-relaxed"
                                 />
+
+                                {livePreviewText && (
+                                    <div className="p-2.5 rounded-lg bg-indigo-50/60 border border-indigo-200/70 space-y-1">
+                                        <div className="flex items-center gap-1 text-[10px] font-semibold text-indigo-700">
+                                            <Eye className="w-3 h-3" />
+                                            <span>Preview Contoh Hasil</span>
+                                        </div>
+                                        <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed">
+                                            {livePreviewText}
+                                        </p>
+                                    </div>
+                                )}
                             </div>
 
                             <div className="flex items-center justify-between pt-2">

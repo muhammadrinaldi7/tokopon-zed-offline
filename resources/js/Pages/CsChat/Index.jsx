@@ -777,6 +777,7 @@ export default function CsChatIndex({
                 <div className="flex-1 h-full min-w-0 bg-slate-50 flex flex-col relative overflow-hidden">
                     <ChatStream
                         activeConv={activeConv}
+                        customerCrm={activeCrm}
                         messages={activeMessages}
                         quickReplies={quickReplyList}
                         canManageQuickReplies={canManageQuickReplies}
@@ -912,6 +913,7 @@ export default function CsChatIndex({
                     onClose={() => setIsQuickReplyManagerOpen(false)}
                     businessUnits={businessUnits || []}
                     categories={quickReplyCategories || []}
+                    currentUserName={auth?.user?.name || 'CS'}
                     onChanged={(activeTemplates) => {
                         setQuickReplyList(activeTemplates);
                     }}

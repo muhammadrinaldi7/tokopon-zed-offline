@@ -33,9 +33,11 @@ import {
     Sparkles,
 } from 'lucide-react';
 import axios from 'axios';
+import { resolveTemplateVariables as applyTemplateVariables } from '../utils/templateVariables';
 
 export default function ChatStream({
     activeConv,
+    customerCrm = null,
     messages = [],
     quickReplies = [],
     canManageQuickReplies = false,
@@ -246,26 +248,14 @@ export default function ChatStream({
         setHighlightedQrIdx(0);
     }, [slashMatch, quickReplySearch, isQuickReplyOpen]);
 
-    // Substitusi variabel pintar {nama}, {toko}, {cs}
-    const resolveTemplateVariables = (rawText) => {
-        if (!rawText) return '';
-        const rawCustomerName = activeConv?.userName || '';
-        const isGenericGuest =
-            !rawCustomerName ||
-            rawCustomerName.toLowerCase().includes('tamu') ||
-            rawCustomerName.toLowerCase().includes('pengunjung');
-        const customerName = isGenericGuest ? 'Kak' : rawCustomerName.trim();
-        const storeName = 'Syihab Store';
-        const csName = currentUserName || 'CS';
-
-        return rawText
-            .replace(/\{nama\}/gi, customerName)
-            .replace(/\{customer_name\}/gi, customerName)
-            .replace(/\{toko\}/gi, storeName)
-            .replace(/\{store_name\}/gi, storeName)
-            .replace(/\{cs\}/gi, csName)
-            .replace(/\{cs_name\}/gi, csName);
-    };
+    // Substitusi seluruh variabel pintar template ({nama}, {salam}, {toko}, {cs}, {produk}, {harga}, dll.)
+    const resolveTemplateVariables = (rawText) =>
+        applyTemplateVariables(rawText, {
+            activeConv,
+            selectedProduct,
+            customerCrm,
+            currentUserName,
+        });
 
     const handleSelectQuickReply = (qr) => {
         const rendered = resolveTemplateVariables(qr.message || qr.text || '');
