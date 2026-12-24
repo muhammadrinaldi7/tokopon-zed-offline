@@ -5,8 +5,8 @@
             <p class="text-gray-500 text-sm">Cari produk berdasarkan Nama atau SKU untuk melihat ketersediaan stok di seluruh gudang.</p>
         </div>
         <div class="flex items-center gap-2">
-            <a href="{{ route('zoffline.pemakaian-inventaris') }}" wire:navigate
-                class="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-xs font-bold rounded-xl shadow-xs transition hover:shadow-md cursor-pointer">
+            <a href="{{ route($inAdminWorkspace ? 'admin.adjustment.index' : 'zoffline.pemakaian-inventaris') }}" wire:navigate
+                class="inline-flex items-center gap-2 px-4 py-2.5 bg-[#1c69d4] hover:bg-[#1557B0] text-white text-xs font-bold rounded-xl shadow-xs transition hover:shadow-md cursor-pointer">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
                 </svg>
@@ -485,7 +485,7 @@
                                         @if (!empty($snData['return_date']))
                                             <span>Tgl: {{ $snData['return_date'] }}</span>
                                         @endif
-                                        <a href="/zoffline/check-serial-number/history?sn={{ urlencode($sn) }}" target="_blank"
+                                        <a href="{{ route($inAdminWorkspace ? 'admin.inventory.sn-history' : 'zoffline.warehouse.sn-history', ['sn' => $sn]) }}" target="_blank"
                                             class="font-bold text-blue-600 hover:underline">
                                             Riwayat SN →
                                         </a>

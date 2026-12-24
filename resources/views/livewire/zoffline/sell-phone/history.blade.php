@@ -2,7 +2,7 @@
     {{-- Header Navigation & Title --}}
     <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div class="flex items-center gap-3">
-            <a href="{{ route('zoffline') }}" wire:navigate
+            <a href="{{ route($inAdminWorkspace ? 'admin.sell-phones.index' : 'zoffline') }}" wire:navigate
                 class="bg-neutral-600 text-white p-3 rounded-xl hover:bg-neutral-700 transition shadow-sm flex items-center justify-center shrink-0">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"
                     class="size-6 rotate-180">
@@ -11,7 +11,7 @@
                         clip-rule="evenodd" />
                 </svg>
             </a>
-            <div class="flex-1 bg-linear-to-r from-[#0097FF] via-[#4E44DB] to-[#013559] py-3.5 px-6 rounded-2xl shadow-sm text-white flex items-center justify-between">
+            <div class="flex-1 bg-linear-to-r from-[#0097FF] via-[#1c69d4] to-[#013559] py-3.5 px-6 rounded-2xl shadow-sm text-white flex items-center justify-between">
                 <div class="flex items-center gap-3">
                     <div class="p-2 bg-white/10 backdrop-blur-xs rounded-xl">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="size-7">
@@ -26,8 +26,8 @@
             </div>
         </div>
 
-        <a href="{{ route('zoffline.sell-phone') }}" wire:navigate
-            class="inline-flex items-center justify-center gap-2 px-5 py-3.5 bg-[#4E44DB] hover:bg-[#3f36b8] text-white font-bold text-sm rounded-2xl shadow-sm hover:shadow-md transition shrink-0">
+        <a href="{{ route($inAdminWorkspace ? 'admin.finance.sell-phone' : 'zoffline.sell-phone') }}" wire:navigate
+            class="inline-flex items-center justify-center gap-2 px-5 py-3.5 bg-[#1c69d4] hover:bg-[#1557B0] text-white font-bold text-sm rounded-2xl shadow-sm hover:shadow-md transition shrink-0">
             <svg xmlns="http://www.w3.org/2000/svg" class="size-5" viewBox="0 0 20 20" fill="currentColor">
                 <path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
             </svg>
@@ -39,7 +39,7 @@
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
         {{-- Card 1: Total Transaksi --}}
         <div wire:click="setPaymentFilter('')"
-            class="bg-white rounded-2xl p-4 md:p-5 border border-gray-100 shadow-xs hover:shadow-md hover:border-gray-200 transition cursor-pointer {{ $filterPayment === '' ? 'ring-2 ring-[#4E44DB]' : '' }}">
+            class="bg-white rounded-2xl p-4 md:p-5 border border-gray-100 shadow-xs hover:shadow-md hover:border-gray-200 transition cursor-pointer {{ $filterPayment === '' ? 'ring-2 ring-[#1c69d4]' : '' }}">
             <div class="flex items-center justify-between">
                 <span class="text-xs font-bold text-gray-500 uppercase tracking-wider">Total Transaksi</span>
                 <span class="p-2 bg-blue-50 text-blue-600 rounded-xl">
@@ -111,7 +111,7 @@
                 </div>
                 <input type="text" wire:model.live.debounce.300ms="search"
                     placeholder="Cari Customer, Kasir, No. Transaksi, Model HP, IMEI..."
-                    class="w-full pl-10 pr-10 py-3 bg-gray-50/80 border border-gray-200 rounded-2xl text-sm font-medium text-gray-900 focus:bg-white focus:ring-2 focus:ring-[#4E44DB] focus:border-transparent transition-all placeholder-gray-400">
+                    class="w-full pl-10 pr-10 py-3 bg-gray-50/80 border border-gray-200 rounded-2xl text-sm font-medium text-gray-900 focus:bg-white focus:ring-2 focus:ring-[#1c69d4] focus:border-transparent transition-all placeholder-gray-400">
                 @if($search)
                     <button wire:click="$set('search', '')" class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-gray-400 hover:text-gray-600">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -124,7 +124,7 @@
             {{-- Filter Status Bayar --}}
             <div class="md:col-span-3">
                 <select wire:model.live="filterPayment"
-                    class="w-full py-3 px-3.5 bg-gray-50/80 border border-gray-200 rounded-2xl text-sm font-semibold text-gray-700 focus:bg-white focus:ring-2 focus:ring-[#4E44DB] focus:border-transparent transition-all">
+                    class="w-full py-3 px-3.5 bg-gray-50/80 border border-gray-200 rounded-2xl text-sm font-semibold text-gray-700 focus:bg-white focus:ring-2 focus:ring-[#1c69d4] focus:border-transparent transition-all">
                     <option value="">Semua Status Pembayaran</option>
                     <option value="PAID">Sudah Bayar / Lunas (COMPLETED)</option>
                     <option value="PAYING">Menunggu Pembayaran (PAYING)</option>
@@ -140,7 +140,7 @@
             @if($isAdmin)
                 <div class="md:col-span-2">
                     <select wire:model.live="filterBranchId"
-                        class="w-full py-3 px-3.5 bg-gray-50/80 border border-gray-200 rounded-2xl text-sm font-semibold text-gray-700 focus:bg-white focus:ring-2 focus:ring-[#4E44DB] focus:border-transparent transition-all">
+                        class="w-full py-3 px-3.5 bg-gray-50/80 border border-gray-200 rounded-2xl text-sm font-semibold text-gray-700 focus:bg-white focus:ring-2 focus:ring-[#1c69d4] focus:border-transparent transition-all">
                         <option value="">Semua Cabang</option>
                         @foreach($availableBranches as $branch)
                             <option value="{{ $branch->id }}">{{ $branch->name }}</option>
@@ -168,12 +168,12 @@
             <div>
                 <label class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Tanggal Mulai</label>
                 <input type="date" wire:model.live="filterStartDate"
-                    class="w-full bg-gray-50/80 border border-gray-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-gray-700 focus:bg-white focus:ring-2 focus:ring-[#4E44DB]">
+                    class="w-full bg-gray-50/80 border border-gray-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-gray-700 focus:bg-white focus:ring-2 focus:ring-[#1c69d4]">
             </div>
             <div>
                 <label class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Tanggal Selesai</label>
                 <input type="date" wire:model.live="filterEndDate"
-                    class="w-full bg-gray-50/80 border border-gray-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-gray-700 focus:bg-white focus:ring-2 focus:ring-[#4E44DB]">
+                    class="w-full bg-gray-50/80 border border-gray-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-gray-700 focus:bg-white focus:ring-2 focus:ring-[#1c69d4]">
             </div>
             <div class="sm:col-span-2 flex items-end">
                 <span class="text-xs text-gray-500">
@@ -184,7 +184,7 @@
 
         {{-- Loading Indicator --}}
         <div wire:loading class="w-full pt-2">
-            <div class="flex items-center justify-center gap-2 text-[#4E44DB] text-xs font-bold bg-blue-50/60 rounded-xl py-2">
+            <div class="flex items-center justify-center gap-2 text-[#1c69d4] text-xs font-bold bg-blue-50/60 rounded-xl py-2">
                 <svg class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                     <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
@@ -453,8 +453,8 @@
                         Bersihkan Filter
                     </button>
                 @else
-                    <a href="{{ route('zoffline.sell-phone') }}" wire:navigate
-                        class="mt-4 inline-flex items-center gap-2 bg-[#4E44DB] text-white px-5 py-2.5 rounded-xl font-bold text-xs hover:bg-[#3f36b8] transition">
+                    <a href="{{ route($inAdminWorkspace ? 'admin.finance.sell-phone' : 'zoffline.sell-phone') }}" wire:navigate
+                        class="mt-4 inline-flex items-center gap-2 bg-[#1c69d4] text-white px-5 py-2.5 rounded-xl font-bold text-xs hover:bg-[#1557B0] transition">
                         Mulai Jual HP
                     </a>
                 @endif

@@ -1,9 +1,19 @@
 <div>
-    <div class="px-4 pt-12 pb-24 md:px-6 md:pt-16 max-w-7xl mx-auto space-y-6 md:space-y-8 animate-fade-in-up">
+    <div class="{{ $inAdminWorkspace ? 'space-y-6' : 'px-4 pt-12 pb-24 md:px-6 md:pt-16 max-w-7xl mx-auto space-y-6 md:space-y-8 animate-fade-in-up' }}">
         
         {{-- Header Section --}}
         <div class="border-b border-gray-200 pb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
+            <div class="flex items-center gap-2 text-xs font-semibold text-slate-500 mb-1.5">
+                <a href="{{ route($inAdminWorkspace ? 'admin.reporting.index' : 'zoffline.reporting') }}" wire:navigate class="hover:text-[#1c69d4] transition-colors inline-flex items-center gap-1">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                    </svg>
+                    Pusat Laporan
+                </a>
+                <span class="text-slate-300">/</span>
+                <span class="text-slate-700 font-bold">Laporan Pembelian</span>
+            </div>
                 <h1 class="text-3xl font-black text-gray-900 tracking-tight">Laporan Pembelian</h1>
                 <p class="text-gray-500 font-medium mt-1">Data pembelian perangkat dari pelanggan (Tukar Tambah & Jual HP).</p>
             </div>

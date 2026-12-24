@@ -1,17 +1,27 @@
 <div class="p-6 bg-[#f7f7f7] min-h-screen">
     <div class="flex flex-col md:flex-row md:items-center justify-between mb-6 gap-4">
         <div>
+            <div class="flex items-center gap-2 text-xs font-semibold text-slate-500 mb-1.5">
+                <a href="{{ route($inAdminWorkspace ? 'admin.reporting.index' : 'zoffline.reporting') }}" wire:navigate class="hover:text-[#1c69d4] transition-colors inline-flex items-center gap-1">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                    </svg>
+                    Pusat Laporan
+                </a>
+                <span class="text-slate-300">/</span>
+                <span class="text-slate-700 font-bold">Laporan Penjualan</span>
+            </div>
             <h1 class="text-2xl font-bold text-gray-800 tracking-tight">Laporan Penjualan</h1>
             <p class="text-sm text-gray-500 mt-1">Rekapitulasi transaksi dan performa penjualan per vendor untuk seluruh
                 cabang</p>
         </div>
         <div class="flex items-center gap-2">
-            <a href="{{ route('reporting.account-manager') }}" wire:navigate
+            <a href="{{ route($inAdminWorkspace ? 'admin.reporting.account-manager' : 'reporting.account-manager') }}" wire:navigate
                 class="inline-flex items-center gap-2 bg-white hover:bg-gray-50 text-indigo-700 border border-indigo-200 text-xs font-bold py-2.5 px-4 rounded-xl shadow-sm transition-all">
                 <span>Account Marketing</span>
             </a>
             @can('laporan-penjualan-perproyek')
-                <a href="{{ route('reporting.sales-project') }}" wire:navigate
+                <a href="{{ route($inAdminWorkspace ? 'admin.reporting.sales-project' : 'reporting.sales-project') }}" wire:navigate
                     class="inline-flex items-center gap-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 text-xs font-bold py-2.5 px-4 rounded-xl shadow-sm transition-all">
                     <span>Penjualan Proyek</span>
                 </a>

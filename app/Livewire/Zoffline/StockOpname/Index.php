@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\StockOpname;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\Branch;
 use App\Models\StockOpname;
 use App\Models\Warehouse;
@@ -11,10 +13,9 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-#[Layout('layouts.z', ['title' => 'Stock Opname Cabang'])]
 class Index extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     #[Url(except: '')]
     public $search = '';
@@ -42,7 +43,7 @@ class Index extends Component
 
     public function navigateToCreate()
     {
-        return $this->redirectRoute('zoffline.stock-opname.create', navigate: true);
+        return $this->redirectRoute($this->inAdminWorkspace ? 'admin.stock-opname.create' : 'zoffline.stock-opname.create', navigate: true);
     }
 
     public function render()
@@ -87,6 +88,6 @@ class Index extends Component
             'branches' => $branches,
             'isGlobal' => $isGlobal,
             'user'     => $user,
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Stock Opname Cabang']);
     }
 }

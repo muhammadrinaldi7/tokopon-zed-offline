@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\Order;
 use App\Models\OrderCashSettlement;
 use App\Models\Branch;
@@ -14,10 +16,9 @@ use Livewire\Attributes\Layout;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
-#[Layout('layouts.z')]
 class MonitoringKasirReport extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $activeTab = 'settled';
     public $dateRange = 'today';
@@ -611,6 +612,6 @@ class MonitoringKasirReport extends Component
             'summary'            => $this->summary,
             'unsettledSummary'   => $unsettledSummary,
             'pastUnsettledAlert' => $this->pastUnsettledAlert,
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Monitoring Kasir']);
     }
 }

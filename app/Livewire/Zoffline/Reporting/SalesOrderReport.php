@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Exports\SalesOrderReportExport;
 use App\Models\Branch;
 use App\Models\BusinessUnit;
@@ -14,10 +16,9 @@ use Livewire\Component;
 use Livewire\WithPagination;
 use Maatwebsite\Excel\Facades\Excel;
 
-#[Layout('layouts.z')]
 class SalesOrderReport extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $dateRange = 'this_month';
     public $startDate;
@@ -275,7 +276,7 @@ class SalesOrderReport extends Component
             'businessUnits'     => $businessUnits,
             'availableBranches' => $availableBranches,
             'availableProjects' => $availableProjects,
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Sales Order']);
     }
 
     protected function getExportRows(): array

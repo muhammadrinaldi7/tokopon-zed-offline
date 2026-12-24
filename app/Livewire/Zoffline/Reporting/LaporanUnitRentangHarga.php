@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use Livewire\Component;
 use Livewire\WithPagination;
 use Livewire\Attributes\Url;
@@ -16,7 +18,7 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class LaporanUnitRentangHarga extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     #[Url(as: 'view_mode', except: 'sku')]
     public $viewMode = 'sku'; // 'sku' (Rekap per Produk/SKU) or 'sn' (Detail per Serial Number)
@@ -926,6 +928,6 @@ class LaporanUnitRentangHarga extends Component
             'vendors' => $vendors,
             'subkategoris' => $subkategoris,
             'summary' => $summary,
-        ])->layout('layouts.z');
+        ])->layout($this->workspaceLayout(), ['title' => 'Cek Unit Rentang Harga']);
     }
 }

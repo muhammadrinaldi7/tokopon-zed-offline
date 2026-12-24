@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\Branch;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -14,7 +16,7 @@ use Livewire\WithPagination;
 
 class ProductReport extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $dateRange = 'this_month';
     public $startDate;
@@ -262,6 +264,6 @@ class ProductReport extends Component
     {
         return view('livewire.zoffline.reporting.product-report', [
             'products' => $this->products
-        ])->layout('layouts.z');
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Kinerja Produk']);
     }
 }

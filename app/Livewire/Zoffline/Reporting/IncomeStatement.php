@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\Order;
 use App\Models\BusinessUnit;
 use Carbon\Carbon;
@@ -10,9 +12,10 @@ use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
 
-#[Layout('layouts.z')]
 class IncomeStatement extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public $dateRange = 'this_month';
     public $startDate;
     public $endDate;
@@ -273,6 +276,6 @@ class IncomeStatement extends Component
             'report' => $this->reportData,
             'businessUnits' => $businessUnits,
             'availableBranches' => $availableBranches
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Laba Rugi']);
     }
 }

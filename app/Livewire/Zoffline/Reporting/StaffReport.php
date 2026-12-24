@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\Order;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -9,6 +11,8 @@ use Livewire\Component;
 
 class StaffReport extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public $dateRange = 'this_month';
     public $startDate;
     public $endDate;
@@ -130,6 +134,6 @@ class StaffReport extends Component
     {
         return view('livewire.zoffline.reporting.staff-report', [
             'staffPerformance' => $this->staffPerformance
-        ])->layout('layouts.z');
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Kinerja Staf']);
     }
 }

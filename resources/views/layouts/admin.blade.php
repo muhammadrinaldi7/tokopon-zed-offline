@@ -39,6 +39,7 @@
     <x-toast />
     <livewire:toast-notification />
     <livewire:zoffline.printer-settings-modal />
+    @include('partials.livewire-image-compressor-script')
     @include('partials.escpos-print-script')
 </body>
 

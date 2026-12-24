@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\SellPhone;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\User;
 use App\Support\ImeiValidator;
 use Illuminate\Auth\Events\Registered;
@@ -17,10 +19,9 @@ use Livewire\Attributes\Computed;
 use Livewire\WithFileUploads;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
-#[Layout('layouts.z', ['title' => 'Sell-Phone'])]
 class SellPhone extends Component
 {
-    use WithFileUploads;
+    use ResolvesWorkspaceLayout, WithFileUploads;
 
     // KEPERLUAN DATA USER DI FL
     public $name;
@@ -1838,7 +1839,7 @@ class SellPhone extends Component
             'isCustomerUpdateConfirmed',
         ]);
 
-        return $this->redirect(route('zoffline.sell-phone-history'), navigate: true);
+        return $this->redirect($this->inAdminWorkspace ? route('admin.finance.sell-phone-history') : route('zoffline.sell-phone-history'), navigate: true);
     }
 
     protected function parseTargetSellPrice($value): ?float
@@ -1855,6 +1856,6 @@ class SellPhone extends Component
 
     public function render()
     {
-        return view('livewire.zoffline.sell-phone.sell-phone');
+        return view('livewire.zoffline.sell-phone.sell-phone')->layout($this->workspaceLayout(), ['title' => 'Proses Pembelian HP']);
     }
 }

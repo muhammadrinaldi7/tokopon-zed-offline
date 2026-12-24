@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Admin\Inventory\StockAdjustment;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\BusinessUnit;
 use App\Models\BusinessUnitProject;
 use App\Models\ProductAccurate;
@@ -21,10 +23,9 @@ use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-#[Layout('layouts.z', ['title' => 'Pemakaian Inventaris Toko'])]
 class Index extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     // Filter & Search
     public $search = '';
@@ -990,6 +991,6 @@ class Index extends Component
             'allReasons'    => $allReasons,
             'activeReasons' => $activeReasons,
             'businessUnits' => $businessUnits,
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Pemakaian Inventaris Toko']);
     }
 }

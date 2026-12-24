@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Exports\AccountManagerPromoExport;
 use App\Models\Branch;
 use App\Models\BusinessUnit;
@@ -18,6 +20,8 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class AccountManagerReport extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public string $businessUnitFilter = '';
     public string $branchFilter = '';
     public string $activeTab = 'ig';
@@ -611,6 +615,6 @@ class AccountManagerReport extends Component
             'skuResults' => $skuResults,
             'selectedSkus' => $selectedSkus,
             'availableBrands' => $availableBrands,
-        ])->layout('layouts.z');
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Account Marketing']);
     }
 }

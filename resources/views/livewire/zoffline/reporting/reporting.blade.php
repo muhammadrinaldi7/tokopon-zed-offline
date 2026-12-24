@@ -1,4 +1,4 @@
-<div class="{{ request()->routeIs('admin.*') ? 'space-y-5' : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5' }}"
+<div class="{{ $inAdminWorkspace ? 'space-y-5' : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5' }}"
     x-data="{
         q: '',
         cat: 'all',

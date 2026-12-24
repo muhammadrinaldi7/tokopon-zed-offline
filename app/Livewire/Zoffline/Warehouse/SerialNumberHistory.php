@@ -2,15 +2,18 @@
 
 namespace App\Livewire\Zoffline\Warehouse;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Services\SerialNumberHistoryService;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 
-#[Layout('layouts.z', ['title' => 'Riwayat Serial Number'])]
 class SerialNumberHistory extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public string $sn = '';
     public $productSn = null;
     public $allProductSns = [];
@@ -82,6 +85,6 @@ class SerialNumberHistory extends Component
 
     public function render()
     {
-        return view('livewire.zoffline.warehouse.serial-number-history');
+        return view('livewire.zoffline.warehouse.serial-number-history')->layout($this->workspaceLayout(), ['title' => 'Riwayat Serial Number']);
     }
 }

@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\StockOpname;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\ProductAccurate;
 use App\Models\ProductSerialNumber;
 use App\Models\StockOpname;
@@ -11,9 +13,10 @@ use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 
-#[Layout('layouts.z', ['title' => 'Workstation Stock Opname'])]
 class Count extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public StockOpname $opname;
 
     public $activeTab = 'ALL'; // ALL, SERIALIZED, NON_SERIALIZED, DISCREPANCY
@@ -50,7 +53,7 @@ class Count extends Component
 
         // Jika sudah selesai atau menunggu approval, arahkan ke summary
         if ($opname->status !== 'COUNTING') {
-            return redirect()->route('zoffline.stock-opname.summary', $opname->id);
+            return redirect()->route(($this->inAdminWorkspace || request()->is('admin/*') || request()->routeIs('admin.*')) ? 'admin.stock-opname.summary' : 'zoffline.stock-opname.summary', $opname->id);
         }
 
         $this->opname = $opname;
@@ -418,7 +421,7 @@ class Count extends Component
      */
     public function proceedToSummary()
     {
-        return $this->redirectRoute('zoffline.stock-opname.summary', $this->opname->id, navigate: true);
+        return $this->redirectRoute($this->inAdminWorkspace ? 'admin.stock-opname.summary' : 'zoffline.stock-opname.summary', $this->opname->id, navigate: true);
     }
 
     public function render()
@@ -482,6 +485,6 @@ class Count extends Component
             'serialStats'     => $serialStats,
             'recentScans'     => $recentScans,
             'scannersSummary' => $scannersSummary,
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Workstation Stock Opname']);
     }
 }

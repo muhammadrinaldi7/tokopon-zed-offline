@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\Order;
 use App\Models\ProductSerialNumber;
 use Carbon\Carbon;
@@ -11,7 +13,7 @@ use Livewire\WithPagination;
 
 class ProfitReport extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $dateRange = 'this_month';
     public $startDate;
@@ -235,6 +237,6 @@ class ProfitReport extends Component
             'orders' => $paginatedOrders,
             'summary' => $summary,
             'branches' => \App\Models\Branch::all()
-        ])->layout('layouts.z');
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Profit']);
     }
 }

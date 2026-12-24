@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Exports\CancellationReportExport;
 use App\Models\ApprovalRequest;
 use App\Models\Order;
@@ -12,10 +14,9 @@ use Livewire\Attributes\Layout;
 use Livewire\WithPagination;
 use Maatwebsite\Excel\Facades\Excel;
 
-#[Layout('layouts.z')]
 class CancellationReport extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $dateFrom;
     public $dateTo;
@@ -285,6 +286,6 @@ class CancellationReport extends Component
             'totalRejected'      => $totalRejected,
             'totalValue'         => $totalValue,
             'topCashiers'        => $topCashiers,
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Pembatalan']);
     }
 }

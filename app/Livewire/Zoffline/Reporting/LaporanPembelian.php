@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\SellPhone;
 use App\Models\Branch;
 use App\Models\Employe;
@@ -10,10 +12,9 @@ use Livewire\WithPagination;
 use Livewire\Attributes\Layout;
 use Illuminate\Support\Carbon;
 
-#[Layout('layouts.z')]
 class LaporanPembelian extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $search = '';
     public $filterStartDate = '';
@@ -94,7 +95,7 @@ class LaporanPembelian extends Component
 
     public function back()
     {
-        return $this->redirectRoute('zoffline.reporting', navigate: true);
+        return $this->redirectRoute($this->reportingHubRouteName(), navigate: true);
     }
 
     public function render()
@@ -161,6 +162,6 @@ class LaporanPembelian extends Component
 
         $purchases = $query->orderBy('created_at', 'desc')->paginate(15);
 
-        return view('livewire.zoffline.reporting.laporan-pembelian', compact('purchases', 'availableBranches', 'availableSales'));
+        return view('livewire.zoffline.reporting.laporan-pembelian', compact('purchases', 'availableBranches', 'availableSales'))->layout($this->workspaceLayout(), ['title' => 'Laporan Pembelian']);
     }
 }

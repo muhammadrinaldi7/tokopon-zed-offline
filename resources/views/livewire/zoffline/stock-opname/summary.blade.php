@@ -2,7 +2,7 @@
     {{-- Breadcrumb & Back --}}
     <div class="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div class="flex items-center gap-3">
-            <a href="{{ route('zoffline.stock-opname.index') }}" wire:navigate
+            <a href="{{ route($inAdminWorkspace ? 'admin.stock-opname.index' : 'zoffline.stock-opname.index') }}" wire:navigate
                 class="p-2 bg-white border border-neutral-200 hover:bg-neutral-100 rounded-xl transition text-neutral-600 shadow-2xs">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -117,7 +117,7 @@
             </div>
         @else
             <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4.5 flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-blue-100 text-[#4E44DB] flex items-center justify-center shrink-0">
+                <div class="w-10 h-10 rounded-xl bg-blue-100 text-[#1c69d4] flex items-center justify-center shrink-0">
                     <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                     </svg>
@@ -173,7 +173,7 @@
     <div class="bg-white p-4.5 rounded-2xl border border-neutral-200 shadow-2xs mb-6">
         <div class="flex items-center justify-between mb-3 border-b border-neutral-100 pb-2.5">
             <div class="flex items-center gap-2">
-                <div class="p-1.5 bg-blue-50 text-[#4E44DB] rounded-lg">
+                <div class="p-1.5 bg-blue-50 text-[#1c69d4] rounded-lg">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
                     </svg>
@@ -192,7 +192,7 @@
             @forelse($scannersSummary as $scanner)
                 <div class="p-3 bg-neutral-50 rounded-xl border border-neutral-200/80 flex items-center justify-between">
                     <div class="flex items-center gap-2.5">
-                        <div class="w-8 h-8 rounded-full bg-blue-100 text-[#4E44DB] font-bold text-xs flex items-center justify-center shrink-0">
+                        <div class="w-8 h-8 rounded-full bg-blue-100 text-[#1c69d4] font-bold text-xs flex items-center justify-center shrink-0">
                             {{ strtoupper(substr($scanner['user_name'], 0, 1)) }}
                         </div>
                         <div>
@@ -390,7 +390,7 @@
                                         <td class="px-5 py-2.5 font-sans text-gray-800">{{ $uSn->stockOpnameItem->product_name ?? '-' }}</td>
                                         <td class="px-5 py-2.5 font-sans">
                                             @if($uSn->scannedByUser)
-                                                <span class="px-2 py-0.5 bg-blue-50 text-[#4E44DB] border border-blue-200 text-[10px] font-bold rounded">
+                                                <span class="px-2 py-0.5 bg-blue-50 text-[#1c69d4] border border-blue-200 text-[10px] font-bold rounded">
                                                     👤 {{ $uSn->scannedByUser->name }}
                                                 </span>
                                             @else
@@ -439,7 +439,7 @@
                         </button>
 
                         <button wire:click="submitOpname" wire:loading.attr="disabled"
-                            class="px-6 py-2.5 bg-[#4E44DB] hover:bg-[#3d34b3] text-white rounded-xl shadow-md hover:shadow-lg transition font-semibold text-xs sm:text-sm flex items-center gap-2 cursor-pointer">
+                            class="px-6 py-2.5 bg-[#1c69d4] hover:bg-[#1557B0] text-white rounded-xl shadow-md hover:shadow-lg transition font-semibold text-xs sm:text-sm flex items-center gap-2 cursor-pointer">
                             <span wire:loading.remove>
                                 {{ $opname->total_difference_qty == 0 ? 'Selesaikan Opname (100% Cocok)' : 'Kirim Laporan & Ajukan Pengesahan' }}
                             </span>

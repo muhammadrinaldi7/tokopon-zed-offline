@@ -99,6 +99,11 @@
     background-color: transparent;
 }
 
+.admin-page-container > div > .max-w-7xl,
+.admin-page-container > div > div > .max-w-7xl {
+    max-width: 100%;
+}
+
 .admin-page-container h1 {
     font-size: 1.375rem;
     line-height: 1.75rem;

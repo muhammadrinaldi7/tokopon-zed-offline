@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\StockOpname;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\Branch;
 use App\Models\ProductAccurate;
 use App\Models\ProductSerialNumber;
@@ -15,9 +17,10 @@ use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 
-#[Layout('layouts.z', ['title' => 'Mulai Stock Opname Baru'])]
 class Create extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public $branchId;
     public $warehouseId;
 
@@ -392,7 +395,7 @@ class Create extends Component
 
         if ($existingActive) {
             $this->dispatch('toast', title: 'Sesi Sudah Berjalan', message: "Terdapat sesi opname aktif ({$existingActive->opname_number}) di cabang ini. Anda dialihkan untuk bergabung scan bersama.", type: 'warning');
-            return $this->redirectRoute('zoffline.stock-opname.count', $existingActive->id, navigate: true);
+            return $this->redirectRoute($this->inAdminWorkspace ? 'admin.stock-opname.count' : 'zoffline.stock-opname.count', $existingActive->id, navigate: true);
         }
 
         // Cek apakah ada barang terdaftar di cabang ini
@@ -535,7 +538,7 @@ class Create extends Component
 
             DB::commit();
 
-            return $this->redirectRoute('zoffline.stock-opname.count', $opname->id, navigate: true);
+            return $this->redirectRoute($this->inAdminWorkspace ? 'admin.stock-opname.count' : 'zoffline.stock-opname.count', $opname->id, navigate: true);
         } catch (\Exception $e) {
             DB::rollBack();
             $this->dispatch('toast', title: 'Gagal Memulai Sesi', message: 'Terjadi kesalahan: ' . $e->getMessage(), type: 'error');
@@ -571,6 +574,6 @@ class Create extends Component
 
     public function render()
     {
-        return view('livewire.zoffline.stock-opname.create');
+        return view('livewire.zoffline.stock-opname.create')->layout($this->workspaceLayout(), ['title' => 'Mulai Stock Opname Baru']);
     }
 }

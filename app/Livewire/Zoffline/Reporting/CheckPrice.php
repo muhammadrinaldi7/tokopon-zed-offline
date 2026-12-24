@@ -2,15 +2,16 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\ProductAccurate;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
 use Livewire\WithPagination;
 
-#[Layout('layouts.z')]
 class CheckPrice extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $search = '';
     public $filterBrandName = '';
@@ -39,7 +40,7 @@ class CheckPrice extends Component
     
     public function back()
     {
-        return $this->redirectRoute('zoffline', navigate: true);
+        return $this->redirectRoute($this->inAdminWorkspace ? 'admin.reporting.index' : 'zoffline', navigate: true);
     }
 
     public function render()
@@ -75,6 +76,6 @@ class CheckPrice extends Component
         $devices = $query->orderBy('name')
             ->paginate(15);
 
-        return view('livewire.zoffline.reporting.check-price', compact('devices', 'availableBrands', 'availableCategories', 'availableProyeks'));
+        return view('livewire.zoffline.reporting.check-price', compact('devices', 'availableBrands', 'availableCategories', 'availableProyeks'))->layout($this->workspaceLayout(), ['title' => 'Cek Harga Unit']);
     }
 }

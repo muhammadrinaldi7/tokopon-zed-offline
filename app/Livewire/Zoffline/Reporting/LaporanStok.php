@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use Livewire\Component;
 use Livewire\WithPagination;
 use Livewire\Attributes\Url;
@@ -15,7 +17,7 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class LaporanStok extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     #[Url(except: '')]
     public $search = '';
@@ -339,6 +341,6 @@ class LaporanStok extends Component
             'vendors' => $vendors,
             'subkategoris' => $subkategoris,
             'brands' => $brands,
-        ])->layout('layouts.z');
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Stok Detail']);
     }
 }

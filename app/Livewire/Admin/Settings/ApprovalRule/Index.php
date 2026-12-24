@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin\Settings\ApprovalRule;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
 use App\Models\ApprovalRule;
 use App\Models\Branch;
 use App\Models\BusinessUnit;
@@ -12,6 +13,8 @@ use Spatie\Permission\Models\Role;
 
 class Index extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public $roles = [];
     public $businessUnits = [];
 
@@ -587,8 +590,6 @@ class Index extends Component
             ->orderBy('name')
             ->get(['id', 'name']);
 
-        $layout = request()->routeIs('zoffline.*') ? 'layouts.z' : 'layouts.admin';
-
         return view('livewire.admin.settings.approval-rule.index', [
             'ruleGroups'          => $filteredGroups,
             'unconfiguredModules' => $unconfiguredModules,
@@ -600,6 +601,6 @@ class Index extends Component
                 'configuredModulesCount' => count(array_intersect_key($this->builtInModules, $configuredModuleSet)),
                 'totalKnownModulesCount' => count($this->builtInModules),
             ],
-        ])->layout($layout, ['title' => 'Aturan Persetujuan']);
+        ])->layout($this->workspaceLayout(), ['title' => 'Aturan Persetujuan']);
     }
 }

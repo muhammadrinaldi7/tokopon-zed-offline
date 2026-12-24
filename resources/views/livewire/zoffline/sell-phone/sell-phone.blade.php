@@ -2,7 +2,7 @@
     @go-to-step.window="step = $event.detail.step" x-cloak>
     {{-- Header Navigation --}}
     <div class="flex gap-2">
-        <a href="/"
+        <a href="{{ $inAdminWorkspace ? route('admin.sell-phones.index') : url('/') }}"
             class="bg-neutral-500 hover:bg-neutral-600 transition-colors text-white px-3 flex justify-center items-center rounded-md">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"
                 class="size-6 md:size-8 rotate-180">

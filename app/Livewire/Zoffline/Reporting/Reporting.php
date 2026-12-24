@@ -2,135 +2,136 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
 use Livewire\Component;
 
 class Reporting extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public function navigateToSales()
     {
-        return $this->redirectRoute('reporting.sales', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('sales'), navigate: true);
     }
 
     public function navigateToAccountManager()
     {
-        return $this->redirectRoute('reporting.account-manager', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('account-manager'), navigate: true);
     }
 
     public function navigateToSalesManagement()
     {
-        return $this->redirectRoute('reporting.sales-management', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('sales-management'), navigate: true);
     }
 
     public function navigateToSalesProject()
     {
-        return $this->redirectRoute('reporting.sales-project', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('sales-project'), navigate: true);
     }
 
     public function navigateToBrandCapital()
     {
-        return $this->redirectRoute('reporting.brand-capital', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('brand-capital'), navigate: true);
     }
 
     public function navigateToStock()
     {
-        return $this->redirectRoute('reporting.stock', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('stock'), navigate: true);
     }
 
     public function navigateToPromo()
     {
-        return $this->redirectRoute('reporting.promo', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('promo'), navigate: true);
     }
 
     public function navigateToLaporanPembelian()
     {
-        return $this->redirectRoute('zoffline.reporting.pembelian', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('pembelian'), navigate: true);
     }
 
     public function navigateToProducts()
     {
-        return $this->redirectRoute('reporting.products', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('products'), navigate: true);
     }
 
     public function navigateToLaporanStok()
     {
-        return $this->redirectRoute('reporting.laporan-stok', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('laporan-stok'), navigate: true);
     }
 
     public function navigateToLaporanUnitHarga()
     {
-        return $this->redirectRoute('reporting.laporan-unit-harga', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('laporan-unit-harga'), navigate: true);
     }
 
     public function navigateToStaff()
     {
-        return $this->redirectRoute('reporting.staff', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('staff'), navigate: true);
     }
 
     public function navigateToIncomeStatement()
     {
-        return $this->redirectRoute('reporting.income-statement', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('income-statement'), navigate: true);
     }
 
     public function navigateToProfitReport()
     {
-        return $this->redirectRoute('reporting.profit', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('profit'), navigate: true);
     }
 
     public function navigateToClosingKasir()
     {
-        return $this->redirectRoute('reporting.closing-kasir', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('closing-kasir'), navigate: true);
     }
 
     public function navigateToMonitoringKasirReport()
     {
-        return $this->redirectRoute('reporting.monitoring-kasir-report', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('monitoring-kasir-report'), navigate: true);
     }
 
     public function navigateToInvoiceReport()
     {
-        return $this->redirectRoute('reporting.pembayaran', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('pembayaran'), navigate: true);
     }
 
     public function navigateToCancellation()
     {
-        return $this->redirectRoute('reporting.pembatalan', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('pembatalan'), navigate: true);
     }
 
     public function navigateToSalesOrder()
     {
-        return $this->redirectRoute('reporting.sales-order', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('sales-order'), navigate: true);
     }
 
     public function navigateToWarranty()
     {
-        return $this->redirectRoute('reporting.warranty', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('warranty'), navigate: true);
     }
 
     public function navigateToReturnReport()
     {
-        return $this->redirectRoute('reporting.return-report', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('return-report'), navigate: true);
     }
 
     public function navigateToOrderIssues()
     {
-        return $this->redirectRoute('reporting.order-issues', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('order-issues'), navigate: true);
     }
 
     public function navigateToSellPhoneIssues()
     {
-        return $this->redirectRoute('reporting.sell-phone-issues', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('sell-phone-issues'), navigate: true);
     }
 
     public function navigateToMessageLogs()
     {
-        return $this->redirectRoute('reporting.message-logs', navigate: true);
+        return $this->redirectRoute($this->reportingRouteName('message-logs'), navigate: true);
     }
 
     public function render()
     {
-        $layout = request()->routeIs('admin.*') ? 'layouts.admin' : 'layouts.z';
-
         return view('livewire.zoffline.reporting.reporting')
-            ->layout($layout, ['title' => 'Pusat Laporan']);
+            ->layout($this->workspaceLayout(), ['title' => 'Pusat Laporan']);
     }
 }

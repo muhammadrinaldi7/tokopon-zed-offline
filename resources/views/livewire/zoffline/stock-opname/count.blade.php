@@ -3,7 +3,7 @@
     <div class="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
             <div class="flex items-center gap-3">
-                <a href="{{ route('zoffline.stock-opname.index') }}" wire:navigate
+                <a href="{{ route($inAdminWorkspace ? 'admin.stock-opname.index' : 'zoffline.stock-opname.index') }}" wire:navigate
                     class="p-2 bg-white border border-neutral-200 hover:bg-neutral-100 rounded-xl transition text-neutral-600 shadow-2xs"
                     title="Jeda & Kembali ke Riwayat">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -15,7 +15,7 @@
                         <h2 class="text-xl sm:text-2xl font-bold text-gray-800 tracking-tight">
                             Workstation Stock Opname
                         </h2>
-                        <span class="px-2.5 py-0.5 bg-blue-100 text-[#4E44DB] text-xs font-bold rounded-lg font-mono">
+                        <span class="px-2.5 py-0.5 bg-blue-100 text-[#1c69d4] text-xs font-bold rounded-lg font-mono">
                             {{ $opname->opname_number }}
                         </span>
                         <span class="px-2.5 py-0.5 bg-purple-100 text-purple-800 text-xs font-bold rounded-lg border border-purple-200">
@@ -101,7 +101,7 @@
                         placeholder="Arahkan Barcode Scanner atau Ketik IMEI..."
                         class="w-full pl-12 pr-28 py-3.5 bg-white/95 text-gray-900 placeholder-gray-400 rounded-xl text-sm font-mono tracking-wider focus:ring-4 focus:ring-blue-400 focus:bg-white outline-none shadow-inner font-semibold">
                     <button type="submit"
-                        class="absolute right-2 px-4 py-2 bg-[#4E44DB] hover:bg-[#3d34b3] text-white rounded-lg text-xs font-bold transition">
+                        class="absolute right-2 px-4 py-2 bg-[#1c69d4] hover:bg-[#1557B0] text-white rounded-lg text-xs font-bold transition">
                         Verifikasi
                     </button>
                 </div>
@@ -143,7 +143,7 @@
         <div class="bg-white p-4.5 rounded-2xl border border-neutral-200 shadow-2xs">
             <div class="flex items-center justify-between mb-3">
                 <div class="flex items-center gap-2">
-                    <div class="p-1.5 bg-blue-50 text-[#4E44DB] rounded-lg">
+                    <div class="p-1.5 bg-blue-50 text-[#1c69d4] rounded-lg">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
                         </svg>
@@ -157,14 +157,14 @@
                 @forelse($scannersSummary as $scanner)
                     <div class="flex items-center justify-between p-2.5 bg-neutral-50 rounded-xl border border-neutral-100 hover:border-neutral-200 transition">
                         <div class="flex items-center gap-2.5">
-                            <div class="w-7 h-7 rounded-full bg-blue-100 text-[#4E44DB] font-bold text-xs flex items-center justify-center shrink-0">
+                            <div class="w-7 h-7 rounded-full bg-blue-100 text-[#1c69d4] font-bold text-xs flex items-center justify-center shrink-0">
                                 {{ strtoupper(substr($scanner['user_name'], 0, 1)) }}
                             </div>
                             <div>
                                 <span class="text-xs font-bold text-gray-900 block leading-tight">
                                     {{ $scanner['user_name'] }}
                                     @if($scanner['user_id'] === auth()->id())
-                                        <span class="text-[10px] text-[#4E44DB] font-bold">(Anda)</span>
+                                        <span class="text-[10px] text-[#1c69d4] font-bold">(Anda)</span>
                                     @endif
                                 </span>
                                 <span class="text-[10px] text-neutral-400">Branch Manager</span>
@@ -218,7 +218,7 @@
                         </div>
                         <div class="text-right shrink-0 flex items-center gap-2">
                             <div>
-                                <span class="text-[11px] font-bold text-[#4E44DB] block">
+                                <span class="text-[11px] font-bold text-[#1c69d4] block">
                                     {{ $recent->scannedByUser->name ?? 'BM' }}
                                 </span>
                                 <span class="text-[10px] text-neutral-400 font-mono">
@@ -454,7 +454,7 @@
                                     </td>
                                     <td class="px-3 py-2.5 font-sans">
                                         @if($scannedByName)
-                                            <span class="px-2 py-0.5 bg-blue-50 text-[#4E44DB] border border-blue-200 rounded font-bold text-[10px]">
+                                            <span class="px-2 py-0.5 bg-blue-50 text-[#1c69d4] border border-blue-200 rounded font-bold text-[10px]">
                                                 👤 {{ $scannedByName }}
                                             </span>
                                         @else

@@ -3,6 +3,7 @@
 namespace App\Livewire\Admin\Approvals;
 
 use App\Http\Controllers\ApprovalController;
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
 use App\Models\ApprovalRequest;
 use App\Models\BusinessUnit;
 use App\Models\Order;
@@ -15,7 +16,7 @@ use Livewire\WithPagination;
 
 class Index extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $search = '';
     public $filterStatus = 'PENDING';
@@ -452,12 +453,11 @@ class Index extends Component
             ->paginate(15);
 
         $businessUnits = BusinessUnit::all();
-        $layout = request()->routeIs('zoffline.*') ? 'layouts.z' : 'layouts.admin';
 
         return view('livewire.admin.approvals.index', [
             'requests'      => $requests,
             'businessUnits' => $businessUnits,
             'isGlobal'      => $isGlobal,
-        ])->layout($layout, ['title' => 'Persetujuan Transaksi']);
+        ])->layout($this->workspaceLayout(), ['title' => 'Persetujuan Transaksi']);
     }
 }

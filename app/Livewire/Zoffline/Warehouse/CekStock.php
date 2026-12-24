@@ -2,15 +2,18 @@
 
 namespace App\Livewire\Zoffline\Warehouse;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Utils\Format;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
 
 use Livewire\Attributes\Layout;
 
-#[Layout('layouts.z', ['title' => 'Cek Stok Gudang'])]
 class CekStock extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public $searchQuery = '';
     public $filterProyek = '';
     public $filterStock = 'in_stock';
@@ -565,6 +568,6 @@ class CekStock extends Component
 
     public function render()
     {
-        return view('livewire.zoffline.warehouse.cek-stock');
+        return view('livewire.zoffline.warehouse.cek-stock')->layout($this->workspaceLayout(), ['title' => 'Cek Stok Gudang']);
     }
 }

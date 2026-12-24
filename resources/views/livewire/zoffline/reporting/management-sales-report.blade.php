@@ -2,6 +2,16 @@
     <div class="flex flex-col items-start mb-6 gap-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between w-full gap-2">
             <div>
+            <div class="flex items-center gap-2 text-xs font-semibold text-slate-500 mb-1.5">
+                <a href="{{ route($inAdminWorkspace ? 'admin.reporting.index' : 'zoffline.reporting') }}" wire:navigate class="hover:text-[#1c69d4] transition-colors inline-flex items-center gap-1">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                    </svg>
+                    Pusat Laporan
+                </a>
+                <span class="text-slate-300">/</span>
+                <span class="text-slate-700 font-bold">Manajemen Penjualan</span>
+            </div>
                 <div class="flex items-center gap-2.5">
                     <h1 class="text-2xl font-bold text-gray-800 tracking-tight">Laporan Penjualan Management</h1>
                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
@@ -11,7 +21,7 @@
                 <p class="text-sm text-gray-500 mt-1">Rekapitulasi penjualan bersih, estimasi HPP riil/rata-rata, dan analisa margin keuntungan per item transaksi</p>
             </div>
             <div>
-                <a href="{{ route('reporting.sales') }}" wire:navigate
+                <a href="{{ route($inAdminWorkspace ? 'admin.reporting.sales' : 'reporting.sales') }}" wire:navigate
                     class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-gray-600 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 transition shadow-sm">
                     <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>

@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Branch;
@@ -11,6 +13,8 @@ use Livewire\Component;
 
 class Dashboard extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public $dateRange = 'today';
     public $startDate;
     public $endDate;
@@ -606,6 +610,6 @@ class Dashboard extends Component
             'cashbackPerSales' => $cashbackPerSales,
             'leasingPerforma' => $leasingPerforma,
             'piutangTransactions' => $piutangTransactions
-        ])->layout('layouts.z');
+        ])->layout($this->workspaceLayout(), ['title' => 'Dashboard Analitik BM']);
     }
 }

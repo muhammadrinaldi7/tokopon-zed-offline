@@ -6,7 +6,7 @@
                 <div>
                     <!-- Breadcrumbs -->
                     <nav class="flex text-sm text-gray-500 mb-2">
-                        <a href="{{ route('zoffline.reporting') }}" wire:navigate class="hover:text-blue-600">Pusat
+                        <a href="{{ route($inAdminWorkspace ? 'admin.reporting.index' : 'zoffline.reporting') }}" wire:navigate class="hover:text-blue-600">Pusat
                             Laporan</a>
                         <span class="mx-2">/</span>
                         <span class="text-gray-900 font-medium">Monitoring Kasir</span>

@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\CashierShift;
 use App\Models\Branch;
 use App\Models\BusinessUnit;
@@ -10,10 +12,9 @@ use Livewire\Component;
 use Livewire\WithPagination;
 use Livewire\Attributes\Layout;
 
-#[Layout('layouts.z')]
 class ClosingKasirReport extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $dateRange = 'today';
     public $startDate;
@@ -292,6 +293,6 @@ class ClosingKasirReport extends Component
             'availableBranches' => $this->availableBranches,
             'availableBusinessUnits' => $this->availableBusinessUnits,
             'summary' => $this->summary
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Closing Kasir']);
     }
 }

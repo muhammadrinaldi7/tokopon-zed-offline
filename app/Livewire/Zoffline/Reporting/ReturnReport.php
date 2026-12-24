@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use Livewire\Component;
 use Livewire\WithPagination;
 use Livewire\Attributes\Layout;
@@ -13,10 +15,9 @@ use Carbon\Carbon;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\ReturnReportExport;
 
-#[Layout('layouts.z')]
 class ReturnReport extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $search = '';
     public $startDate;
@@ -201,6 +202,6 @@ class ReturnReport extends Component
             'businessUnits' => $businessUnits,
             'availableBranches' => $availableBranches,
             'availableSubCategories' => $availableSubCategories,
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Retur & Klaim']);
     }
 }

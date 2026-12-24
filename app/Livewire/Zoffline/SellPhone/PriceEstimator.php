@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\SellPhone;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\BuybackDevice;
 use App\Models\ProductAccurate;
 use Illuminate\Support\Facades\Cache;
@@ -10,9 +12,10 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
-#[Layout('layouts.z')]
 class PriceEstimator extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     // Filter berjenjang (SellPhone style)
     #[Url]
     public ?string $selected_brand_id = null;
@@ -844,7 +847,7 @@ class PriceEstimator extends Component
             'rules' => array_values(array_unique($ruleKeys)),
         ]);
 
-        return $this->redirectRoute('zoffline.sell-phone', navigate: true);
+        return $this->redirectRoute($this->inAdminWorkspace ? 'admin.finance.sell-phone' : 'zoffline.sell-phone', navigate: true);
     }
 
     /**
@@ -938,6 +941,6 @@ class PriceEstimator extends Component
             'hasOfficialPrice' => $this->has_official_price,
             'isDefaultRules' => $this->is_default_rules,
             'outletName' => auth()->user()?->businessUnit?->name ?? 'TokoPon',
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Estimasi Harga Beli']);
     }
 }

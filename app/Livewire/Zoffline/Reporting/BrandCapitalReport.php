@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Exports\BrandCapitalReportExport;
 use App\Models\BrandCapitalGroup;
 use App\Models\BusinessUnit;
@@ -14,9 +16,10 @@ use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Maatwebsite\Excel\Facades\Excel;
 
-#[Layout('layouts.z')]
 class BrandCapitalReport extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public string $cutoffDate = '';
     public string $activeTab = 'capital'; // 'capital' | 'cashflow'
 
@@ -379,6 +382,6 @@ class BrandCapitalReport extends Component
             'needsHistoricalSync' => ($sjuReport['needs_historical_sync'] ?? false) || ($sabReport['needs_historical_sync'] ?? false),
             'canManageTarget' => $this->canManageTarget(),
             'isSuperadmin' => $this->isSuperadmin(),
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Modal & Persediaan Merek']);
     }
 }

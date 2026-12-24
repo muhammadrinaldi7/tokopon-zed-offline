@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use Livewire\Component;
 use App\Models\OrderItem;
 use App\Models\SellPhone;
@@ -11,6 +13,8 @@ use Livewire\Attributes\Computed;
 
 class DevicePassport extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public $searchImei = '';
     public $deviceHistory = [];
     public $deviceInfo = null;
@@ -225,12 +229,12 @@ class DevicePassport extends Component
 
     public function render()
     {
-        return view('livewire.zoffline.device-passport')->layout('layouts.z');
+        return view('livewire.zoffline.device-passport')->layout($this->workspaceLayout(), ['title' => 'Device Passport']);
     }
 
     public function goBack()
     {
-        return $this->redirect(route('zoffline'), navigate: true);
+        return $this->redirect($this->inAdminWorkspace ? route('admin.dashboard') : route('zoffline'), navigate: true);
     }
 
     public function getSelectedQc()

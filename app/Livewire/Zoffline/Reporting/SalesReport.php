@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Exports\SalesReportExport;
 use App\Exports\SalesVendorReportExport;
 use App\Models\BusinessUnit;
@@ -15,7 +17,7 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class SalesReport extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $activeTab = 'transactions';
     public $dateRange = 'this_month';
@@ -1208,6 +1210,6 @@ class SalesReport extends Component
                 'gross' => $totalGross,
                 'net' => $totalNet
             ]
-        ])->layout('layouts.z');
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Penjualan']);
     }
 }

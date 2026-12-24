@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Exports\PromoReportExport;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -14,7 +16,7 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class PromoReport extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $dateRange = 'this_month';
     public $startDate;
@@ -516,6 +518,6 @@ class PromoReport extends Component
             ->sort(SORT_NATURAL | SORT_FLAG_CASE)
             ->values();
 
-        return view('livewire.zoffline.reporting.promo-report', compact('orders', 'availableBrands'))->layout('layouts.z');
+        return view('livewire.zoffline.reporting.promo-report', compact('orders', 'availableBrands'))->layout($this->workspaceLayout(), ['title' => 'Laporan Promo & Diskon']);
     }
 }

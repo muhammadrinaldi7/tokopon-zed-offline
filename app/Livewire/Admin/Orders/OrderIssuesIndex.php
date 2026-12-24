@@ -3,6 +3,7 @@
 namespace App\Livewire\Admin\Orders;
 
 use App\Exports\OrderIssuesExport;
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
 use App\Models\Order;
 use App\Models\OrderIssue;
 use Carbon\Carbon;
@@ -14,7 +15,16 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class OrderIssuesIndex extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
+
+    public bool $fromReporting = false;
+
+    public function mount(): void
+    {
+        if (!request()->routeIs('livewire.update')) {
+            $this->fromReporting = request()->routeIs('reporting.*', 'admin.reporting.*');
+        }
+    }
 
     public string $search = '';
     public string $statusFilter = '';
@@ -180,8 +190,6 @@ class OrderIssuesIndex extends Component
 
         $issues = $this->getFilteredQuery()->paginate(15);
 
-        $layout = request()->routeIs('reporting.*') || request()->routeIs('zoffline.*') ? 'layouts.z' : 'layouts.admin';
-
         return view('livewire.admin.orders.order-issues-index', [
             'issues' => $issues,
             'totalIssues' => $totalIssues,
@@ -190,6 +198,6 @@ class OrderIssuesIndex extends Component
             'topCategory' => $topCategory ? ($categoryLabels[$topCategory->category] ?? $topCategory->category) : '-',
             'topCategoryCount' => $topCategory ? $topCategory->total : 0,
             'categoryLabels' => $categoryLabels,
-        ])->layout($layout, ['title' => 'Kendala & Kesalahan Pesanan']);
+        ])->layout($this->workspaceLayout(), ['title' => 'Kendala & Kesalahan Pesanan']);
     }
 }

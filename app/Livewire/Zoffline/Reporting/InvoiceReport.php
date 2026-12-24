@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\Order;
 use Carbon\Carbon;
 use Livewire\Attributes\Layout;
@@ -12,6 +14,8 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class InvoiceReport extends Component
 {
+    use ResolvesWorkspaceLayout;
+
 
     use WithPagination;
 
@@ -402,7 +406,6 @@ class InvoiceReport extends Component
         return 'BANK';
     }
 
-    #[Layout('layouts.z')]
     public function render()
     {
         $orders = $this->ordersQuery->paginate(20);
@@ -437,6 +440,6 @@ class InvoiceReport extends Component
                 'gross' => $totalGross,
                 'net' => $totalNet
             ]
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Pembayaran']);
     }
 }

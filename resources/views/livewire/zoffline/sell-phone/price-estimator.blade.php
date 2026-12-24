@@ -73,7 +73,7 @@
         {{-- Top Navigation & Header Bar --}}
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-2xl p-4 md:px-6 shadow-xs border border-neutral-200/80">
             <div class="flex items-center gap-3">
-                <a href="{{ route('zoffline') }}" wire:navigate
+                <a href="{{ route($inAdminWorkspace ? 'admin.buyback.index' : 'zoffline') }}" wire:navigate
                     class="w-10 h-10 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 flex items-center justify-center transition-all duration-200 shadow-2xs hover:scale-105 shrink-0">
                     <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -107,8 +107,8 @@
                     </button>
                 @endif
                 @can('sell-phone')
-                    <a href="{{ route('zoffline.sell-phone') }}" wire:navigate
-                        class="px-3.5 py-2 rounded-xl bg-[#4E44DB] hover:bg-[#3f36b8] text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-all">
+                    <a href="{{ route($inAdminWorkspace ? 'admin.finance.sell-phone' : 'zoffline.sell-phone') }}" wire:navigate
+                        class="px-3.5 py-2 rounded-xl bg-[#1c69d4] hover:bg-[#1557B0] text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-all">
                         <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
                         </svg>
@@ -128,7 +128,7 @@
                 </div>
                 <input type="text" wire:model.live.debounce.300ms="quick_search"
                     placeholder="Pencarian Cepat: Ketik tipe / model HP (contoh: iPhone 13 128, Galaxy S23, dsb)..."
-                    class="block w-full pl-10 pr-9 py-2.5 bg-neutral-50/80 border border-neutral-200 rounded-xl text-xs md:text-sm font-medium text-neutral-800 placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-[#4E44DB] focus:bg-white transition-all">
+                    class="block w-full pl-10 pr-9 py-2.5 bg-neutral-50/80 border border-neutral-200 rounded-xl text-xs md:text-sm font-medium text-neutral-800 placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-[#1c69d4] focus:bg-white transition-all">
                 @if (!empty($quick_search))
                     <button type="button" wire:click="$set('quick_search', '')"
                         class="absolute inset-y-0 right-0 pr-3 flex items-center text-neutral-400 hover:text-neutral-600">
@@ -146,7 +146,7 @@
                         <button type="button" wire:click="selectProduct({{ $item['id'] }})"
                             class="w-full px-3 py-2 text-left hover:bg-white rounded-lg flex items-center justify-between transition-colors group cursor-pointer">
                             <div>
-                                <span class="font-bold text-xs md:text-sm text-neutral-800 group-hover:text-[#4E44DB]">{{ $item['name'] }}</span>
+                                <span class="font-bold text-xs md:text-sm text-neutral-800 group-hover:text-[#1c69d4]">{{ $item['name'] }}</span>
                                 <div class="flex items-center gap-1.5 mt-0.5 text-[11px] text-neutral-500">
                                     <span class="font-semibold text-neutral-600">{{ $item['brand'] }}</span>
                                     <span>•</span>
@@ -606,7 +606,7 @@
 
                             <button type="button" wire:click="handoffToSellPhone"
                                 @if (!$hasOfficialPrice || $isDefaultRules) disabled @endif
-                                class="w-full py-3 px-4 rounded-xl bg-[#4E44DB] hover:bg-[#3f36b8] text-white font-bold text-xs md:text-sm flex items-center justify-center gap-2 shadow-xs transition-all duration-200
+                                class="w-full py-3 px-4 rounded-xl bg-[#1c69d4] hover:bg-[#1557B0] text-white font-bold text-xs md:text-sm flex items-center justify-center gap-2 shadow-xs transition-all duration-200
                                 {{ (!$hasOfficialPrice || $isDefaultRules) ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer' }}">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6" />

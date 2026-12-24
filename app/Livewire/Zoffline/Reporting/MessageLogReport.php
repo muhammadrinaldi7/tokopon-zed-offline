@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Exports\MessageLogExport;
 use App\Models\Branch;
 use App\Models\BusinessUnit;
@@ -14,10 +16,9 @@ use Livewire\Component;
 use Livewire\WithPagination;
 use Maatwebsite\Excel\Facades\Excel;
 
-#[Layout('layouts.z', ['title' => 'Laporan Pengiriman Pesan (WA & Email)'])]
 class MessageLogReport extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     // Filters
     public string $dateRange = 'this_month';
@@ -235,6 +236,6 @@ class MessageLogReport extends Component
             ],
             'canSync' => $this->canSync(),
             'isAdmin' => $this->isAdmin(),
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Pengiriman Pesan']);
     }
 }

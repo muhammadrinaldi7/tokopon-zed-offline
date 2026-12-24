@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -17,7 +19,7 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class StockReport extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $search = '';
     public $sortField = 'sku';
@@ -451,7 +453,7 @@ class StockReport extends Component
                     'total_potential_revenue' => 0,
                 ],
                 'hasAppliedFilter' => false,
-            ])->layout('layouts.z');
+            ])->layout($this->workspaceLayout(), ['title' => 'Laporan Stok Gudang']);
         }
 
         // 2. Query dasar dengan seluruh filter aktif
@@ -534,6 +536,6 @@ class StockReport extends Component
             'availableProyeks' => $filterOptions['proyeks'],
             'summary' => $summary,
             'hasAppliedFilter' => true,
-        ])->layout('layouts.z');
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Stok Gudang']);
     }
 }

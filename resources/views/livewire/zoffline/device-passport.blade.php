@@ -1,7 +1,7 @@
-<div class="relative min-h-screen bg-neutral-50 p-4 sm:p-8 font-sans">
+<div class="{{ $inAdminWorkspace ? 'relative font-sans' : 'relative min-h-screen bg-neutral-50 p-4 sm:p-8 font-sans' }}">
     {{-- Decorative Background Elements --}}
     <div
-        class="absolute top-0 left-0 w-full h-96 bg-gradient-to-b from-emerald-100/50 to-neutral-50 pointer-events-none -z-10">
+        class="{{ $inAdminWorkspace ? 'hidden' : 'absolute top-0 left-0 w-full h-96 bg-gradient-to-b from-emerald-100/50 to-neutral-50 pointer-events-none -z-10' }}">
     </div>
 
     <div class="max-w-4xl mx-auto">

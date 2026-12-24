@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Exports\ProjectSalesReportExport;
 use App\Models\Branch;
 use App\Models\BusinessUnit;
@@ -16,6 +18,8 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class ProjectSalesReport extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public $dateRange = 'this_month';
     public $startDate;
     public $endDate;
@@ -460,6 +464,6 @@ class ProjectSalesReport extends Component
             'availableBranches' => $availableBranches,
             'availableProjects' => $this->availableProjects,
             'detailItems' => $this->detailItems,
-        ])->layout('layouts.z');
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Penjualan Proyek']);
     }
 }

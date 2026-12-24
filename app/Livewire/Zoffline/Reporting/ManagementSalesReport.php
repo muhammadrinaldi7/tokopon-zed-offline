@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Exports\ManagementSalesReportExport;
 use App\Models\Branch;
 use App\Models\BusinessUnit;
@@ -18,7 +20,7 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class ManagementSalesReport extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $dateRange = 'this_month';
     public $startDate;
@@ -840,7 +842,7 @@ class ManagementSalesReport extends Component
             'availableVendors' => $availableVendors,
             'availableProjects' => $availableProjects,
             'summary' => $summary,
-        ])->layout('layouts.z');
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Manajemen Penjualan']);
     }
 
     public function viewReceipt(int $orderId): void

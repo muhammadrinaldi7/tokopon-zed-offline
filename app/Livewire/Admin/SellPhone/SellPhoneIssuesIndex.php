@@ -3,6 +3,7 @@
 namespace App\Livewire\Admin\SellPhone;
 
 use App\Exports\SellPhoneIssuesExport;
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
 use App\Models\SellPhone;
 use App\Models\SellPhoneIssue;
 use App\Models\User;
@@ -16,7 +17,16 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class SellPhoneIssuesIndex extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
+
+    public bool $fromReporting = false;
+
+    public function mount(): void
+    {
+        if (!request()->routeIs('livewire.update')) {
+            $this->fromReporting = request()->routeIs('reporting.*', 'admin.reporting.*');
+        }
+    }
 
     public string $search = '';
     public string $statusFilter = '';
@@ -216,6 +226,6 @@ class SellPhoneIssuesIndex extends Component
             'topCategory' => $topCategory ? ($categoryLabels[$topCategory->category] ?? $topCategory->category) : '-',
             'topCategoryCount' => $topCategory ? $topCategory->total : 0,
             'categoryLabels' => $categoryLabels,
-        ])->layout('layouts.z', ['title' => 'Kendala & Kesalahan Pembelian HP']);
+        ])->layout($this->workspaceLayout(), ['title' => 'Kendala & Kesalahan Pembelian HP']);
     }
 }

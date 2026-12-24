@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\Reporting;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\Branch;
 use App\Models\BusinessUnit;
 use App\Models\Warranty;
@@ -16,7 +18,7 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class WarrantyReport extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public $dateRange = 'this_month';
     public $startDate;
@@ -268,7 +270,6 @@ class WarrantyReport extends Component
         ]);
     }
 
-    #[Layout('layouts.z')]
     public function render()
     {
         $businessUnits = BusinessUnit::orderBy('name')->get();
@@ -312,6 +313,6 @@ class WarrantyReport extends Component
             'topPromotors' => $topPromotors,
             'businessUnits' => $businessUnits,
             'branches' => $branches,
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Laporan Garansi']);
     }
 }

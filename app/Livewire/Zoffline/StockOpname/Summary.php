@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\StockOpname;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\ApprovalRequest;
 use App\Models\StockOpname;
 use App\Models\StockOpnameItem;
@@ -11,9 +13,10 @@ use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 
-#[Layout('layouts.z', ['title' => 'Review & Berita Acara Stock Opname'])]
 class Summary extends Component
 {
+    use ResolvesWorkspaceLayout;
+
     public StockOpname $opname;
     public $notes = '';
 
@@ -115,7 +118,7 @@ class Summary extends Component
             'status' => 'COUNTING',
         ]);
 
-        return $this->redirectRoute('zoffline.stock-opname.count', $this->opname->id, navigate: true);
+        return $this->redirectRoute($this->inAdminWorkspace ? 'admin.stock-opname.count' : 'zoffline.stock-opname.count', $this->opname->id, navigate: true);
     }
 
     public function render()
@@ -181,6 +184,6 @@ class Summary extends Component
             'unexpectedSerials' => $unexpectedSerials,
             'latestApproval'    => $latestApproval,
             'scannersSummary'   => $scannersSummary,
-        ]);
+        ])->layout($this->workspaceLayout(), ['title' => 'Review & Berita Acara Stock Opname']);
     }
 }

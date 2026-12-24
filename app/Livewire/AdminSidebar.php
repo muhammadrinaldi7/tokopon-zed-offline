@@ -163,7 +163,7 @@ class AdminSidebar extends Component
         if ($user->can('manage-orders') || $user->hasRole('superadmin')) {
             $financeChildren = [];
             if ($user->can('manage-orders')) {
-                $financeChildren[] = $makeLink('Proses Pembelian', 'zoffline.sell-phone', ['zoffline.sell-phone']);
+                $financeChildren[] = $makeLink('Proses Pembelian', 'admin.finance.sell-phone', ['admin.finance.sell-phone*', 'zoffline.sell-phone']);
                 $financeChildren[] = $makeLink('Proses Garansi / Retur', 'admin.finance.warranty-return', ['admin.finance.warranty-return*']);
             }
             if ($user->hasRole('superadmin')) {
@@ -200,13 +200,13 @@ class AdminSidebar extends Component
 
         $inventoryChildren = [];
         if ($user->can('view-stock')) {
-            $inventoryChildren[] = $makeLink('Cek Stock', 'zoffline.cek-stock', ['zoffline.cek-stock']);
-            $inventoryChildren[] = $makeLink('Pemakaian Inventaris', 'zoffline.pemakaian-inventaris', ['zoffline.pemakaian-inventaris', 'admin.adjustment.*']);
+            $inventoryChildren[] = $makeLink('Cek Stock', 'admin.inventory.cek-stock', ['admin.inventory.cek-stock', 'admin.inventory.check-serial-number', 'admin.inventory.sn-history', 'zoffline.cek-stock']);
+            $inventoryChildren[] = $makeLink('Pemakaian Inventaris', 'admin.adjustment.index', ['admin.adjustment.*', 'zoffline.pemakaian-inventaris']);
         }
         if ($user->canAny(['view-pos', 'view-stock'])) {
-            $inventoryChildren[] = $makeLink('Stock Opname', 'zoffline.stock-opname.index', ['zoffline.stock-opname.*']);
+            $inventoryChildren[] = $makeLink('Stock Opname', 'admin.stock-opname.index', ['admin.stock-opname.*', 'zoffline.stock-opname.*']);
         }
-        $inventoryChildren[] = $makeLink('Device Passport', 'zoffline.device-passport', ['zoffline.device-passport', 'admin.qc.device-passport']);
+        $inventoryChildren[] = $makeLink('Device Passport', 'admin.device-passport', ['admin.device-passport', 'zoffline.device-passport', 'admin.qc.device-passport']);
         $catalogItems[] = $makeGroup('inventory', 'Inventaris & Opname', 'clipboard-check', $inventoryChildren);
 
         $rawSections[] = [
@@ -227,7 +227,7 @@ class AdminSidebar extends Component
                 $buybackChildren[] = $makeLink('Perangkat Tertaut', 'admin.buyback.mapped-devices', ['admin.buyback.mapped-devices*', 'admin.buyback.create']);
                 $buybackChildren[] = $makeLink('Aturan Harga Beli', 'admin.buyback.tiers', ['admin.buyback.tiers']);
                 if ($user->can('sell-phone')) {
-                    $buybackChildren[] = $makeLink('Estimasi Harga Beli', 'zoffline.estimasi-harga-beli', ['zoffline.estimasi-harga-beli']);
+                    $buybackChildren[] = $makeLink('Estimasi Harga Beli', 'admin.buyback.estimator', ['admin.buyback.estimator', 'zoffline.estimasi-harga-beli']);
                 }
             }
             $afterSalesItems[] = $makeGroup('buyback', 'Buyback & Pembelian HP', 'document-text', $buybackChildren);

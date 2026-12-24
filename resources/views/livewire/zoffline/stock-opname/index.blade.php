@@ -5,7 +5,7 @@
             <div class="flex items-center gap-3 mb-1">
                 <h2 class="text-2xl font-bold text-gray-800 tracking-tight">Stock Opname Cabang</h2>
                 @if(!$isGlobal && $user->branch)
-                    <span class="px-3 py-1 bg-blue-50 text-[#4E44DB] border border-blue-200 text-xs font-bold rounded-lg flex items-center gap-1.5">
+                    <span class="px-3 py-1 bg-blue-50 text-[#1c69d4] border border-blue-200 text-xs font-bold rounded-lg flex items-center gap-1.5">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/>
                         </svg>
@@ -21,7 +21,7 @@
 
         <div>
             <button wire:click="navigateToCreate"
-                class="px-5 py-2.5 bg-[#4E44DB] hover:bg-[#3d34b3] text-white rounded-xl shadow-md hover:shadow-lg transition-all font-semibold flex items-center gap-2 text-sm cursor-pointer">
+                class="px-5 py-2.5 bg-[#1c69d4] hover:bg-[#1557B0] text-white rounded-xl shadow-md hover:shadow-lg transition-all font-semibold flex items-center gap-2 text-sm cursor-pointer">
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
                 </svg>
@@ -164,15 +164,15 @@
                             <td class="px-5 py-4 text-right whitespace-nowrap">
                                 <div class="flex items-center justify-end gap-1.5">
                                     @if($opname->status === 'COUNTING')
-                                        <a href="{{ route('zoffline.stock-opname.count', $opname->id) }}" wire:navigate
-                                            class="px-3 py-1.5 bg-[#4E44DB] hover:bg-[#3d34b3] text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-1">
+                                        <a href="{{ route($inAdminWorkspace ? 'admin.stock-opname.count' : 'zoffline.stock-opname.count', $opname->id) }}" wire:navigate
+                                            class="px-3 py-1.5 bg-[#1c69d4] hover:bg-[#1557B0] text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-1">
                                             <span>Hitung Fisik</span>
                                             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
                                             </svg>
                                         </a>
                                     @else
-                                        <a href="{{ route('zoffline.stock-opname.summary', $opname->id) }}" wire:navigate
+                                        <a href="{{ route($inAdminWorkspace ? 'admin.stock-opname.summary' : 'zoffline.stock-opname.summary', $opname->id) }}" wire:navigate
                                             class="p-1.5 text-neutral-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition" title="Lihat Berita Acara & Rincian">
                                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>

@@ -152,7 +152,51 @@ Route::middleware(['auth'])->group(function () {
 Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(function () {
     // Route::get('/pos', \App\Livewire\Admin\Pos\PointOfSale::class)->name('pos')->middleware('can:view-pos');
     Route::livewire('/dashboard', 'pages::admin.dashboard')->name('dashboard')->middleware('can:view_dashboard');
-    Route::get('/reporting', \App\Livewire\Zoffline\Reporting\Reporting::class)->name('reporting.index')->middleware('can:view-reporting');
+
+    // Pusat Laporan & Seluruh Sub-Laporan (Admin Shell)
+    Route::prefix('reporting')->name('reporting.')->middleware('can:view-reporting')->group(function () {
+        Route::get('/', \App\Livewire\Zoffline\Reporting\Reporting::class)->name('index');
+        Route::get('/sales', \App\Livewire\Zoffline\Reporting\SalesReport::class)->name('sales');
+        Route::get('/account-manager', \App\Livewire\Zoffline\Reporting\AccountManagerReport::class)->name('account-manager');
+        Route::get('/sales-management', \App\Livewire\Zoffline\Reporting\ManagementSalesReport::class)->name('sales-management');
+        Route::get('/sales-project', \App\Livewire\Zoffline\Reporting\ProjectSalesReport::class)->name('sales-project');
+        Route::get('/brand-capital', \App\Livewire\Zoffline\Reporting\BrandCapitalReport::class)->name('brand-capital');
+        Route::get('/promo', \App\Livewire\Zoffline\Reporting\PromoReport::class)->name('promo');
+        Route::get('/products', \App\Livewire\Zoffline\Reporting\ProductReport::class)->name('products');
+        Route::get('/stock', \App\Livewire\Zoffline\Reporting\StockReport::class)->name('stock');
+        Route::get('/laporan-stok', \App\Livewire\Zoffline\Reporting\LaporanStok::class)->name('laporan-stok');
+        Route::get('/laporan-unit-harga', \App\Livewire\Zoffline\Reporting\LaporanUnitRentangHarga::class)->name('laporan-unit-harga')->middleware('can:cek-unit-rentang-harga');
+        Route::get('/staff', \App\Livewire\Zoffline\Reporting\StaffReport::class)->name('staff');
+        Route::get('/laba-rugi', \App\Livewire\Zoffline\Reporting\IncomeStatement::class)->name('income-statement');
+        Route::get('/profit', \App\Livewire\Zoffline\Reporting\ProfitReport::class)->name('profit');
+        Route::get('/closing-kasir', \App\Livewire\Zoffline\Reporting\ClosingKasirReport::class)->name('closing-kasir');
+        Route::get('/monitoring-kasir-report', \App\Livewire\Zoffline\Reporting\MonitoringKasirReport::class)->name('monitoring-kasir-report')->middleware('can:report-monitoring-kasir');
+        Route::get('/pembatalan', \App\Livewire\Zoffline\Reporting\CancellationReport::class)->name('pembatalan');
+        Route::get('/sales-order', \App\Livewire\Zoffline\Reporting\SalesOrderReport::class)->name('sales-order');
+        Route::get('/warranty', WarrantyReport::class)->name('warranty');
+        Route::get('/return-report', \App\Livewire\Zoffline\Reporting\ReturnReport::class)->name('return-report');
+        Route::get('/dashboard', \App\Livewire\Zoffline\Reporting\Dashboard::class)->name('dashboard-bm');
+        Route::get('/laporan-pembayaran', \App\Livewire\Zoffline\Reporting\InvoiceReport::class)->name('pembayaran');
+        Route::get('/pembelian', \App\Livewire\Zoffline\Reporting\LaporanPembelian::class)->name('pembelian');
+        Route::get('/cek-harga', \App\Livewire\Zoffline\Reporting\CheckPrice::class)->name('cek-harga');
+        Route::get('/order-issues', \App\Livewire\Admin\Orders\OrderIssuesIndex::class)->name('order-issues');
+        Route::get('/sell-phone-issues', \App\Livewire\Admin\SellPhone\SellPhoneIssuesIndex::class)->name('sell-phone-issues');
+        Route::get('/message-logs', \App\Livewire\Zoffline\Reporting\MessageLogReport::class)->name('message-logs')->middleware('can:view-message-logs');
+    });
+
+    // Modul Operasional Bersama POS/Admin (Admin Shell)
+    Route::get('/inventory/cek-stock', CekStock::class)->name('inventory.cek-stock')->middleware('can:view-stock');
+    Route::get('/inventory/check-serial-number', CheckSerialNumber::class)->name('inventory.check-serial-number')->middleware('can:view-warehouse-stocks');
+    Route::get('/inventory/check-serial-number/history', SerialNumberHistory::class)->name('inventory.sn-history')->middleware('can:view-warehouse-stocks');
+
+    Route::prefix('stock-opname')->name('stock-opname.')->group(function () {
+        Route::get('/', \App\Livewire\Zoffline\StockOpname\Index::class)->name('index');
+        Route::get('/create', \App\Livewire\Zoffline\StockOpname\Create::class)->name('create');
+        Route::get('/{opname}/count', \App\Livewire\Zoffline\StockOpname\Count::class)->name('count');
+        Route::get('/{opname}/summary', \App\Livewire\Zoffline\StockOpname\Summary::class)->name('summary');
+    });
+
+    Route::get('/device-passport', \App\Livewire\Zoffline\DevicePassport::class)->name('device-passport');
     // QC & Inspeksi
     Route::get('/purchase-invoice-export', AccurateInvoiceExport::class)->name('purchase.invoice.export');
 
@@ -196,6 +240,8 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::prefix('finance')->name('finance.')->group(function () {
         Route::get('/warranty-return', \App\Livewire\Admin\Finance\WarrantyReturn::class)->name('warranty-return');
         Route::get('/warranty-return/{claim}', \App\Livewire\Admin\Finance\WarrantyReturnShow::class)->name('warranty-return.show');
+        Route::get('/sell-phone', \App\Livewire\Zoffline\SellPhone\SellPhone::class)->name('sell-phone')->middleware('can:sell-phone');
+        Route::get('/sell-phone-history', \App\Livewire\Zoffline\SellPhone\History::class)->name('sell-phone-history')->middleware('can:sell-phone-history');
     });
 
     // Sales Order (Mini Accurate)
@@ -248,6 +294,7 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
         Route::get('/mapped-devices/{tier_id}', App\Livewire\Admin\Buyback\MappedDeviceShow::class)->name('mapped-devices.show');
         Route::get('/devices/create', App\Livewire\Admin\Buyback\DeviceForm::class)->name('create');
         Route::get('/tiers', App\Livewire\Admin\Buyback\TierIndex::class)->name('tiers');
+        Route::get('/price-estimator', \App\Livewire\Zoffline\SellPhone\PriceEstimator::class)->name('estimator')->middleware('can:sell-phone');
     });
 
     Route::prefix('warranty')->name('warranty.')->group(function () {

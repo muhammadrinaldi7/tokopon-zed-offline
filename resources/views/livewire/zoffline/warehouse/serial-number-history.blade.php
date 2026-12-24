@@ -2,7 +2,7 @@
     {{-- ═══ HEADER ═══ --}}
     <div class="flex flex-col md:flex-row md:items-start justify-between gap-4">
         <div>
-            <a href="{{ route('zoffline.check-serial-number') }}" wire:navigate
+            <a href="{{ route($inAdminWorkspace ? 'admin.inventory.check-serial-number' : 'zoffline.check-serial-number') }}" wire:navigate
                 class="text-sm font-semibold text-gray-500 hover:text-blue-600 inline-flex items-center gap-1.5 mb-2 transition-colors">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />

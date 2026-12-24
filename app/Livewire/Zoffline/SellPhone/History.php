@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Zoffline\SellPhone;
 
+use App\Livewire\Concerns\ResolvesWorkspaceLayout;
+
 use App\Models\ApprovalRequest;
 use App\Models\Branch;
 use App\Models\ProductSerialNumber;
@@ -21,10 +23,9 @@ use App\Services\MessageDispatchService;
 use Mike42\Escpos\PrintConnectors\DummyPrintConnector;
 use Mike42\Escpos\Printer;
 
-#[Layout('layouts.z', ['title' => 'Riwayat Jual HP'])]
 class History extends Component
 {
-    use WithPagination;
+    use ResolvesWorkspaceLayout, WithPagination;
 
     public string $search = '';
     public string $filterPayment = '';
@@ -621,6 +622,6 @@ class History extends Component
 
         $sells = $query->latest()->paginate(10);
 
-        return view('livewire.zoffline.sell-phone.history', compact('sells', 'summary', 'availableBranches', 'isAdmin'));
+        return view('livewire.zoffline.sell-phone.history', compact('sells', 'summary', 'availableBranches', 'isAdmin'))->layout($this->workspaceLayout(), ['title' => 'Riwayat Jual HP']);
     }
 }

@@ -3,7 +3,7 @@
     <div class="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
             <div class="flex items-center gap-2">
-                <a href="{{ route('admin.sell-phones.index') }}" wire:navigate
+                <a href="{{ $fromReporting ? route($inAdminWorkspace ? 'admin.reporting.index' : 'zoffline.reporting') : route('admin.sell-phones.index') }}" wire:navigate
                     class="text-gray-400 hover:text-gray-700 transition">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
