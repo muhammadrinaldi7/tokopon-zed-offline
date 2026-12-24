@@ -38,6 +38,11 @@ Route::get('/v1/public/sitemap.xml', [\App\Http\Controllers\Api\PublicSitemapCon
     ->middleware('throttle:60,1')
     ->name('api.public.sitemap');
 
+// Lightweight Product SEO HTML (Publik bebas X-Client-Key — untuk Social Crawler & Nginx Proxy /produk/{id})
+Route::get('/v1/public/seo/produk/{id}', [\App\Http\Controllers\Api\PublicProductSeoController::class, 'show'])
+    ->middleware('throttle:120,1')
+    ->name('api.public.seo.product');
+
 // Xendit Webhooks
 Route::post('/webhooks/xendit/invoice', [\App\Http\Controllers\Api\XenditWebhookController::class, 'handleInvoiceCallback'])
     ->name('api.webhooks.xendit.invoice');

@@ -31,7 +31,7 @@ class PublicSitemapController extends Controller
             $baseUrl = 'https://syihabstore.id';
         }
 
-        $cacheKey = 'public_sitemap_xml_v1:' . md5($baseUrl);
+        $cacheKey = 'public_sitemap_xml_v2:' . md5($baseUrl);
 
         $xml = Cache::remember($cacheKey, self::CACHE_TTL_SECONDS, function () use ($baseUrl) {
             return $this->buildSitemapXml($baseUrl);
@@ -53,6 +53,9 @@ class PublicSitemapController extends Controller
 
         $staticRoutes = [
             ['path' => '/', 'changefreq' => 'daily', 'priority' => '1.0'],
+            ['path' => '/hp-baru', 'changefreq' => 'daily', 'priority' => '0.9'],
+            ['path' => '/hp-second', 'changefreq' => 'daily', 'priority' => '0.9'],
+            ['path' => '/flash-sale', 'changefreq' => 'daily', 'priority' => '0.9'],
             ['path' => '/katalog', 'changefreq' => 'daily', 'priority' => '0.9'],
             ['path' => '/tukartambah', 'changefreq' => 'weekly', 'priority' => '0.9'],
             ['path' => '/simulasi-kredit', 'changefreq' => 'weekly', 'priority' => '0.8'],
