@@ -1,42 +1,79 @@
-<header class="bg-white shadow-sm border-b border-gray-100 rounded-2xl mx-4 lg:mx-8 mt-4 mb-6 px-4 lg:px-6 py-3 flex items-center justify-between">
-    <div class="flex items-center gap-3 lg:gap-4">
+@props(['title' => null])
+
+@php
+    $pageContext = \App\Livewire\AdminSidebar::resolvePageContext($title);
+    $pageTitle = $pageContext['title'];
+    $pageSection = $pageContext['section'];
+@endphp
+
+<header class="h-14 bg-white/95 backdrop-blur-xs border-b border-slate-200/80 px-4 lg:px-8 flex items-center justify-between gap-3 shrink-0 z-20">
+    {{-- Left: Sidebar toggles + Breadcrumb & Active Page Title --}}
+    <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
         <!-- Hamburger Menu (Mobile) -->
-        <button @click="sidebarOpen = true"
-            class="lg:hidden p-2 -ml-2 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">
-            <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+        <button type="button" @click="sidebarOpen = true"
+            class="lg:hidden p-2 -ml-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors shrink-0 cursor-pointer"
+            aria-label="Buka Menu">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
                 stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
             </svg>
         </button>
 
-        <!-- Toggle Menu (Desktop) -->
-        <button @click="sidebarCollapsed = !sidebarCollapsed"
-            class="hidden lg:block p-2 -ml-2 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer">
+        <!-- Toggle Collapse (Desktop) -->
+        <button type="button" @click="sidebarCollapsed = !sidebarCollapsed"
+            class="hidden lg:inline-flex p-2 -ml-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors shrink-0 cursor-pointer"
+            title="Ciutkan / Perluas Sidebar"
+            aria-label="Ciutkan atau perluas sidebar">
             <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
-                stroke-width="2">
+                stroke-width="1.9">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h7" />
             </svg>
         </button>
 
-        <h1 class="text-2xl font-bold border-b-2 border-transparent inline-block text-[#262626] tracking-tight">
-            Halo, {{ explode(' ', auth()->user()->name ?? 'User')[0] }}
-        </h1>
+        <div class="min-w-0">
+            <div class="hidden sm:flex items-center gap-1.5 text-[11px] font-medium text-slate-400 leading-none mb-0.5 truncate">
+                <span>Admin</span>
+                <span>/</span>
+                <span class="text-slate-500 font-semibold truncate">{{ $pageSection }}</span>
+            </div>
+            <h1 class="text-sm sm:text-[15px] font-bold text-slate-900 tracking-tight truncate leading-tight">
+                {{ $pageTitle }}
+            </h1>
+        </div>
     </div>
 
-    <div class="flex items-center gap-5">
+    {{-- Right: Quick Search (Ctrl+K) + Business Unit Switcher + Printer + POS Hub --}}
+    <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <button type="button" @click="$dispatch('open-admin-command-palette')"
+            class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100/90 hover:bg-slate-200/70 border border-slate-200/80 text-slate-500 hover:text-slate-700 text-xs font-medium transition-colors cursor-pointer"
+            title="Cari menu admin (Ctrl+K)">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+            </svg>
+            <span class="hidden md:inline">Cari menu...</span>
+            <kbd class="hidden md:inline-block px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-white text-slate-500 rounded border border-slate-200 leading-none">
+                Ctrl+K
+            </kbd>
+        </button>
+
         <livewire:admin.components.business-unit-switcher />
-        <button class="text-yellow-500 hover:text-yellow-600 transition-colors cursor-pointer">
-            <svg xmlns="http://www.w3.org/2000/svg" class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="currentColor">
-                <path
-                    d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z" />
+
+        <button type="button" @click="$dispatch('open-printer-settings')"
+            class="p-2 rounded-xl border border-slate-200 bg-white hover:bg-[#EFF6FF] hover:border-[#BFDBFE] text-slate-600 hover:text-[#1c69d4] transition-colors cursor-pointer shrink-0"
+            title="Pengaturan Printer Kasir"
+            aria-label="Pengaturan Printer Kasir">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 9V4a1 1 0 011-1h10a1 1 0 011 1v5M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v7H6v-7z" />
             </svg>
         </button>
-        <button class="text-gray-400 hover:text-gray-600 transition-colors cursor-pointer">
-            <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" viewBox="0 0 24 24" fill="currentColor">
-                <path
-                    d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z" />
+
+        <a href="{{ route('zoffline') }}" wire:navigate
+            class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-[#EFF6FF] hover:border-[#BFDBFE] text-xs font-semibold text-slate-700 hover:text-[#1c69d4] transition-colors shrink-0"
+            title="Kembali ke Beranda Toko / POS Hub">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 9.5L4.5 4h15L21 9.5M4 9.5h16M5 9.5V20h14V9.5M9.5 20v-5h5v5" />
             </svg>
-        </button>
+            <span>POS Hub</span>
+        </a>
     </div>
 </header>
-

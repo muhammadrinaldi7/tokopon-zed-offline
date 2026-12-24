@@ -9,35 +9,25 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 
-<style>
-    /* Hide scrollbar for Chrome, Safari and Opera */
-    .no-scrollbar::-webkit-scrollbar {
-        display: none;
-    }
-
-    /* Hide scrollbar for IE, Edge and Firefox */
-    .no-scrollbar {
-        -ms-overflow-style: none;
-        /* IE and Edge */
-        scrollbar-width: none;
-        /* Firefox */
-    }
-</style>
-
-<body class="bg-neutral-50 text-neutral-800 font-sans antialiased overflow-hidden" x-data="{ sidebarOpen: false, sidebarCollapsed: false }">
-    <div class="flex h-screen w-full relative overflow-hidden">
+<body class="bg-[#F8FAFC] text-slate-800 font-sans antialiased overflow-hidden selection:bg-[#1c69d4] selection:text-white"
+    x-data="{
+        sidebarOpen: false,
+        sidebarCollapsed: localStorage.getItem('admin_sidebar_collapsed') === '1'
+    }"
+    x-init="$watch('sidebarCollapsed', val => localStorage.setItem('admin_sidebar_collapsed', val ? '1' : '0'))">
+    <div class="flex h-dvh w-full relative overflow-hidden">
         {{-- Overlay for mobile --}}
         <div x-show="sidebarOpen" x-transition.opacity @click="sidebarOpen = false"
-            class="fixed inset-0 bg-neutral-900/50 z-20 lg:hidden" style="display: none;" x-cloak></div>
+            class="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] z-30 lg:hidden" style="display: none;" x-cloak></div>
 
         {{-- Sidebar --}}
         <livewire:admin-sidebar />
 
         {{-- Main Content --}}
-        <div class="flex-1 flex flex-col h-full w-full overflow-hidden">
-            <x-admin.topbar />
+        <div class="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
+            <x-admin.topbar :title="$title ?? null" />
 
-            <main class="flex-1 overflow-y-auto overflow-x-hidden p-4 lg:px-8 pb-8 scroll-smooth">
+            <main class="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:px-8 lg:py-6 scroll-smooth">
                 {{ $slot }}
             </main>
         </div>
