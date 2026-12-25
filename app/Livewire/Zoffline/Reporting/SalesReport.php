@@ -5,10 +5,14 @@ namespace App\Livewire\Zoffline\Reporting;
 use App\Livewire\Concerns\ResolvesWorkspaceLayout;
 
 use App\Exports\SalesReportExport;
+use App\Exports\SalesUnitDetailReportExport;
 use App\Exports\SalesVendorReportExport;
 use App\Models\BusinessUnit;
 use App\Models\Order;
+use App\Services\OrderHppResolverService;
 use Carbon\Carbon;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -214,37 +218,64 @@ class SalesReport extends Component
             ->latest('orders.order_date');
     }
 
+    private function extractItemSerialNumbers($item): array
+    {
+        $sns = array_values(array_filter(array_map('trim', explode(',', (string) ($item->serial_number ?? '')))));
+        if (empty($sns) && $item->relationLoaded('serialNumbers')) {
+            $sns = $item->serialNumbers
+                ->pluck('serial_number')
+                ->map(fn($sn) => trim((string) $sn))
+                ->filter()
+                ->values()
+                ->all();
+        }
+        return $sns;
+    }
+
     /**
      * Prefetch metadata vendor/HPP serial number khusus 1 batch order agar hemat memori
      * dan tidak melampaui batas placeholder MySQL WHERE IN pada rentang 1 tahun.
      *
-     * @return array{0: \Illuminate\Support\Collection, 1: \Illuminate\Support\Collection, 2: \Illuminate\Support\Collection}
+     * @return array{0: \Illuminate\Support\Collection, 1: \Illuminate\Support\Collection, 2: \Illuminate\Support\Collection, 3: \Illuminate\Support\Collection, 4: \Illuminate\Support\Collection}
      */
     private function prefetchSnMetaForOrders($orders): array
     {
         $allSns = [];
         foreach ($orders as $order) {
             foreach ($order->items as $item) {
-                if ($item->serial_number) {
-                    foreach (array_filter(array_map('trim', explode(',', $item->serial_number))) as $sn) {
-                        $allSns[$sn] = true;
-                    }
+                foreach ($this->extractItemSerialNumbers($item) as $sn) {
+                    $allSns[$sn] = true;
                 }
             }
         }
 
         if (empty($allSns)) {
-            return [collect(), collect(), collect()];
+            return [collect(), collect(), collect(), collect(), collect()];
         }
 
         $snList = array_keys($allSns);
         $snVendors = collect();
+        $snVendorsByBu = collect();
         $sellPhones = collect();
+        $sellPhonesByBu = collect();
         $inspections = collect();
 
         foreach (array_chunk($snList, 500) as $snChunk) {
             foreach (\App\Models\ProductSerialNumber::with('vendor')->whereIn('serial_number', $snChunk)->get() as $row) {
-                $snVendors->put($row->serial_number, $row);
+                $buKey = ($row->business_unit_id ?? '') . '|' . $row->serial_number;
+                if (!$snVendorsByBu->has($buKey)) {
+                    $snVendorsByBu->put($buKey, $row);
+                }
+                if (!$snVendors->has($row->serial_number)) {
+                    $snVendors->put($row->serial_number, $row);
+                } else {
+                    $existing = $snVendors->get($row->serial_number);
+                    $existingScore = ($existing->vendor ? 2 : 0) + ((float) ($existing->hpp ?? 0) > 0 ? 1 : 0);
+                    $rowScore = ($row->vendor ? 2 : 0) + ((float) ($row->hpp ?? 0) > 0 ? 1 : 0);
+                    if ($rowScore > $existingScore) {
+                        $snVendors->put($row->serial_number, $row);
+                    }
+                }
             }
 
             foreach (\App\Models\SellPhone::with('user')
@@ -252,6 +283,10 @@ class SalesReport extends Component
                 ->where('status', 'COMPLETED')
                 ->latest()
                 ->get() as $sp) {
+                $buKey = ($sp->business_unit_id ?? '') . '|' . $sp->imei;
+                if (!$sellPhonesByBu->has($buKey)) {
+                    $sellPhonesByBu->put($buKey, $sp);
+                }
                 if (!$sellPhones->has($sp->imei)) {
                     $sellPhones->put($sp->imei, $sp);
                 }
@@ -268,7 +303,91 @@ class SalesReport extends Component
             }
         }
 
-        return [$snVendors, $sellPhones, $inspections];
+        return [$snVendors, $sellPhones, $inspections, $snVendorsByBu, $sellPhonesByBu];
+    }
+
+    /**
+     * Resolusi vendor & HPP asli per 1 IMEI/SN dengan prioritas Buyback (same-BU) -> PO Inspection -> ProductSerialNumber (same-BU lalu fallback cross-BU).
+     *
+     * @return array{vendor: string|null, hpp: float}
+     */
+    private function resolveSingleSnVendorAndHpp(
+        string $sn,
+        ?int $orderBuId,
+        bool $allowCrossBuBuyback,
+        $inspections,
+        $sellPhones,
+        $sellPhonesByBu,
+        $snVendors,
+        $snVendorsByBu
+    ): array {
+        $vendor = null;
+        $hpp = 0.0;
+        $buKey = ($orderBuId ?: '') . '|' . $sn;
+
+        // 1. Buyback / SellPhone
+        $sp = ($orderBuId && $sellPhonesByBu->has($buKey))
+            ? $sellPhonesByBu->get($buKey)
+            : ($allowCrossBuBuyback ? $sellPhones->get($sn) : null);
+
+        if ($sp) {
+            $customerName = $sp->bank_account_name ?: ($sp->user?->name ?? 'Customer');
+            $vendor = 'Customer: ' . $customerName;
+            if ((float) ($sp->appraised_value ?? 0) > 0) {
+                $hpp = (float) $sp->appraised_value;
+            }
+        }
+
+        // 2. PO Inspection
+        $insp = $inspections->get($sn);
+        if ($insp && $insp->inspectable?->purchaseOrder?->vendor) {
+            if (!$vendor) {
+                $vendor = $insp->inspectable->purchaseOrder->vendor->vendor_name;
+            }
+            if ($hpp <= 0 && (float) ($insp->inspectable->unit_price ?? 0) > 0) {
+                $hpp = (float) $insp->inspectable->unit_price;
+            }
+        }
+
+        // 3. ProductSerialNumber (same-BU dulu, lalu fallback cross-BU)
+        $psn = ($orderBuId && $snVendorsByBu->has($buKey))
+            ? $snVendorsByBu->get($buKey)
+            : $snVendors->get($sn);
+
+        if ($psn) {
+            if (!$vendor && $psn->vendor?->vendor_name) {
+                $vendor = $psn->vendor->vendor_name;
+            }
+            if ($hpp <= 0 && (float) ($psn->hpp ?? 0) > 0) {
+                $hpp = (float) $psn->hpp;
+            }
+        }
+
+        if ($orderBuId && $snVendorsByBu->has($buKey) && $snVendors->has($sn)) {
+            $fallbackPsn = $snVendors->get($sn);
+            if (!$vendor && $fallbackPsn?->vendor?->vendor_name) {
+                $vendor = $fallbackPsn->vendor->vendor_name;
+            }
+            if ($hpp <= 0 && (float) ($fallbackPsn?->hpp ?? 0) > 0) {
+                $hpp = (float) $fallbackPsn->hpp;
+            }
+        }
+
+        return [
+            'vendor' => $vendor,
+            'hpp' => $hpp,
+        ];
+    }
+
+    private function allocateAmountAcrossSlots(float $total, int $slotCount, int $idx, float &$tracker): float
+    {
+        if ($slotCount <= 1 || $idx === $slotCount - 1) {
+            return $total - $tracker;
+        }
+
+        $part = round($total / $slotCount);
+        $tracker += $part;
+        return $part;
     }
 
     private function streamTransactionsRows(callable $onRow): void
@@ -1002,19 +1121,67 @@ class SalesReport extends Component
         return Excel::download(new SalesVendorReportExport($rows), $excelFileName);
     }
 
-    public function getVendorSummaryProperty()
+    private function matchesUnitDetailFilters(array $unit): bool
     {
-        @ini_set('max_execution_time', 180);
-        @set_time_limit(180);
+        if ($this->vendorFilter) {
+            $v = trim((string) ($unit['vendor'] ?? ''));
+            if ($this->vendorFilter === 'unknown') {
+                if (!in_array($v, ['Tanpa Vendor / Unknown', '-', ''], true)) {
+                    return false;
+                }
+            } else {
+                $vf = strtolower(trim($this->vendorFilter));
+                if (!str_contains(strtolower($v), $vf)) {
+                    return false;
+                }
+            }
+        }
 
+        if ($this->activeTab === 'unit_details' && trim((string) $this->search) !== '') {
+            $term = strtolower(trim((string) $this->search));
+            $haystack = strtolower(implode(' ', [
+                $unit['imei'] ?? '',
+                $unit['order_number'] ?? '',
+                $unit['invoice_no'] ?? '',
+                $unit['so_number'] ?? '',
+                $unit['product_name'] ?? '',
+                $unit['sku'] ?? '',
+                $unit['merk'] ?? '',
+                $unit['proyek'] ?? '',
+                $unit['vendor'] ?? '',
+                $unit['customer_name'] ?? '',
+                $unit['sales_name'] ?? '',
+                $unit['cashier_name'] ?? '',
+                $unit['branch'] ?? '',
+            ]));
+
+            if (!str_contains($haystack, $term)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function streamUnitDetailItems(callable $onUnit): void
+    {
         $start = Carbon::parse($this->startDate)->startOfDay();
         $end = Carbon::parse($this->endDate)->endOfDay();
+        $buCrossBuybackMap = BusinessUnit::pluck('requires_inbound_qc', 'id')->all();
 
-        $vendorData = [];
-
-        Order::with(['items.variant', 'items.promos'])
+        Order::with([
+            'user.profile',
+            'salesBy',
+            'handledBy',
+            'businessUnit',
+            'payments.paymentMethod',
+            'payments.paymentMethodRate',
+            'items.variant',
+            'items.promos',
+            'items.serialNumbers',
+        ])
             ->whereBetween('orders.order_date', [$start, $end])
-            ->whereIn('orders.order_status', ['COMPLETED', 'piutang'])
+            ->whereIn('orders.order_status', ['COMPLETED', 'piutang', 'PIUTANG'])
             ->when($this->businessUnitFilter && $this->businessUnitFilter !== 'all', function ($query) {
                 $query->where('orders.business_unit_id', $this->businessUnitFilter);
             })
@@ -1028,44 +1195,610 @@ class SalesReport extends Component
                     });
                 });
             })
-            ->chunkById(400, function ($orders) use (&$vendorData) {
-                [$snVendors, $sellPhones, $inspections] = $this->prefetchSnMetaForOrders($orders);
+            ->chunkByIdDesc(350, function ($orders) use ($onUnit, $buCrossBuybackMap) {
+                [$snVendors, $sellPhones, $inspections, $snVendorsByBu, $sellPhonesByBu] = $this->prefetchSnMetaForOrders($orders);
 
                 foreach ($orders as $order) {
+                    $orderBuId = $order->business_unit_id ? (int) $order->business_unit_id : null;
+                    $allowCrossBuBuyback = (bool) ($buCrossBuybackMap[$orderBuId] ?? ($orderBuId === 2));
+                    $branch = $order->shipping_address_snapshot['store'] ?? 'Unknown';
+                    $orderDateFormatted = $order->order_date
+                        ? $order->order_date->format('d-m-Y')
+                        : ($order->created_at ? $order->created_at->format('d-m-Y') : '-');
+                    $invoiceNo = $order->accurate_invoice_no ?? '-';
+                    $soNumber = $order->accurate_so_number ?? '-';
+                    $cashierName = $order->handledBy ? $order->handledBy->name : '-';
+                    $salesName = $order->salesBy ? $order->salesBy->name : '-';
+                    $customerName = $order->user ? $order->user->name : 'Walk-in';
+                    $customerPhone = $order->user && $order->user->profile ? ($order->user->profile->phone_number ?? '-') : '-';
+                    $orderNotes = str_replace(["\n", "\r", "\t"], ' ', $order->notes ?? '');
+                    $couponCode = $order->coupon_code ?: '-';
+
+                    // Label metode pembayaran & total beban MDR nota
+                    $paymentNames = [];
+                    $totalOrderMdr = 0.0;
+                    if ($order->payments && $order->payments->count() > 0) {
+                        foreach ($order->payments as $payment) {
+                            $pmName = $payment->paymentMethod?->name ?? 'Unknown Payment';
+                            $paymentNames[$pmName] = true;
+                            $pmrPct = (float) ($payment->paymentMethodRate?->mdr_percentage ?? $payment->paymentMethod?->mdr_percentage ?? 0);
+                            $totalOrderMdr += round(((float) $payment->amount * $pmrPct) / 100);
+                        }
+                        $paymentMethodLabel = implode(', ', array_keys($paymentNames));
+                    } elseif (str_starts_with((string) $order->order_number, 'RET-')) {
+                        $paymentMethodLabel = 'Sales Return (Accurate)';
+                    } elseif (str_starts_with((string) $order->order_number, 'WR-')) {
+                        $paymentMethodLabel = 'Ganti Unit (Accurate)';
+                    } else {
+                        $paymentMethodLabel = '-';
+                    }
+
+                    $items = $order->items;
+                    $itemCount = $items->count();
+                    if ($itemCount === 0) {
+                        continue;
+                    }
+
+                    // Hitung bobot proporsional per item (berbasis abs subtotal bersih) agar kupon, poin, & MDR klop Rp 0 selisih
+                    $itemWeights = [];
+                    $totalAbsItemNet = 0.0;
+                    foreach ($items as $item) {
+                        $itemPromosSum = (float) $item->promos->sum('pivot.discount_amount');
+                        $rawActual = abs((float) $item->subtotal) - abs((float) ($item->discount_amount ?? 0)) - abs($itemPromosSum);
+                        $absBasis = max(0.0, $rawActual);
+                        $itemWeights[$item->id] = $absBasis;
+                        $totalAbsItemNet += $absBasis;
+                    }
+
+                    $orderCouponDiscount = abs((float) ($order->coupon_discount_amount ?? 0));
+                    $orderLoyaltyDiscount = abs((float) ($order->loyalty_discount_amount ?? 0));
+                    $allocatedOrderCoupon = 0.0;
+                    $allocatedOrderLoyalty = 0.0;
+                    $allocatedOrderMdr = 0.0;
+                    $currentIdx = 0;
+
+                    foreach ($items as $item) {
+                        $currentIdx++;
+                        $isLastItem = ($currentIdx === $itemCount);
+                        $weight = $totalAbsItemNet > 0
+                            ? ($itemWeights[$item->id] / $totalAbsItemNet)
+                            : (1.0 / $itemCount);
+
+                        if ($isLastItem) {
+                            $itemCouponDiscount = $orderCouponDiscount - $allocatedOrderCoupon;
+                            $itemLoyaltyDiscount = $orderLoyaltyDiscount - $allocatedOrderLoyalty;
+                            $itemMdr = $totalOrderMdr - $allocatedOrderMdr;
+                        } else {
+                            $itemCouponDiscount = round($orderCouponDiscount * $weight);
+                            $allocatedOrderCoupon += $itemCouponDiscount;
+
+                            $itemLoyaltyDiscount = round($orderLoyaltyDiscount * $weight);
+                            $allocatedOrderLoyalty += $itemLoyaltyDiscount;
+
+                            $itemMdr = round($totalOrderMdr * $weight);
+                            $allocatedOrderMdr += $itemMdr;
+                        }
+
+                        $variant = $item->variant;
+                        $proyek = trim((string) ($variant?->proyek ?? '')) ?: '-';
+                        if (!empty($this->proyekFilter) && !in_array($proyek, $this->proyekFilter, true)) {
+                            continue;
+                        }
+
+                        $sku = $variant?->item_no ?? $variant?->sku ?? $variant?->accurateData?->item_no ?? '-';
+                        $productName = $variant?->name ?? $variant?->product?->name ?? $item->product_name ?? 'Unknown Product';
+                        $merk = $variant?->brandName ?? $variant?->accurateData?->brandName ?? $variant?->product?->brand?->name ?? 'Unknown';
+                        $category = $variant?->categoryName ?? $variant?->accurateData?->categoryName ?? 'Unknown';
+                        $rawItemVendor = trim((string) ($item->getRawOriginal('vendor_name') ?? ''));
+                        $variantVendor = trim((string) ($variant?->vendor_name ?? $variant?->accurateData?->vendor_name ?? ''));
+                        $isReturn = ((float) $item->qty < 0 || (float) $item->subtotal < 0 || str_starts_with((string) $order->order_number, 'RET-'));
+
+                        $absItemSubtotal = abs((float) $item->subtotal);
+                        $absItemDiscount = abs((float) ($item->discount_amount ?? 0));
+                        $unitPrice = abs((float) ($item->price_at_checkout ?? 0));
+
+                        $snList = $this->extractItemSerialNumbers($item);
+
+                        if (!empty($snList)) {
+                            $absQtyInt = (int) round(abs((float) $item->qty));
+                            $slotCount = max(count($snList), $absQtyInt, 1);
+                            $slots = [];
+                            for ($s = 0; $s < $slotCount; $s++) {
+                                $slots[] = $snList[$s] ?? null;
+                            }
+
+                            // Resolusi vendor & HPP asli masing-masing IMEI
+                            $resolvedSlots = [];
+                            $resolvedHppSum = 0.0;
+                            $unresolvedHppCount = 0;
+                            foreach ($slots as $slotSn) {
+                                if ($slotSn !== null) {
+                                    $res = $this->resolveSingleSnVendorAndHpp(
+                                        $slotSn,
+                                        $orderBuId,
+                                        $allowCrossBuBuyback,
+                                        $inspections,
+                                        $sellPhones,
+                                        $sellPhonesByBu,
+                                        $snVendors,
+                                        $snVendorsByBu
+                                    );
+                                } else {
+                                    $res = ['vendor' => null, 'hpp' => 0.0];
+                                }
+
+                                if ($res['hpp'] > 0) {
+                                    $resolvedHppSum += $res['hpp'];
+                                } else {
+                                    $unresolvedHppCount++;
+                                }
+
+                                if (!$res['vendor']) {
+                                    if ($rawItemVendor !== '' && $rawItemVendor !== 'Vendor tidak ditemukan' && (count($snList) === 1 || !str_contains($rawItemVendor, ','))) {
+                                        $res['vendor'] = $rawItemVendor;
+                                    } elseif ($variantVendor !== '') {
+                                        $res['vendor'] = $variantVendor;
+                                    } else {
+                                        $res['vendor'] = 'Tanpa Vendor / Unknown';
+                                    }
+                                }
+
+                                $resolvedSlots[] = $res;
+                            }
+
+                            // Fallback HPP untuk IMEI yang tidak punya HPP individual di DB
+                            if ($unresolvedHppCount > 0) {
+                                $fallbackPerUnitHpp = 0.0;
+                                $snapshotTotalHpp = abs((float) ($item->total_hpp ?? 0));
+                                $snapshotUnitHpp = abs((float) ($item->unit_hpp ?? 0));
+
+                                if ($snapshotTotalHpp > 0 && $snapshotTotalHpp > $resolvedHppSum) {
+                                    $fallbackPerUnitHpp = ($snapshotTotalHpp - $resolvedHppSum) / $unresolvedHppCount;
+                                } elseif ($snapshotUnitHpp > 0) {
+                                    $fallbackPerUnitHpp = $snapshotUnitHpp;
+                                } else {
+                                    $fallbackPerUnitHpp = OrderHppResolverService::extractVariantBaseCost($variant);
+                                }
+
+                                foreach ($resolvedSlots as &$slotRes) {
+                                    if ($slotRes['hpp'] <= 0) {
+                                        $slotRes['hpp'] = $fallbackPerUnitHpp;
+                                    }
+                                }
+                                unset($slotRes);
+                            }
+
+                            // Pisahkan promo spesifik per-SN dan promo bersama (shared)
+                            $snPromoMap = [];
+                            $sharedPromoTotal = 0.0;
+                            $sharedPromoNames = [];
+                            $activeSlotSns = array_values(array_filter($slots));
+
+                            foreach ($item->promos as $promo) {
+                                $pDiscount = abs((float) ($promo->pivot->discount_amount ?? 0));
+                                $pName = trim((string) ($promo->name ?? ''));
+                                $pSnRaw = trim((string) ($promo->pivot->serial_number ?? ''));
+                                $matchedSns = $pSnRaw !== ''
+                                    ? array_values(array_filter(array_map('trim', explode(',', $pSnRaw))))
+                                    : [];
+                                $matchedSlotSns = !empty($matchedSns)
+                                    ? array_values(array_intersect($matchedSns, $activeSlotSns))
+                                    : [];
+
+                                if (!empty($matchedSlotSns)) {
+                                    $mCount = count($matchedSlotSns);
+                                    $mTracker = 0.0;
+                                    foreach ($matchedSlotSns as $mi => $mSn) {
+                                        $part = $this->allocateAmountAcrossSlots($pDiscount, $mCount, $mi, $mTracker);
+                                        $snPromoMap[$mSn]['discount'] = ($snPromoMap[$mSn]['discount'] ?? 0.0) + $part;
+                                        if ($pName !== '') {
+                                            $snPromoMap[$mSn]['names'][] = $pName;
+                                        }
+                                    }
+                                } else {
+                                    $sharedPromoTotal += $pDiscount;
+                                    if ($pName !== '') {
+                                        $sharedPromoNames[] = $pName;
+                                    }
+                                }
+                            }
+
+                            $subtotalTracker = 0.0;
+                            $discountTracker = 0.0;
+                            $sharedPromoTracker = 0.0;
+                            $couponTracker = 0.0;
+                            $loyaltyTracker = 0.0;
+                            $mdrTracker = 0.0;
+
+                            foreach ($slots as $idx => $slotSn) {
+                                $absSlotSubtotal = $this->allocateAmountAcrossSlots($absItemSubtotal, $slotCount, $idx, $subtotalTracker);
+                                $absSlotDiscount = $this->allocateAmountAcrossSlots($absItemDiscount, $slotCount, $idx, $discountTracker);
+                                $absSlotSharedPromo = $this->allocateAmountAcrossSlots($sharedPromoTotal, $slotCount, $idx, $sharedPromoTracker);
+                                $absSlotSnPromo = $slotSn !== null ? abs((float) ($snPromoMap[$slotSn]['discount'] ?? 0.0)) : 0.0;
+                                $absSlotPromo = $absSlotSharedPromo + $absSlotSnPromo;
+                                $absSlotCoupon = $this->allocateAmountAcrossSlots($itemCouponDiscount, $slotCount, $idx, $couponTracker);
+                                $absSlotLoyalty = $this->allocateAmountAcrossSlots($itemLoyaltyDiscount, $slotCount, $idx, $loyaltyTracker);
+                                $absSlotMdr = $this->allocateAmountAcrossSlots($itemMdr, $slotCount, $idx, $mdrTracker);
+
+                                $promoNames = array_values(array_unique(array_merge(
+                                    $sharedPromoNames,
+                                    $slotSn !== null ? ($snPromoMap[$slotSn]['names'] ?? []) : []
+                                )));
+
+                                $absSlotNet = max(0.0, round($absSlotSubtotal - $absSlotDiscount - $absSlotPromo - $absSlotCoupon - $absSlotLoyalty));
+                                $slotSubtotalOut = $isReturn ? -round($absSlotSubtotal) : round($absSlotSubtotal);
+                                $slotNetOut = $isReturn ? -$absSlotNet : $absSlotNet;
+                                $slotMdrOut = $isReturn ? -round($absSlotMdr) : round($absSlotMdr);
+
+                                $slotHppAbs = round(abs((float) ($resolvedSlots[$idx]['hpp'] ?? 0.0)));
+                                $totalHppOut = $isReturn ? -$slotHppAbs : $slotHppAbs;
+                                $margin = round($slotNetOut - $totalHppOut);
+                                $marginPct = $slotNetOut != 0 ? round(($margin / abs($slotNetOut)) * 100, 2) : 0.0;
+                                $netProfitAfterMdr = round($margin - $slotMdrOut);
+
+                                $unitRecord = [
+                                    'order_id' => $order->id,
+                                    'date' => $orderDateFormatted,
+                                    'order_number' => $order->order_number,
+                                    'invoice_no' => $invoiceNo,
+                                    'so_number' => $soNumber,
+                                    'branch' => $branch,
+                                    'proyek' => $proyek,
+                                    'cashier_name' => $cashierName,
+                                    'sales_name' => $salesName,
+                                    'customer_name' => $customerName,
+                                    'customer_phone' => $customerPhone,
+                                    'sku' => $sku,
+                                    'product_name' => $productName,
+                                    'merk' => $merk,
+                                    'category' => $category,
+                                    'imei' => $slotSn ?? '-',
+                                    'is_serialized' => $slotSn !== null,
+                                    'vendor' => $resolvedSlots[$idx]['vendor'],
+                                    'qty' => $isReturn ? -1 : 1,
+                                    'unit_price' => round($unitPrice),
+                                    'discount_item' => round($absSlotDiscount),
+                                    'promo_names' => !empty($promoNames) ? implode(', ', $promoNames) : '-',
+                                    'discount_promo' => round($absSlotPromo),
+                                    'coupon_code' => $couponCode,
+                                    'discount_coupon' => round($absSlotCoupon),
+                                    'discount_loyalty' => round($absSlotLoyalty),
+                                    'subtotal' => $slotSubtotalOut,
+                                    'net_sales' => $slotNetOut,
+                                    'unit_hpp' => $slotHppAbs,
+                                    'total_hpp' => $totalHppOut,
+                                    'margin' => $margin,
+                                    'margin_pct' => $marginPct,
+                                    'payment_method' => $paymentMethodLabel,
+                                    'mdr' => $slotMdrOut,
+                                    'net_profit_after_mdr' => $netProfitAfterMdr,
+                                    'notes' => $orderNotes,
+                                ];
+
+                                if ($this->matchesUnitDetailFilters($unitRecord)) {
+                                    $onUnit($unitRecord);
+                                }
+                            }
+                        } else {
+                            // Item Non-IMEI (aksesoris, jasa, dll): tetap 1 baris dengan HPP satuan & total terpisah
+                            $rawQty = (float) $item->qty;
+                            $qtyOut = ($isReturn && $rawQty > 0) ? -$rawQty : $rawQty;
+                            $absQty = max(1.0, abs($qtyOut));
+
+                            $promoNames = $item->promos->pluck('name')->map(fn($n) => trim((string) $n))->filter()->unique()->values()->all();
+                            $absItemPromo = abs((float) $item->promos->sum('pivot.discount_amount'));
+                            $absNet = max(0.0, round($absItemSubtotal - $absItemDiscount - $absItemPromo - $itemCouponDiscount - $itemLoyaltyDiscount));
+
+                            $subtotalOut = $isReturn ? -round($absItemSubtotal) : round($absItemSubtotal);
+                            $netOut = $isReturn ? -$absNet : $absNet;
+                            $mdrOut = $isReturn ? -round($itemMdr) : round($itemMdr);
+
+                            $snapshotTotalHpp = abs((float) ($item->total_hpp ?? 0));
+                            $snapshotUnitHpp = abs((float) ($item->unit_hpp ?? 0));
+                            if ($snapshotTotalHpp > 0) {
+                                $totalHppAbs = round($snapshotTotalHpp);
+                                $unitHppAbs = $snapshotUnitHpp > 0 ? round($snapshotUnitHpp) : round($snapshotTotalHpp / $absQty);
+                            } elseif ($snapshotUnitHpp > 0) {
+                                $unitHppAbs = round($snapshotUnitHpp);
+                                $totalHppAbs = round($snapshotUnitHpp * $absQty);
+                            } else {
+                                $baseCost = OrderHppResolverService::extractVariantBaseCost($variant);
+                                $unitHppAbs = round($baseCost);
+                                $totalHppAbs = round($baseCost * $absQty);
+                            }
+
+                            $totalHppOut = $isReturn ? -$totalHppAbs : $totalHppAbs;
+                            $margin = round($netOut - $totalHppOut);
+                            $marginPct = $netOut != 0 ? round(($margin / abs($netOut)) * 100, 2) : 0.0;
+                            $netProfitAfterMdr = round($margin - $mdrOut);
+
+                            $vendor = ($rawItemVendor !== '' && $rawItemVendor !== 'Vendor tidak ditemukan')
+                                ? $rawItemVendor
+                                : ($variantVendor !== '' ? $variantVendor : 'Tanpa Vendor / Unknown');
+
+                            $unitRecord = [
+                                'order_id' => $order->id,
+                                'date' => $orderDateFormatted,
+                                'order_number' => $order->order_number,
+                                'invoice_no' => $invoiceNo,
+                                'so_number' => $soNumber,
+                                'branch' => $branch,
+                                'proyek' => $proyek,
+                                'cashier_name' => $cashierName,
+                                'sales_name' => $salesName,
+                                'customer_name' => $customerName,
+                                'customer_phone' => $customerPhone,
+                                'sku' => $sku,
+                                'product_name' => $productName,
+                                'merk' => $merk,
+                                'category' => $category,
+                                'imei' => '-',
+                                'is_serialized' => false,
+                                'vendor' => $vendor,
+                                'qty' => $qtyOut,
+                                'unit_price' => round($unitPrice),
+                                'discount_item' => round($absItemDiscount),
+                                'promo_names' => !empty($promoNames) ? implode(', ', $promoNames) : '-',
+                                'discount_promo' => round($absItemPromo),
+                                'coupon_code' => $couponCode,
+                                'discount_coupon' => round($itemCouponDiscount),
+                                'discount_loyalty' => round($itemLoyaltyDiscount),
+                                'subtotal' => $subtotalOut,
+                                'net_sales' => $netOut,
+                                'unit_hpp' => $unitHppAbs,
+                                'total_hpp' => $totalHppOut,
+                                'margin' => $margin,
+                                'margin_pct' => $marginPct,
+                                'payment_method' => $paymentMethodLabel,
+                                'mdr' => $mdrOut,
+                                'net_profit_after_mdr' => $netProfitAfterMdr,
+                                'notes' => $orderNotes,
+                            ];
+
+                            if ($this->matchesUnitDetailFilters($unitRecord)) {
+                                $onUnit($unitRecord);
+                            }
+                        }
+                    }
+                }
+
+                unset($orders, $snVendors, $snVendorsByBu, $sellPhones, $sellPhonesByBu, $inspections);
+            }, 'orders.id', 'id');
+    }
+
+    private function formatUnitDetailExportRow(array $u): array
+    {
+        return [
+            (string) $u['date'],
+            (string) $u['order_number'],
+            (string) $u['invoice_no'],
+            (string) $u['so_number'],
+            (string) $u['branch'],
+            (string) $u['proyek'],
+            (string) $u['cashier_name'],
+            (string) $u['sales_name'],
+            (string) $u['customer_name'],
+            (string) $u['customer_phone'],
+            (string) $u['sku'],
+            (string) $u['product_name'],
+            (string) $u['merk'],
+            (string) $u['category'],
+            (string) $u['imei'],
+            (string) $u['vendor'],
+            $u['qty'],
+            (float) $u['unit_price'],
+            (float) $u['discount_item'],
+            (string) $u['promo_names'],
+            (float) $u['discount_promo'],
+            (string) $u['coupon_code'],
+            (float) $u['discount_coupon'],
+            (float) $u['discount_loyalty'],
+            (float) $u['subtotal'],
+            (float) $u['net_sales'],
+            (float) $u['unit_hpp'],
+            (float) $u['total_hpp'],
+            (float) $u['margin'],
+            (float) $u['margin_pct'],
+            (string) $u['payment_method'],
+            (float) $u['mdr'],
+            (float) $u['net_profit_after_mdr'],
+            (string) $u['notes'],
+        ];
+    }
+
+    public function exportUnitDetailCsv()
+    {
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
+
+        $csvFileName = 'laporan_penjualan_detail_imei_' . $this->startDate . '_sd_' . $this->endDate . '.csv';
+        $separator = $this->csvSeparator;
+        $headings = (new SalesUnitDetailReportExport([]))->headings();
+
+        return response()->streamDownload(function () use ($separator, $headings) {
+            $file = fopen('php://output', 'w');
+            fputcsv($file, $headings, $separator);
+
+            $this->streamUnitDetailItems(function (array $unit) use ($file, $separator) {
+                fputcsv($file, $this->formatUnitDetailExportRow($unit), $separator);
+            });
+
+            fclose($file);
+        }, $csvFileName);
+    }
+
+    public function exportUnitDetailExcel()
+    {
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
+
+        $rows = [];
+        $exceededLimit = false;
+        $maxExcelRows = 35000;
+
+        $this->streamUnitDetailItems(function (array $unit) use (&$rows, &$exceededLimit, $maxExcelRows) {
+            if (count($rows) >= $maxExcelRows) {
+                $exceededLimit = true;
+                return;
+            }
+            $rows[] = $this->formatUnitDetailExportRow($unit);
+        });
+
+        if ($exceededLimit) {
+            $this->dispatch('toast', title: 'Data Terlalu Besar untuk Excel', message: 'Jumlah baris melebihi 35.000 baris. Gunakan tombol CSV Detail IMEI untuk mengunduh seluruh data tanpa batas memori.', type: 'warning');
+            return;
+        }
+
+        $excelFileName = 'laporan_penjualan_detail_imei_' . $this->startDate . '_sd_' . $this->endDate . '.xlsx';
+
+        return Excel::download(new SalesUnitDetailReportExport($rows), $excelFileName);
+    }
+
+    /**
+     * @return array{paginator: LengthAwarePaginator, summary: array<string, mixed>}
+     */
+    private function buildPaginatedUnitDetails(int $perPage = 25): array
+    {
+        @ini_set('max_execution_time', 180);
+        @set_time_limit(180);
+
+        $currentPage = Paginator::resolveCurrentPage('page');
+        $offset = max(0, ($currentPage - 1) * $perPage);
+        $endOffset = $offset + $perPage;
+
+        $pageItems = [];
+        $totalRows = 0;
+        $orderIds = [];
+        $totalQty = 0.0;
+        $totalNet = 0.0;
+        $totalHpp = 0.0;
+        $totalMargin = 0.0;
+
+        $this->streamUnitDetailItems(function (array $unit) use (
+            $offset,
+            $endOffset,
+            &$pageItems,
+            &$totalRows,
+            &$orderIds,
+            &$totalQty,
+            &$totalNet,
+            &$totalHpp,
+            &$totalMargin
+        ) {
+            if ($totalRows >= $offset && $totalRows < $endOffset) {
+                $pageItems[] = $unit;
+            }
+            $totalRows++;
+            $orderIds[$unit['order_id']] = true;
+            $totalQty += (float) $unit['qty'];
+            $totalNet += (float) $unit['net_sales'];
+            $totalHpp += (float) $unit['total_hpp'];
+            $totalMargin += (float) $unit['margin'];
+        });
+
+        $paginator = new LengthAwarePaginator(
+            $pageItems,
+            $totalRows,
+            $perPage,
+            $currentPage,
+            [
+                'path' => Paginator::resolveCurrentPath(),
+                'pageName' => 'page',
+            ]
+        );
+
+        return [
+            'paginator' => $paginator,
+            'summary' => [
+                'total_rows' => $totalRows,
+                'order_count' => count($orderIds),
+                'total_qty' => $totalQty,
+                'total_net' => $totalNet,
+                'total_hpp' => $totalHpp,
+                'total_margin' => $totalMargin,
+                'margin_pct' => $totalNet != 0 ? round(($totalMargin / abs($totalNet)) * 100, 2) : 0.0,
+            ],
+        ];
+    }
+
+    public function getVendorSummaryProperty()
+    {
+        @ini_set('max_execution_time', 180);
+        @set_time_limit(180);
+
+        $start = Carbon::parse($this->startDate)->startOfDay();
+        $end = Carbon::parse($this->endDate)->endOfDay();
+        $buCrossBuybackMap = BusinessUnit::pluck('requires_inbound_qc', 'id')->all();
+
+        $vendorData = [];
+
+        Order::with(['items.variant', 'items.promos', 'items.serialNumbers'])
+            ->whereBetween('orders.order_date', [$start, $end])
+            ->whereIn('orders.order_status', ['COMPLETED', 'piutang', 'PIUTANG'])
+            ->when($this->businessUnitFilter && $this->businessUnitFilter !== 'all', function ($query) {
+                $query->where('orders.business_unit_id', $this->businessUnitFilter);
+            })
+            ->when($this->branchFilter, function ($query) {
+                $query->where('orders.shipping_address_snapshot->store', $this->branchFilter);
+            })
+            ->when(!empty($this->proyekFilter), function ($query) {
+                $query->whereHas('items', function ($iq) {
+                    $iq->whereHasMorph('variant', [\App\Models\ProductAccurate::class], function ($vq) {
+                        $vq->whereIn('proyek', $this->proyekFilter);
+                    });
+                });
+            })
+            ->chunkById(400, function ($orders) use (&$vendorData, $buCrossBuybackMap) {
+                [$snVendors, $sellPhones, $inspections, $snVendorsByBu, $sellPhonesByBu] = $this->prefetchSnMetaForOrders($orders);
+
+                foreach ($orders as $order) {
+                    $orderBuId = $order->business_unit_id ? (int) $order->business_unit_id : null;
+                    $allowCrossBuBuyback = (bool) ($buCrossBuybackMap[$orderBuId] ?? ($orderBuId === 2));
                     $branch = $order->shipping_address_snapshot['store'] ?? 'Unknown Store';
 
                     foreach ($order->items as $item) {
                         $itemVendors = [];
-                        if (!empty($item->vendor_name) && $item->vendor_name !== 'Vendor tidak ditemukan') {
-                            $vendors = array_filter(array_map('trim', explode(',', $item->vendor_name)));
+                        $sns = $this->extractItemSerialNumbers($item);
+                        $rawVendor = trim((string) ($item->getRawOriginal('vendor_name') ?? ''));
+                        $variantVendor = $item->variant?->vendor_name ?? $item->variant?->accurateData?->vendor_name ?? 'Tanpa Vendor / Unknown';
+                        $sign = ((float) $item->qty < 0) ? -1 : 1;
+
+                        if (!empty($sns)) {
+                            foreach ($sns as $sn) {
+                                $res = $this->resolveSingleSnVendorAndHpp(
+                                    $sn,
+                                    $orderBuId,
+                                    $allowCrossBuBuyback,
+                                    $inspections,
+                                    $sellPhones,
+                                    $sellPhonesByBu,
+                                    $snVendors,
+                                    $snVendorsByBu
+                                );
+                                $vendorName = $res['vendor'];
+                                if (!$vendorName) {
+                                    if ($rawVendor !== '' && $rawVendor !== 'Vendor tidak ditemukan' && (count($sns) === 1 || !str_contains($rawVendor, ','))) {
+                                        $vendorName = $rawVendor;
+                                    } else {
+                                        $vendorName = $variantVendor;
+                                    }
+                                }
+                                $itemVendors[$vendorName] = ($itemVendors[$vendorName] ?? 0) + $sign;
+                            }
+                        } elseif ($rawVendor !== '' && $rawVendor !== 'Vendor tidak ditemukan') {
+                            $vendors = array_filter(array_map('trim', explode(',', $rawVendor)));
                             $vCount = max(1, count($vendors));
                             $perVendorQty = $item->qty / $vCount;
                             foreach ($vendors as $v) {
                                 $itemVendors[$v] = ($itemVendors[$v] ?? 0) + $perVendorQty;
                             }
-                        } elseif ($item->serial_number) {
-                            $sns = array_filter(array_map('trim', explode(',', $item->serial_number)));
-                            foreach ($sns as $sn) {
-                                $vendorName = null;
-                                if (isset($inspections[$sn]) && $inspections[$sn]->inspectable?->purchaseOrder?->vendor) {
-                                    $vendorName = $inspections[$sn]->inspectable->purchaseOrder->vendor->vendor_name;
-                                } elseif (isset($sellPhones[$sn])) {
-                                    $sp = $sellPhones[$sn];
-                                    $cName = $sp->bank_account_name ?: ($sp->user?->name ?? 'Customer');
-                                    $vendorName = 'Customer: ' . $cName;
-                                } elseif ($snVendors->has($sn) && $snVendors->get($sn)->vendor) {
-                                    $vendorName = $snVendors->get($sn)->vendor->vendor_name;
-                                }
-
-                                $vendorName = $vendorName ?? 'Tanpa Vendor / Unknown';
-                                $itemVendors[$vendorName] = ($itemVendors[$vendorName] ?? 0) + 1;
-                            }
                         } else {
-                            $fallbackVendor = $item->variant?->vendor_name ?? $item->variant?->accurateData?->vendor_name ?? 'Tanpa Vendor / Unknown';
-                            $itemVendors[$fallbackVendor] = $item->qty;
+                            $itemVendors[$variantVendor] = $item->qty;
                         }
 
-                        $totalSnCount = array_sum($itemVendors);
+                        $totalSnCount = array_sum(array_map('abs', $itemVendors));
                         if ($totalSnCount <= 0) $totalSnCount = 1;
 
                         $itemPromosTotal = $item->promos->sum('pivot.discount_amount');
@@ -1082,7 +1815,7 @@ class SalesReport extends Component
                         $discountItemTotal = $grossItemTotal - $actualItemSubtotal;
 
                         foreach ($itemVendors as $vendorName => $count) {
-                            $ratio = $count / $totalSnCount;
+                            $ratio = abs($count) / $totalSnCount;
                             $allocatedQty = $item->qty * $ratio;
                             $allocatedGross = $grossItemTotal * $ratio;
                             $allocatedDiscount = $discountItemTotal * $ratio;
@@ -1168,6 +1901,9 @@ class SalesReport extends Component
 
         $availableProjects = \App\Models\ProductAccurate::whereNotNull('proyek')
             ->where('proyek', '!=', '')
+            ->when($this->businessUnitFilter && $this->businessUnitFilter !== 'all', function ($query) {
+                $query->where('business_unit_id', $this->businessUnitFilter);
+            })
             ->orderBy('proyek')
             ->pluck('proyek')
             ->unique()
@@ -1194,12 +1930,21 @@ class SalesReport extends Component
 
         $totalNet = $totalGrandTotal - $totalMdr;
 
-        // Hanya hitung rekap vendor saat tab Vendor dibuka agar tab Transaksi tidak ikut scan 1 tahun penuh
+        // Hanya hitung rekap vendor / detail IMEI saat tab terkait dibuka agar tab Transaksi tetap ringan
         $vendorSummary = $this->activeTab === 'vendor' ? $this->vendorSummary : [];
+        $unitDetails = null;
+        $unitDetailSummary = [];
+        if ($this->activeTab === 'unit_details') {
+            $detailResult = $this->buildPaginatedUnitDetails(25);
+            $unitDetails = $detailResult['paginator'];
+            $unitDetailSummary = $detailResult['summary'];
+        }
 
         return view('livewire.zoffline.reporting.sales-report', [
             'orders' => $orders,
             'vendorSummary' => $vendorSummary,
+            'unitDetails' => $unitDetails,
+            'unitDetailSummary' => $unitDetailSummary,
             'businessUnits' => $businessUnits,
             'availableBranches' => $availableBranches,
             'availableVendors' => $availableVendors,

@@ -338,6 +338,51 @@
                         <span wire:loading.remove wire:target="exportExcelOpsi3">Export Excel</span>
                         <span wire:loading wire:target="exportExcelOpsi3">Memproses...</span>
                     </button>
+                @elseif ($activeTab === 'unit_details')
+                    {{-- Tombol CSV Detail Per IMEI --}}
+                    <button wire:click="exportUnitDetailCsv" wire:loading.attr="disabled"
+                        class="flex-1 flex items-center justify-center gap-1.5 bg-slate-700 hover:bg-slate-800 disabled:opacity-75 disabled:cursor-wait text-white text-xs font-bold py-2 px-3 rounded-xl shadow-sm transition-colors h-full min-h-10.5">
+                        <svg wire:loading.remove wire:target="exportUnitDetailCsv" class="w-4 h-4 shrink-0 text-slate-300"
+                            fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z">
+                            </path>
+                        </svg>
+                        <svg wire:loading wire:target="exportUnitDetailCsv"
+                            class="animate-spin w-4 h-4 text-white shrink-0" xmlns="http://www.w3.org/2000/svg"
+                            fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"
+                                stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor"
+                                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
+                            </path>
+                        </svg>
+                        <span wire:loading.remove wire:target="exportUnitDetailCsv">CSV Detail IMEI</span>
+                        <span wire:loading wire:target="exportUnitDetailCsv">Memproses...</span>
+                    </button>
+
+                    {{-- Tombol Excel Detail Per IMEI --}}
+                    <button wire:click="exportUnitDetailExcel" wire:loading.attr="disabled"
+                        class="flex-1 flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-75 disabled:cursor-wait text-white text-xs font-bold py-2 px-3 rounded-xl shadow-sm transition-colors h-full min-h-10.5">
+                        <svg wire:loading.remove wire:target="exportUnitDetailExcel"
+                            class="w-4 h-4 shrink-0 text-emerald-200" fill="none" stroke="currentColor"
+                            viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z">
+                            </path>
+                        </svg>
+                        <svg wire:loading wire:target="exportUnitDetailExcel"
+                            class="animate-spin w-4 h-4 text-white shrink-0" xmlns="http://www.w3.org/2000/svg"
+                            fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"
+                                stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor"
+                                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
+                            </path>
+                        </svg>
+                        <span wire:loading.remove wire:target="exportUnitDetailExcel">Excel Detail IMEI</span>
+                        <span wire:loading wire:target="exportUnitDetailExcel">Memproses...</span>
+                    </button>
                 @else
                     {{-- Tombol CSV Vendor --}}
                     <button wire:click="exportVendorCsv" wire:loading.attr="disabled"
@@ -389,7 +434,7 @@
     </div>
 
     {{-- Tabs --}}
-    <div class="flex gap-2 mb-6 border-b border-gray-200 pb-px">
+    <div class="flex gap-2 mb-6 border-b border-gray-200 pb-px overflow-x-auto">
         <button wire:click="$set('activeTab', 'transactions')"
             class="px-4 py-2.5 text-sm font-bold border-b-2 transition-all duration-150 flex items-center gap-2 {{ $activeTab === 'transactions' ? 'border-[#1c69d4] text-[#1c69d4]' : 'border-transparent text-gray-500 hover:text-gray-800' }}">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -407,6 +452,15 @@
                 </path>
             </svg>
             Penjualan Per Vendor (Semua Cabang)
+        </button>
+        <button wire:click="$set('activeTab', 'unit_details')"
+            class="px-4 py-2.5 text-sm font-bold border-b-2 transition-all duration-150 flex items-center gap-2 whitespace-nowrap {{ $activeTab === 'unit_details' ? 'border-[#1c69d4] text-[#1c69d4]' : 'border-transparent text-gray-500 hover:text-gray-800' }}">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M4 6h1m4 0h1m4 0h1m4 0h1M4 10h16M4 14h16M4 18h1m4 0h1m4 0h1m4 0h1" />
+            </svg>
+            <span>Detail Per Unit (IMEI)</span>
+            <span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">1 Baris = 1 IMEI</span>
         </button>
     </div>
 
@@ -429,6 +483,42 @@
                 <p class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Total Net Sales</p>
                 <h3 class="text-xl font-black text-[#1c69d4]">Rp {{ number_format($summary['net'], 0, ',', '.') }}
                 </h3>
+            </div>
+        </div>
+    @elseif ($activeTab === 'unit_details')
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            <div class="bg-white rounded-2xl p-5 border border-gray-100 shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)]">
+                <p class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Total Unit Terjual</p>
+                <h3 class="text-xl font-black text-gray-800">
+                    {{ number_format($unitDetailSummary['total_qty'] ?? 0) }}
+                    <span class="text-sm font-medium text-gray-400">Unit</span>
+                </h3>
+                <p class="text-[11px] text-gray-400 mt-1">{{ number_format($unitDetailSummary['order_count'] ?? 0) }} Nota ({{ number_format($unitDetailSummary['total_rows'] ?? 0) }} Baris)</p>
+            </div>
+            <div class="bg-white rounded-2xl p-5 border border-gray-100 shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)]">
+                <p class="text-xs font-bold text-blue-600 uppercase tracking-wider mb-1">Total Penjualan Bersih</p>
+                <h3 class="text-xl font-black text-[#1c69d4]">Rp {{ number_format($unitDetailSummary['total_net'] ?? 0, 0, ',', '.') }}</h3>
+                <p class="text-[11px] text-gray-400 mt-1">Setelah diskon, promo, voucher &amp; poin</p>
+            </div>
+            <div class="bg-white rounded-2xl p-5 border border-gray-100 shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)]">
+                <p class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Total HPP (Modal Riil)</p>
+                <h3 class="text-xl font-bold text-gray-800">Rp {{ number_format($unitDetailSummary['total_hpp'] ?? 0, 0, ',', '.') }}</h3>
+                <p class="text-[11px] text-gray-400 mt-1">Akumulasi modal per masing-masing IMEI</p>
+            </div>
+            @php
+                $udTotalMargin = (float) ($unitDetailSummary['total_margin'] ?? 0);
+                $udMarginPct = (float) ($unitDetailSummary['margin_pct'] ?? 0);
+            @endphp
+            <div class="bg-white rounded-2xl p-5 border border-gray-100 shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)] relative overflow-hidden">
+                <div class="absolute -right-4 -top-4 w-16 h-16 {{ $udTotalMargin >= 0 ? 'bg-emerald-50' : 'bg-rose-50' }} rounded-full opacity-60"></div>
+                <p class="text-xs font-bold {{ $udTotalMargin >= 0 ? 'text-emerald-600' : 'text-rose-600' }} uppercase tracking-wider mb-1">Total Margin Kotor</p>
+                <div class="flex items-baseline gap-2 flex-wrap">
+                    <h3 class="text-xl font-black {{ $udTotalMargin >= 0 ? 'text-emerald-600' : 'text-rose-600' }}">Rp {{ number_format($udTotalMargin, 0, ',', '.') }}</h3>
+                    <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold {{ $udTotalMargin >= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700' }}">
+                        {{ number_format($udMarginPct, 2) }}%
+                    </span>
+                </div>
+                <p class="text-[11px] text-gray-400 mt-1">Penjualan bersih dikurangi HPP riil</p>
             </div>
         </div>
     @else
@@ -464,11 +554,17 @@
         <div
             class="p-4 border-b border-gray-100 bg-gray-50/50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <h3 class="font-bold text-gray-700 text-sm">
-                {{ $activeTab === 'transactions' ? 'Daftar Transaksi' : 'Rekap Penjualan Per Vendor (Semua Cabang, Bulan Ini)' }}
+                @if ($activeTab === 'transactions')
+                    Daftar Transaksi
+                @elseif ($activeTab === 'unit_details')
+                    Detail Penjualan Per Unit / IMEI (1 Baris = 1 Unit IMEI)
+                @else
+                    Rekap Penjualan Per Vendor (Semua Cabang)
+                @endif
             </h3>
             <div class="relative w-full sm:w-auto">
                 <input type="text" wire:model.live.debounce.300ms="search"
-                    placeholder="{{ $activeTab === 'transactions' ? 'Cari No Order / Pelanggan / Sales...' : 'Cari Nama Vendor...' }}"
+                    placeholder="{{ $activeTab === 'transactions' ? 'Cari No Order / Pelanggan / Sales...' : ($activeTab === 'unit_details' ? 'Cari IMEI / No Order / Produk / SKU / Vendor / Pelanggan...' : 'Cari Nama Vendor...') }}"
                     class="w-full sm:w-80 pl-10 pr-4 py-2 border border-gray-200 rounded-xl text-sm focus:border-[#1c69d4] focus:ring-[#1c69d4] bg-white">
                 <svg class="w-5 h-5 text-gray-400 absolute left-3 top-2.5" fill="none" stroke="currentColor"
                     viewBox="0 0 24 24">
@@ -615,6 +711,113 @@
             <div class="p-4 border-t border-gray-100 bg-white">
                 {{ $orders->links() }}
             </div>
+        @elseif ($activeTab === 'unit_details')
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-white border-b border-gray-100 text-[11px] uppercase tracking-wider text-gray-500">
+                            <th class="px-4 py-4 font-bold">Tanggal &amp; Nota</th>
+                            <th class="px-4 py-4 font-bold">Produk &amp; Proyek</th>
+                            <th class="px-4 py-4 font-bold">IMEI / SN</th>
+                            <th class="px-4 py-4 font-bold">Vendor Asal &amp; Cabang</th>
+                            <th class="px-4 py-4 font-bold text-center">Qty</th>
+                            <th class="px-4 py-4 font-bold text-right">Penjualan Bersih</th>
+                            <th class="px-4 py-4 font-bold text-right">Modal / HPP Riil</th>
+                            <th class="px-4 py-4 font-bold text-right">Margin (Laba)</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-50 text-xs">
+                        @forelse ($unitDetails as $u)
+                            @php
+                                $totalDisc = (float) ($u['discount_item'] + $u['discount_promo'] + $u['discount_coupon'] + $u['discount_loyalty']);
+                            @endphp
+                            <tr class="hover:bg-blue-50/30 transition-colors {{ (float) $u['qty'] < 0 ? 'bg-rose-50/20' : '' }}">
+                                <td class="px-4 py-3 whitespace-nowrap">
+                                    <p class="font-semibold text-gray-800">{{ $u['date'] }}</p>
+                                    <p class="text-[11px] font-mono text-gray-500 mt-0.5">{{ $u['order_number'] }}</p>
+                                    @if ($u['invoice_no'] !== '-')
+                                        <span class="inline-block mt-0.5 px-1.5 py-0.5 bg-blue-50 text-blue-600 rounded text-[10px] font-bold">
+                                            {{ $u['invoice_no'] }}
+                                        </span>
+                                    @endif
+                                    <p class="text-[10px] text-gray-400 mt-1 truncate max-w-[160px]" title="{{ $u['customer_name'] }} / Sales: {{ $u['sales_name'] }}">
+                                        {{ $u['customer_name'] }} &bull; {{ $u['sales_name'] }}
+                                    </p>
+                                </td>
+                                <td class="px-4 py-3 min-w-[200px]">
+                                    <p class="font-bold text-gray-900 leading-snug">{{ $u['product_name'] }}</p>
+                                    <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                                        <span class="text-[10px] font-mono text-gray-500">{{ $u['sku'] }}</span>
+                                        <span class="text-[10px] text-gray-400">&bull; {{ $u['merk'] }}</span>
+                                        @if ($u['proyek'] !== '-')
+                                            <span class="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 font-bold text-[10px]">
+                                                {{ $u['proyek'] }}
+                                            </span>
+                                        @endif
+                                    </div>
+                                </td>
+                                <td class="px-4 py-3 whitespace-nowrap">
+                                    @if ($u['is_serialized'])
+                                        <span class="px-2 py-1 rounded-md bg-slate-100 text-slate-800 font-mono font-bold text-[11px] border border-slate-200">
+                                            {{ $u['imei'] }}
+                                        </span>
+                                    @else
+                                        <span class="px-2 py-0.5 rounded-md bg-gray-100 text-gray-500 text-[10px] font-semibold">
+                                            Non-IMEI
+                                        </span>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-3 min-w-[180px]">
+                                    @php
+                                        $isBuybackVendor = str_starts_with((string) $u['vendor'], 'Customer:');
+                                    @endphp
+                                    <span class="inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold {{ $isBuybackVendor ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200' }}">
+                                        {{ $u['vendor'] }}
+                                    </span>
+                                    <p class="text-[10px] text-gray-500 mt-1">{{ $u['branch'] }}</p>
+                                </td>
+                                <td class="px-4 py-3 text-center whitespace-nowrap">
+                                    <span class="font-bold {{ (float) $u['qty'] < 0 ? 'text-rose-600' : 'text-gray-800' }}">
+                                        {{ rtrim(rtrim(number_format((float) $u['qty'], 2, '.', ''), '0'), '.') }}
+                                    </span>
+                                </td>
+                                <td class="px-4 py-3 text-right whitespace-nowrap">
+                                    <p class="font-bold text-[#1c69d4] tabular-nums">Rp {{ number_format((float) $u['net_sales'], 0, ',', '.') }}</p>
+                                    @if ($totalDisc > 0)
+                                        <p class="text-[10px] text-rose-500 mt-0.5">Diskon: -Rp {{ number_format($totalDisc, 0, ',', '.') }}</p>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-3 text-right whitespace-nowrap">
+                                    <p class="font-bold text-gray-800 tabular-nums">Rp {{ number_format((float) $u['total_hpp'], 0, ',', '.') }}</p>
+                                    @if (abs((float) $u['qty']) > 1)
+                                        <p class="text-[10px] text-gray-400 mt-0.5">@ Rp {{ number_format((float) $u['unit_hpp'], 0, ',', '.') }}</p>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-3 text-right whitespace-nowrap">
+                                    <p class="font-black tabular-nums {{ (float) $u['margin'] >= 0 ? 'text-emerald-600' : 'text-rose-600' }}">
+                                        Rp {{ number_format((float) $u['margin'], 0, ',', '.') }}
+                                    </p>
+                                    <span class="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold {{ (float) $u['margin'] >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700' }}">
+                                        {{ number_format((float) $u['margin_pct'], 2) }}%
+                                    </span>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="8" class="px-5 py-10 text-center text-gray-400 text-sm">
+                                    Tidak ada rincian unit / IMEI yang ditemukan pada filter saat ini.
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+
+            @if ($unitDetails && $unitDetails->hasPages())
+                <div class="p-4 border-t border-gray-100 bg-white">
+                    {{ $unitDetails->links() }}
+                </div>
+            @endif
         @else
             {{-- Tabel Rekap Vendor --}}
             <div class="overflow-x-auto">
