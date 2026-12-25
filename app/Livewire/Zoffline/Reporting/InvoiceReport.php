@@ -92,12 +92,12 @@ class InvoiceReport extends Component
         }
     }
 
-    public function getOrdersQueryProperty()
+    private function buildBaseOrdersQuery()
     {
         $start = Carbon::parse($this->startDate)->startOfDay();
         $end = Carbon::parse($this->endDate)->endOfDay();
 
-        return Order::with(['user', 'handledBy', 'accurateDocs', 'salesBy', 'paymentMethod', 'items.variant.product', 'promos'])
+        return Order::query()
             ->whereBetween('orders.created_at', [$start, $end])
             ->whereIn('orders.order_status', ['COMPLETED', 'down_payment', 'paid'])
             ->when($this->search, function ($query) {
@@ -117,16 +117,24 @@ class InvoiceReport extends Component
             })
             ->when($this->branchFilter, function ($query) {
                 $query->where('orders.shipping_address_snapshot->store', $this->branchFilter);
-            })
+            });
+    }
+
+    public function getOrdersQueryProperty()
+    {
+        return $this->buildBaseOrdersQuery()
+            ->with(['user', 'handledBy', 'accurateDocs', 'salesBy', 'paymentMethod', 'items.variant.product', 'promos'])
             ->latest('orders.created_at');
     }
 
     protected function getPaymentRows(): array
     {
         $rows = [];
+        $paByProductId = [];
 
-        // Gunakan chunk untuk menghemat memori (optimalisasi memory limit)
-        $this->ordersQuery->with([
+        // Gunakan chunkByIdDesc untuk menghemat memori dan menghindari offset lambat pada rentang 1 tahun
+        $this->buildBaseOrdersQuery()->with([
+            'handledBy:id,name',
             'payments.paymentMethod',
             'payments.paymentMethodRate',
             'items.variant' => function (\Illuminate\Database\Eloquent\Relations\MorphTo $morphTo) {
@@ -135,7 +143,7 @@ class InvoiceReport extends Component
                     \App\Models\SecondProductVariant::class => ['accurateData'],
                 ]);
             },
-        ])->chunk(100, function ($orders) use (&$rows) {
+        ])->chunkByIdDesc(200, function ($orders) use (&$rows, &$paByProductId) {
             foreach ($orders as $order) {
                 $namaToko = $order->shipping_address_snapshot['store'] ?? null;
                 $invoiceNo = $order->accurate_invoice_no ?? $order->accurate_so_number ?? null;
@@ -155,10 +163,12 @@ class InvoiceReport extends Component
                             } elseif (method_exists($item->variant, 'accurateData') && $item->variant->accurateData) {
                                 $proyek = trim(strtoupper($item->variant->accurateData->proyek ?? 'UMUM'));
                             } elseif (isset($item->variant->product_id)) {
-                                // Fallback: cari di product_accurates berdasarkan product_id jika relasi tidak ada
-                                $pa = \App\Models\ProductAccurate::where('product_id', $item->variant->product_id)->first();
-                                if ($pa) {
-                                    $proyek = trim(strtoupper($pa->proyek ?? 'UMUM'));
+                                $pid = (int) $item->variant->product_id;
+                                if (!array_key_exists($pid, $paByProductId)) {
+                                    $paByProductId[$pid] = \App\Models\ProductAccurate::where('product_id', $pid)->value('proyek');
+                                }
+                                if (!empty($paByProductId[$pid])) {
+                                    $proyek = trim(strtoupper($paByProductId[$pid]));
                                 }
                             }
                         }
@@ -261,13 +271,18 @@ class InvoiceReport extends Component
                     ];
                 }
             }
-        });
+                unset($orders);
+            }, 'orders.id', 'id');
 
         return $rows;
     }
 
     public function exportExcelOrderPayments()
     {
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
+
         $rows = $this->getPaymentRows();
 
         if (empty($rows)) {
@@ -281,6 +296,10 @@ class InvoiceReport extends Component
 
     public function exportCsvOrderPayments()
     {
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
+
         $rows = $this->getPaymentRows();
 
         if (empty($rows)) {
@@ -418,12 +437,12 @@ class InvoiceReport extends Component
 
         $businessUnits = \App\Models\BusinessUnit::orderBy('name')->get();
 
-        $totalGross = $this->ordersQuery->sum('orders.total_amount');
+        $totalGross = (clone $this->buildBaseOrdersQuery())->sum('orders.total_amount');
 
-        $totalGrandTotal = (clone $this->ordersQuery)->sum('orders.grand_total');
+        $totalGrandTotal = (clone $this->buildBaseOrdersQuery())->sum('orders.grand_total');
 
         $totalMdr = \Illuminate\Support\Facades\DB::table('order_payments')
-            ->joinSub(clone $this->ordersQuery->select('orders.id'), 'filtered_orders', function ($join) {
+            ->joinSub((clone $this->buildBaseOrdersQuery())->select('orders.id'), 'filtered_orders', function ($join) {
                 $join->on('order_payments.order_id', '=', 'filtered_orders.id');
             })
             ->leftJoin('payment_method_rates', 'order_payments.payment_method_rate_id', '=', 'payment_method_rates.id')

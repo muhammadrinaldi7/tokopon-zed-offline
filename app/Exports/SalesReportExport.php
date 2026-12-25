@@ -3,13 +3,13 @@
 namespace App\Exports;
 
 use Maatwebsite\Excel\Concerns\FromArray;
+use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithHeadings;
-use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class SalesReportExport implements FromArray, WithHeadings, ShouldAutoSize, WithStyles, WithTitle
+class SalesReportExport implements FromArray, WithHeadings, WithColumnWidths, WithStyles, WithTitle
 {
     protected array $data;
 
@@ -87,6 +87,23 @@ class SalesReportExport implements FromArray, WithHeadings, ShouldAutoSize, With
     public function title(): string
     {
         return 'Laporan Transaksi Penjualan';
+    }
+
+    public function columnWidths(): array
+    {
+        return [
+            'A' => 13, 'B' => 20, 'C' => 20, 'D' => 20, 'E' => 18,
+            'F' => 18, 'G' => 22, 'H' => 15, 'I' => 16, 'J' => 16,
+            'K' => 18, 'L' => 36, 'M' => 16, 'N' => 18, 'O' => 24,
+            'P' => 24, 'Q' => 26, 'R' => 8,  'S' => 16, 'T' => 16,
+            'U' => 24, 'V' => 16, 'W' => 16, 'X' => 16, 'Y' => 16,
+            'Z' => 18, 'AA' => 18, 'AB' => 18,
+            'AC' => 18, 'AD' => 16, 'AE' => 10, 'AF' => 15, 'AG' => 18, 'AH' => 18,
+            'AI' => 18, 'AJ' => 16, 'AK' => 10, 'AL' => 15, 'AM' => 18, 'AN' => 18,
+            'AO' => 18, 'AP' => 16, 'AQ' => 10, 'AR' => 15, 'AS' => 18, 'AT' => 18,
+            'AU' => 18, 'AV' => 16, 'AW' => 10, 'AX' => 15, 'AY' => 18, 'AZ' => 18,
+            'BA' => 20,
+        ];
     }
 
     public function styles(Worksheet $sheet)

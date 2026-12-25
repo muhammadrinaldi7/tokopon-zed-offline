@@ -324,237 +324,226 @@ class ManagementSalesReport extends Component
         return false;
     }
 
-    public function generateManagementData(): array
+    private function streamManagementRows(callable $onRow): void
     {
-        $items = $this->buildItemsQuery()->get();
-
-        // Kumpulkan semua serial number untuk prefetch HPP & Vendor sekaligus
-        $allSns = [];
-        foreach ($items as $item) {
-            if (!empty($item->serial_number)) {
-                $sns = array_filter(array_map('trim', explode(',', $item->serial_number)));
-                foreach ($sns as $sn) {
-                    $allSns[] = $sn;
-                }
-            }
-        }
-        $allSns = array_unique($allSns);
-
         $buId = $this->businessUnitFilter ?: (Auth::user()?->getActiveBusinessUnitId() ?? '');
-        $snMap = collect();
-        if (!empty($allSns)) {
-            $snMap = ProductSerialNumber::when($buId && $buId !== 'all', function ($q) use ($buId) {
-                    $q->where('business_unit_id', $buId);
-                })
-                ->with('vendor')
-                ->whereIn('serial_number', $allSns)
-                ->get()
-                ->keyBy('serial_number');
 
-            // Cross-BU Fallback: jika ada SN yang tidak ditemukan di BU aktif (misal transfer/cross-BU)
-            $missingSns = array_values(array_diff($allSns, $snMap->keys()->toArray()));
-            if (!empty($missingSns)) {
-                $fallbackSnMap = ProductSerialNumber::with('vendor')
-                    ->whereIn('serial_number', $missingSns)
-                    ->get()
-                    ->keyBy('serial_number');
-
-                foreach ($fallbackSnMap as $sn => $model) {
-                    $snMap->put($sn, $model);
+        $this->buildItemsQuery()
+            ->reorder()
+            ->chunkByIdDesc(350, function ($items) use ($onRow, $buId) {
+                $chunkSns = [];
+                foreach ($items as $item) {
+                    if (!empty($item->serial_number)) {
+                        foreach (array_filter(array_map('trim', explode(',', $item->serial_number))) as $sn) {
+                            $chunkSns[$sn] = true;
+                        }
+                    }
                 }
-            }
-        }
+                $snList = array_keys($chunkSns);
 
-        $sellPhoneMap = collect();
-        if (!empty($allSns)) {
-            $sellPhones = \App\Models\SellPhone::with('user')
-                ->whereIn('imei', $allSns)
-                ->where('status', 'COMPLETED')
-                ->where('appraised_value', '>', 0)
-                ->latest()
-                ->get();
-
-            foreach ($sellPhones as $sp) {
-                $sellPhoneMap->put($sp->imei . '_' . $sp->business_unit_id, $sp);
-                if (!$sellPhoneMap->has($sp->imei)) {
-                    $sellPhoneMap->put($sp->imei, $sp);
-                }
-            }
-        }
-
-        $rows = [];
-
-        foreach ($items as $item) {
-            $order = $item->order;
-            if (!$order) continue;
-
-            $branch = $order->shipping_address_snapshot['store'] ?? 'Unknown';
-            $isReturn = $this->isReturnItem($item, $order);
-
-            // Hitung Penjualan Bersih Item
-            $itemPromosTotal = (float)$item->promos->sum('pivot.discount_amount');
-            $promoNamesArray = $item->promos->pluck('name')->unique()->toArray();
-            $promoNamesStr = !empty($promoNamesArray) ? implode(', ', $promoNamesArray) : '-';
-
-            $orderCouponDiscount = (float)($order->coupon_discount_amount ?? 0);
-            $orderLoyaltyDiscount = (float)($order->loyalty_discount_amount ?? 0);
-            $orderCouponCode = $order->coupon_code ?: '-';
-
-            $orderTotalAmt = (float)($order->total_amount ?? 0);
-            $itemRatio = ($orderTotalAmt > 0) ? ((float)$item->subtotal / $orderTotalAmt) : 0;
-            $itemCouponDiscount = round($orderCouponDiscount * $itemRatio);
-            $itemLoyaltyDiscount = round($orderLoyaltyDiscount * $itemRatio);
-
-            $actualItemSubtotal = (float)$item->subtotal - (float)($item->discount_amount ?? 0) - $itemPromosTotal - $itemCouponDiscount - $itemLoyaltyDiscount;
-            if ($isReturn && $actualItemSubtotal > 0) {
-                $actualItemSubtotal = -$actualItemSubtotal;
-            }
-            $penjualanBersih = round($actualItemSubtotal);
-
-            // Detail Varian Produk
-            $variant = $item->variant;
-            $sku = $variant?->item_no ?? $variant?->sku ?? $variant?->accurateData?->item_no ?? '-';
-            $name = $variant?->name ?? $variant?->product?->name ?? $item->product_name ?? 'Unknown Product';
-            $merk = $variant?->brandName ?? $variant?->accurateData?->brandName ?? $variant?->product?->brand?->name ?? 'Unknown';
-            $category = $variant?->categoryName ?? $variant?->accurateData?->categoryName ?? 'Unknown';
-            $proyek = $variant?->proyek ?? '-';
-
-            $snList = array_filter(array_map('trim', explode(',', $item->serial_number ?? '')));
-            $vendor = '-';
-            $itemHpp = 0;
-            $qty = (float)$item->qty;
-
-            // 1. Prioritas Utama: Baca langsung dari kolom total_hpp yang sudah di-snapshot di order_items
-            if (isset($item->total_hpp) && (float)$item->total_hpp != 0) {
-                $itemHpp = (float)$item->total_hpp;
-                // Ambil info vendor untuk display
+                $snMap = collect();
+                $sellPhoneMap = collect();
                 if (!empty($snList)) {
-                    $vendorNames = [];
-                    $orderBuId = $order->business_unit_id;
-                    foreach ($snList as $sn) {
-                        $spModel = $sellPhoneMap->get($sn . '_' . $orderBuId) ?? ($orderBuId == 2 ? $sellPhoneMap->get($sn) : null);
-                        if ($spModel && (float)$spModel->appraised_value > 0) {
-                            $customerName = $spModel->bank_account_name ?: ($spModel->user?->name ?? 'Customer');
-                            $vendorNames[] = 'Customer: ' . $customerName;
-                        } else {
-                            $snModel = $snMap->get($sn);
-                            if ($snModel?->vendor?->vendor_name) {
-                                $vendorNames[] = $snModel->vendor->vendor_name;
+                    foreach (array_chunk($snList, 500) as $snChunk) {
+                        $found = ProductSerialNumber::when($buId && $buId !== 'all', function ($q) use ($buId) {
+                                $q->where('business_unit_id', $buId);
+                            })
+                            ->with('vendor')
+                            ->whereIn('serial_number', $snChunk)
+                            ->get()
+                            ->keyBy('serial_number');
+
+                        foreach ($found as $sn => $model) {
+                            $snMap->put($sn, $model);
+                        }
+
+                        $missingSns = array_values(array_diff($snChunk, $found->keys()->toArray()));
+                        if (!empty($missingSns)) {
+                            foreach (ProductSerialNumber::with('vendor')->whereIn('serial_number', $missingSns)->get() as $model) {
+                                if (!$snMap->has($model->serial_number)) {
+                                    $snMap->put($model->serial_number, $model);
+                                }
+                            }
+                        }
+
+                        foreach (\App\Models\SellPhone::with('user')
+                            ->whereIn('imei', $snChunk)
+                            ->where('status', 'COMPLETED')
+                            ->where('appraised_value', '>', 0)
+                            ->latest()
+                            ->get() as $sp) {
+                            $buKey = $sp->imei . '_' . $sp->business_unit_id;
+                            if (!$sellPhoneMap->has($buKey)) {
+                                $sellPhoneMap->put($buKey, $sp);
+                            }
+                            if (!$sellPhoneMap->has($sp->imei)) {
+                                $sellPhoneMap->put($sp->imei, $sp);
                             }
                         }
                     }
-                    $vendorNames = array_unique($vendorNames);
-                    $vendor = !empty($vendorNames) ? implode(', ', $vendorNames) : '-';
-                } else {
-                    $vendor = $variant?->vendor_name ?? '-';
                 }
-            } elseif (!empty($snList)) {
-                // Fallback runtime jika data belum di-backfill
-                $vendorNames = [];
-                $orderBuId = $order->business_unit_id;
-                foreach ($snList as $sn) {
-                    $snHpp = 0;
-                    // Cek apakah perangkat dibeli via SellPhone (Buyback dari customer)
-                    $spModel = $sellPhoneMap->get($sn . '_' . $orderBuId) ?? ($orderBuId == 2 ? $sellPhoneMap->get($sn) : null);
-                    if ($spModel && (float)$spModel->appraised_value > 0) {
-                        $snHpp = (float)$spModel->appraised_value;
-                        $customerName = $spModel->bank_account_name ?: ($spModel->user?->name ?? 'Customer');
-                        $vendorNames[] = 'Customer: ' . $customerName;
+
+                foreach ($items as $item) {
+                    $order = $item->order;
+                    if (!$order) continue;
+
+                    $branch = $order->shipping_address_snapshot['store'] ?? 'Unknown';
+                    $isReturn = $this->isReturnItem($item, $order);
+
+                    $itemPromosTotal = (float)$item->promos->sum('pivot.discount_amount');
+                    $promoNamesArray = $item->promos->pluck('name')->unique()->toArray();
+                    $promoNamesStr = !empty($promoNamesArray) ? implode(', ', $promoNamesArray) : '-';
+
+                    $orderCouponDiscount = (float)($order->coupon_discount_amount ?? 0);
+                    $orderLoyaltyDiscount = (float)($order->loyalty_discount_amount ?? 0);
+                    $orderCouponCode = $order->coupon_code ?: '-';
+
+                    $orderTotalAmt = (float)($order->total_amount ?? 0);
+                    $itemRatio = ($orderTotalAmt > 0) ? ((float)$item->subtotal / $orderTotalAmt) : 0;
+                    $itemCouponDiscount = round($orderCouponDiscount * $itemRatio);
+                    $itemLoyaltyDiscount = round($orderLoyaltyDiscount * $itemRatio);
+
+                    $actualItemSubtotal = (float)$item->subtotal - (float)($item->discount_amount ?? 0) - $itemPromosTotal - $itemCouponDiscount - $itemLoyaltyDiscount;
+                    if ($isReturn && $actualItemSubtotal > 0) {
+                        $actualItemSubtotal = -$actualItemSubtotal;
+                    }
+                    $penjualanBersih = round($actualItemSubtotal);
+
+                    $variant = $item->variant;
+                    $sku = $variant?->item_no ?? $variant?->sku ?? $variant?->accurateData?->item_no ?? '-';
+                    $name = $variant?->name ?? $variant?->product?->name ?? $item->product_name ?? 'Unknown Product';
+                    $merk = $variant?->brandName ?? $variant?->accurateData?->brandName ?? $variant?->product?->brand?->name ?? 'Unknown';
+                    $category = $variant?->categoryName ?? $variant?->accurateData?->categoryName ?? 'Unknown';
+                    $proyek = $variant?->proyek ?? '-';
+
+                    $snItemList = array_filter(array_map('trim', explode(',', $item->serial_number ?? '')));
+                    $vendor = '-';
+                    $itemHpp = 0;
+                    $qty = (float)$item->qty;
+
+                    if (isset($item->total_hpp) && (float)$item->total_hpp != 0) {
+                        $itemHpp = (float)$item->total_hpp;
+                        if (!empty($snItemList)) {
+                            $vendorNames = [];
+                            $orderBuId = $order->business_unit_id;
+                            foreach ($snItemList as $sn) {
+                                $spModel = $sellPhoneMap->get($sn . '_' . $orderBuId) ?? ($orderBuId == 2 ? $sellPhoneMap->get($sn) : null);
+                                if ($spModel && (float)$spModel->appraised_value > 0) {
+                                    $customerName = $spModel->bank_account_name ?: ($spModel->user?->name ?? 'Customer');
+                                    $vendorNames[] = 'Customer: ' . $customerName;
+                                } else {
+                                    $snModel = $snMap->get($sn);
+                                    if ($snModel?->vendor?->vendor_name) {
+                                        $vendorNames[] = $snModel->vendor->vendor_name;
+                                    }
+                                }
+                            }
+                            $vendorNames = array_unique($vendorNames);
+                            $vendor = !empty($vendorNames) ? implode(', ', $vendorNames) : '-';
+                        } else {
+                            $vendor = $variant?->vendor_name ?? '-';
+                        }
+                    } elseif (!empty($snItemList)) {
+                        $vendorNames = [];
+                        $orderBuId = $order->business_unit_id;
+                        foreach ($snItemList as $sn) {
+                            $snHpp = 0;
+                            $spModel = $sellPhoneMap->get($sn . '_' . $orderBuId) ?? ($orderBuId == 2 ? $sellPhoneMap->get($sn) : null);
+                            if ($spModel && (float)$spModel->appraised_value > 0) {
+                                $snHpp = (float)$spModel->appraised_value;
+                                $customerName = $spModel->bank_account_name ?: ($spModel->user?->name ?? 'Customer');
+                                $vendorNames[] = 'Customer: ' . $customerName;
+                            } else {
+                                $snModel = $snMap->get($sn);
+                                if ($snModel?->vendor?->vendor_name) {
+                                    $vendorNames[] = $snModel->vendor->vendor_name;
+                                }
+                                $snHpp = (float)($snModel?->hpp ?? 0);
+                            }
+
+                            if ($snHpp <= 0) {
+                                $snHpp = (float)($variant?->base_cost ?? $variant?->accurateData?->base_cost ?? 0);
+                                if ($snHpp <= 0) {
+                                    $snHpp = (float)($variant?->buy_price ?? $variant?->accurateData?->buy_price ?? 0);
+                                }
+                            }
+                            $itemHpp += $snHpp;
+                        }
+                        if ($isReturn && $itemHpp > 0) {
+                            $itemHpp = -$itemHpp;
+                        }
+                        $vendorNames = array_unique($vendorNames);
+                        $vendor = !empty($vendorNames) ? implode(', ', $vendorNames) : '-';
                     } else {
-                        $snModel = $snMap->get($sn);
-                        if ($snModel?->vendor?->vendor_name) {
-                            $vendorNames[] = $snModel->vendor->vendor_name;
+                        if (!empty($variant?->vendor_name)) {
+                            $vendor = $variant->vendor_name;
                         }
-                        $snHpp = (float)($snModel?->hpp ?? 0);
-                    }
-
-                    // Fallback jika HPP SN belum terisi / 0: ambil base_cost -> buy_price
-                    if ($snHpp <= 0) {
-                        $snHpp = (float)($variant?->base_cost ?? $variant?->accurateData?->base_cost ?? 0);
-                        if ($snHpp <= 0) {
-                            $snHpp = (float)($variant?->buy_price ?? $variant?->accurateData?->buy_price ?? 0);
+                        $baseCost = (float)($variant?->base_cost ?? $variant?->accurateData?->base_cost ?? 0);
+                        if ($baseCost <= 0) {
+                            $baseCost = (float)($variant?->buy_price ?? $variant?->accurateData?->buy_price ?? 0);
+                        }
+                        $itemHpp = $baseCost * $qty;
+                        if ($isReturn && $itemHpp > 0) {
+                            $itemHpp = -$itemHpp;
                         }
                     }
-                    $itemHpp += $snHpp;
-                }
-                if ($isReturn) {
-                    if ($qty < 0 && $itemHpp > 0) {
-                        $itemHpp = -$itemHpp;
-                    } elseif ($qty > 0 && $itemHpp > 0) {
-                        $itemHpp = -$itemHpp;
-                    }
-                }
-                $vendorNames = array_unique($vendorNames);
-                $vendor = !empty($vendorNames) ? implode(', ', $vendorNames) : '-';
-            } else {
-                if (!empty($variant?->vendor_name)) {
-                    $vendor = $variant->vendor_name;
-                }
-                // Sesuai Aturan: Jika non-SN, ambil base_cost -> buy_price * qty
-                $baseCost = (float)($variant?->base_cost ?? $variant?->accurateData?->base_cost ?? 0);
-                if ($baseCost <= 0) {
-                    $baseCost = (float)($variant?->buy_price ?? $variant?->accurateData?->buy_price ?? 0);
-                }
-                $itemHpp = $baseCost * $qty;
-                if ($isReturn && $itemHpp > 0) {
-                    $itemHpp = -$itemHpp;
-                }
-            }
 
-            $itemHpp = round($itemHpp);
-            $margin = $penjualanBersih - $itemHpp;
-            $marginPct = $penjualanBersih != 0 ? round(($margin / abs($penjualanBersih)) * 100, 2) : 0;
+                    $itemHpp = round($itemHpp);
+                    $margin = $penjualanBersih - $itemHpp;
+                    $marginPct = $penjualanBersih != 0 ? round(($margin / abs($penjualanBersih)) * 100, 2) : 0;
+                    $businessUnitName = $order->businessUnit?->name ?? '-';
 
-            $businessUnitName = $order->businessUnit?->name ?? '-';
+                    $onRow([
+                        $order->order_date ? $order->order_date->format('d-m-Y') : $order->created_at->format('d-m-Y'),
+                        $order->order_number,
+                        $order->accurate_invoice_no ?? '-',
+                        $order->accurate_so_number ?? '-',
+                        $businessUnitName,
+                        $order->handledBy ? $order->handledBy->name : '-',
+                        $order->salesBy ? $order->salesBy->name : '-',
+                        $order->user ? $order->user->name : 'Walk-in',
+                        $order->user && $order->user->profile ? ($order->user->profile->phone_number ?? '-') : '-',
+                        $branch,
+                        $proyek,
+                        $sku,
+                        $name,
+                        $merk,
+                        $category,
+                        $vendor,
+                        $item->serial_number ?? '-',
+                        str_replace(["\n", "\r", "\t"], ' ', $order->notes ?? ''),
+                        $item->qty,
+                        $item->price_at_checkout,
+                        $item->discount_amount ?? 0,
+                        $promoNamesStr,
+                        $itemPromosTotal,
+                        $orderCouponCode,
+                        $itemCouponDiscount,
+                        $itemLoyaltyDiscount,
+                        $item->subtotal,
+                        $penjualanBersih,
+                        $itemHpp,
+                        $margin,
+                        $marginPct . '%'
+                    ]);
+                }
 
-            $rows[] = [
-                $order->order_date ? $order->order_date->format('d-m-Y') : $order->created_at->format('d-m-Y'),
-                $order->order_number,
-                $order->accurate_invoice_no ?? '-',
-                $order->accurate_so_number ?? '-',
-                $businessUnitName,
-                $order->handledBy ? $order->handledBy->name : '-',
-                $order->salesBy ? $order->salesBy->name : '-',
-                $order->user ? $order->user->name : 'Walk-in',
-                $order->user && $order->user->profile ? ($order->user->profile->phone_number ?? '-') : '-',
-                $branch,
-                $proyek,
-                $sku,
-                $name,
-                $merk,
-                $category,
-                $vendor,
-                $item->serial_number ?? '-',
-                str_replace(["\n", "\r", "\t"], ' ', $order->notes ?? ''),
-                $item->qty,
-                $item->price_at_checkout,
-                $item->discount_amount ?? 0,
-                $promoNamesStr,
-                $itemPromosTotal,
-                $orderCouponCode,
-                $itemCouponDiscount,
-                $itemLoyaltyDiscount,
-                $item->subtotal,
-                $penjualanBersih,
-                $itemHpp,
-                $margin,
-                $marginPct . '%'
-            ];
-        }
-
-        return $rows;
+                unset($items, $snMap, $sellPhoneMap);
+            }, 'order_items.id', 'id');
     }
 
     public function exportCsv()
     {
-        $rows = $this->generateManagementData();
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
+
         $csvFileName = 'laporan_penjualan_management_' . $this->startDate . '_sd_' . $this->endDate . '.csv';
         $separator = $this->csvSeparator;
 
-        return response()->streamDownload(function () use ($rows, $separator) {
+        return response()->streamDownload(function () use ($separator) {
             $file = fopen('php://output', 'w');
 
-            // Header Laporan Penjualan Management (sampai Penjualan Bersih + HPP, Margin, Margin %)
             fputcsv($file, [
                 'TANGGAL',
                 'NO. ORDER',
@@ -589,9 +578,9 @@ class ManagementSalesReport extends Component
                 'MARGIN (%)'
             ], $separator);
 
-            foreach ($rows as $row) {
+            $this->streamManagementRows(function (array $row) use ($file, $separator) {
                 fputcsv($file, $row, $separator);
-            }
+            });
 
             fclose($file);
         }, $csvFileName);
@@ -599,7 +588,27 @@ class ManagementSalesReport extends Component
 
     public function exportExcel()
     {
-        $rows = $this->generateManagementData();
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
+
+        $rows = [];
+        $exceededLimit = false;
+        $maxExcelRows = 35000;
+
+        $this->streamManagementRows(function (array $row) use (&$rows, &$exceededLimit, $maxExcelRows) {
+            if (count($rows) >= $maxExcelRows) {
+                $exceededLimit = true;
+                return;
+            }
+            $rows[] = $row;
+        });
+
+        if ($exceededLimit) {
+            $this->dispatch('toast', title: 'Data Terlalu Besar untuk Excel', message: 'Jumlah baris melebihi 35.000 baris. Gunakan tombol Export CSV untuk mengunduh seluruh data 1 tahun tanpa batas memori.', type: 'warning');
+            return;
+        }
+
         $excelFileName = 'laporan_penjualan_management_' . $this->startDate . '_sd_' . $this->endDate . '.xlsx';
 
         return Excel::download(new ManagementSalesReportExport($rows), $excelFileName);
@@ -610,127 +619,133 @@ class ManagementSalesReport extends Component
         $buId = $this->businessUnitFilter ?: (Auth::user()?->getActiveBusinessUnitId() ?? '');
         $totalOrdersCount = $this->ordersQuery->count();
 
-        $items = $this->buildBaseItemsQuery()
-            ->with([
-                'order:id,order_number,accurate_invoice_no,shipping_address_snapshot,total_amount,coupon_discount_amount,loyalty_discount_amount',
-                'variant'
-            ])
-            ->withSum('promos as item_promos_discount', 'order_item_promos.discount_amount')
-            ->get(['order_items.id', 'order_items.order_id', 'order_items.product_variant_type', 'order_items.product_variant_id', 'order_items.qty', 'order_items.subtotal', 'order_items.discount_amount', 'order_items.serial_number']);
-
-        $totalItemRows = $items->count();
+        $totalItemRows = 0;
         $totalQty = 0;
         $totalPenjualanBersih = 0;
         $totalHpp = 0;
 
-        $summarySns = [];
-        foreach ($items as $item) {
-            $totalQty += (float)$item->qty;
-            if (!empty($item->serial_number)) {
-                $sns = array_filter(array_map('trim', explode(',', $item->serial_number)));
-                foreach ($sns as $sn) {
-                    $summarySns[] = $sn;
-                }
-            }
-        }
-        $summarySns = array_unique($summarySns);
+        $this->buildBaseItemsQuery()
+            ->reorder()
+            ->with([
+                'order:id,business_unit_id,order_number,accurate_invoice_no,shipping_address_snapshot,total_amount,coupon_discount_amount,loyalty_discount_amount',
+                'variant',
+            ])
+            ->withSum('promos as item_promos_discount', 'order_item_promos.discount_amount')
+            ->select([
+                'order_items.id',
+                'order_items.order_id',
+                'order_items.product_variant_type',
+                'order_items.product_variant_id',
+                'order_items.qty',
+                'order_items.subtotal',
+                'order_items.discount_amount',
+                'order_items.serial_number',
+                'order_items.total_hpp',
+            ])
+            ->chunkById(500, function ($items) use ($buId, &$totalItemRows, &$totalQty, &$totalPenjualanBersih, &$totalHpp) {
+                $totalItemRows += $items->count();
 
-        $summarySnMap = [];
-        if (!empty($summarySns)) {
-            $summarySnMap = ProductSerialNumber::when($buId && $buId !== 'all', function ($q) use ($buId) {
-                    $q->where('business_unit_id', $buId);
-                })
-                ->whereIn('serial_number', $summarySns)
-                ->pluck('hpp', 'serial_number')
-                ->toArray();
-
-            // Cross-BU Fallback: jika ada SN yang tidak ditemukan di BU aktif
-            $missingSns = array_values(array_diff($summarySns, array_keys($summarySnMap)));
-            if (!empty($missingSns)) {
-                $fallbackSnMap = ProductSerialNumber::whereIn('serial_number', $missingSns)
-                    ->pluck('hpp', 'serial_number')
-                    ->toArray();
-
-                $summarySnMap = $summarySnMap + $fallbackSnMap;
-            }
-        }
-
-        $sellPhoneMap = collect();
-        if (!empty($summarySns)) {
-            $sellPhones = \App\Models\SellPhone::whereIn('imei', $summarySns)
-                ->where('status', 'COMPLETED')
-                ->where('appraised_value', '>', 0)
-                ->get(['imei', 'business_unit_id', 'appraised_value']);
-
-            foreach ($sellPhones as $sp) {
-                $sellPhoneMap->put($sp->imei . '_' . $sp->business_unit_id, (float)$sp->appraised_value);
-                if (!$sellPhoneMap->has($sp->imei)) {
-                    $sellPhoneMap->put($sp->imei, (float)$sp->appraised_value);
-                }
-            }
-        }
-
-        foreach ($items as $item) {
-            $order = $item->order;
-            $isReturn = $this->isReturnItem($item, $order);
-
-            $itemPromosTotal = (float)($item->item_promos_discount ?? 0);
-            $orderHeaderDiscount = (float)(($order->coupon_discount_amount ?? 0) + ($order->loyalty_discount_amount ?? 0));
-            $orderTotalAmt = (float)($order->total_amount ?? 0);
-            $itemOrderDiscount = ($orderTotalAmt > 0 && $orderHeaderDiscount > 0) ? round(((float)$item->subtotal / $orderTotalAmt) * $orderHeaderDiscount) : 0;
-
-            $actualItemSubtotal = (float)$item->subtotal - (float)($item->discount_amount ?? 0) - $itemPromosTotal - $itemOrderDiscount;
-            if ($isReturn && $actualItemSubtotal > 0) {
-                $actualItemSubtotal = -$actualItemSubtotal;
-            }
-            $penjualanBersihItem = round($actualItemSubtotal);
-            $totalPenjualanBersih += $penjualanBersihItem;
-
-            $variant = $item->variant;
-            $itemHpp = 0;
-            $qty = (float)$item->qty;
-
-            // Prioritas Utama: gunakan total_hpp dari order_items jika sudah terisi
-            if (isset($item->total_hpp) && (float)$item->total_hpp != 0) {
-                $itemHpp = (float)$item->total_hpp;
-            } elseif (!empty($item->serial_number)) {
-                $sns = array_filter(array_map('trim', explode(',', $item->serial_number)));
-                $orderBuId = $order?->business_unit_id;
-                foreach ($sns as $sn) {
-                    $spHpp = $sellPhoneMap->get($sn . '_' . $orderBuId) ?? ($orderBuId == 2 ? $sellPhoneMap->get($sn) : null);
-                    if ($spHpp && $spHpp > 0) {
-                        $snHpp = $spHpp;
-                    } else {
-                        $snHpp = isset($summarySnMap[$sn]) ? (float)$summarySnMap[$sn] : 0;
-                    }
-                    if ($snHpp <= 0) {
-                        $snHpp = (float)($variant?->base_cost ?? $variant?->accurateData?->base_cost ?? 0);
-                        if ($snHpp <= 0) {
-                            $snHpp = (float)($variant?->buy_price ?? $variant?->accurateData?->buy_price ?? 0);
+                $chunkSns = [];
+                foreach ($items as $item) {
+                    $totalQty += (float)$item->qty;
+                    $hasSnapshotHpp = isset($item->total_hpp) && (float)$item->total_hpp != 0;
+                    if (!$hasSnapshotHpp && !empty($item->serial_number)) {
+                        foreach (array_filter(array_map('trim', explode(',', $item->serial_number))) as $sn) {
+                            $chunkSns[$sn] = true;
                         }
                     }
-                    $itemHpp += $snHpp;
                 }
-                if ($isReturn) {
-                    if ($qty < 0 && $itemHpp > 0) {
-                        $itemHpp = -$itemHpp;
-                    } elseif ($qty > 0 && $itemHpp > 0) {
-                        $itemHpp = -$itemHpp;
+
+                $summarySnMap = [];
+                $sellPhoneMap = [];
+                if (!empty($chunkSns)) {
+                    foreach (array_chunk(array_keys($chunkSns), 500) as $snChunk) {
+                        $found = ProductSerialNumber::when($buId && $buId !== 'all', function ($q) use ($buId) {
+                                $q->where('business_unit_id', $buId);
+                            })
+                            ->whereIn('serial_number', $snChunk)
+                            ->pluck('hpp', 'serial_number')
+                            ->toArray();
+                        $summarySnMap = $summarySnMap + $found;
+
+                        $missingSns = array_values(array_diff($snChunk, array_keys($found)));
+                        if (!empty($missingSns)) {
+                            $fallback = ProductSerialNumber::whereIn('serial_number', $missingSns)
+                                ->pluck('hpp', 'serial_number')
+                                ->toArray();
+                            $summarySnMap = $summarySnMap + $fallback;
+                        }
+
+                        foreach (\App\Models\SellPhone::whereIn('imei', $snChunk)
+                            ->where('status', 'COMPLETED')
+                            ->where('appraised_value', '>', 0)
+                            ->get(['imei', 'business_unit_id', 'appraised_value']) as $sp) {
+                            $buKey = $sp->imei . '_' . $sp->business_unit_id;
+                            $sellPhoneMap[$buKey] = (float)$sp->appraised_value;
+                            if (!isset($sellPhoneMap[$sp->imei])) {
+                                $sellPhoneMap[$sp->imei] = (float)$sp->appraised_value;
+                            }
+                        }
                     }
                 }
-            } else {
-                $baseCost = (float)($variant?->base_cost ?? $variant?->accurateData?->base_cost ?? 0);
-                if ($baseCost <= 0) {
-                    $baseCost = (float)($variant?->buy_price ?? $variant?->accurateData?->buy_price ?? 0);
-                }
-                $itemHpp = $baseCost * $qty;
-                if ($isReturn && $itemHpp > 0) {
-                    $itemHpp = -$itemHpp;
-                }
-            }
 
-            $totalHpp += round($itemHpp);
-        }
+                foreach ($items as $item) {
+                    $order = $item->order;
+                    $isReturn = $this->isReturnItem($item, $order);
+
+                    $itemPromosTotal = (float)($item->item_promos_discount ?? 0);
+                    $orderHeaderDiscount = (float)(($order->coupon_discount_amount ?? 0) + ($order->loyalty_discount_amount ?? 0));
+                    $orderTotalAmt = (float)($order->total_amount ?? 0);
+                    $itemOrderDiscount = ($orderTotalAmt > 0 && $orderHeaderDiscount > 0) ? round(((float)$item->subtotal / $orderTotalAmt) * $orderHeaderDiscount) : 0;
+
+                    $actualItemSubtotal = (float)$item->subtotal - (float)($item->discount_amount ?? 0) - $itemPromosTotal - $itemOrderDiscount;
+                    if ($isReturn && $actualItemSubtotal > 0) {
+                        $actualItemSubtotal = -$actualItemSubtotal;
+                    }
+                    $totalPenjualanBersih += round($actualItemSubtotal);
+
+                    $variant = $item->variant;
+                    $itemHpp = 0;
+                    $qty = (float)$item->qty;
+
+                    if (isset($item->total_hpp) && (float)$item->total_hpp != 0) {
+                        $itemHpp = (float)$item->total_hpp;
+                    } elseif (!empty($item->serial_number)) {
+                        $orderBuId = $order?->business_unit_id;
+                        foreach (array_filter(array_map('trim', explode(',', $item->serial_number))) as $sn) {
+                            $spHpp = $sellPhoneMap[$sn . '_' . $orderBuId] ?? ($orderBuId == 2 ? ($sellPhoneMap[$sn] ?? null) : null);
+                            if ($spHpp && $spHpp > 0) {
+                                $snHpp = $spHpp;
+                            } else {
+                                $snHpp = isset($summarySnMap[$sn]) ? (float)$summarySnMap[$sn] : 0;
+                            }
+                            if ($snHpp <= 0) {
+                                $snHpp = (float)($variant?->base_cost ?? $variant?->accurateData?->base_cost ?? 0);
+                                if ($snHpp <= 0) {
+                                    $snHpp = (float)($variant?->buy_price ?? $variant?->accurateData?->buy_price ?? 0);
+                                }
+                            }
+                            $itemHpp += $snHpp;
+                        }
+                        if ($isReturn && $itemHpp > 0) {
+                            $itemHpp = -$itemHpp;
+                        }
+                    } else {
+                        $baseCost = (float)($variant?->base_cost ?? $variant?->accurateData?->base_cost ?? 0);
+                        if ($baseCost <= 0) {
+                            $baseCost = (float)($variant?->buy_price ?? $variant?->accurateData?->buy_price ?? 0);
+                        }
+                        $itemHpp = $baseCost * $qty;
+                        if ($isReturn && $itemHpp > 0) {
+                            $itemHpp = -$itemHpp;
+                        }
+                    }
+
+                    $totalHpp += round($itemHpp);
+                }
+
+                unset($items, $summarySnMap, $sellPhoneMap);
+            }, 'order_items.id', 'id');
 
         $totalMargin = $totalPenjualanBersih - $totalHpp;
         $overallMarginPct = $totalPenjualanBersih > 0 ? round(($totalMargin / $totalPenjualanBersih) * 100, 2) : 0;

@@ -148,55 +148,64 @@ class WarrantyReport extends Component
             ->latest('id');
     }
 
-    protected function getWarrantyRows(): array
+    protected function streamWarrantyRows(callable $onRow): void
     {
-        $warranties = $this->warrantiesQuery->get();
-        $rows = [];
+        $this->warrantiesQuery
+            ->reorder()
+            ->chunkByIdDesc(400, function ($warranties) use ($onRow) {
+                foreach ($warranties as $w) {
+                    $order = $w->orderItem?->order;
+                    $orderDate = $order?->order_date ? $order->order_date->format('Y-m-d') : ($order?->created_at ? $order->created_at->format('Y-m-d') : '-');
+                    $category = $w->orderItem?->variant?->categoryName ?? '-';
+                    $productName = $w->orderItem?->variant?->name ?? '-';
 
-        foreach ($warranties as $w) {
-            $orderDate = $w->orderItem->order->order_date ? $w->orderItem->order->order_date->format('Y-m-d') : ($w->orderItem->order->created_at ? $w->orderItem->order->created_at->format('Y-m-d') : '-');
-            $category = $w->orderItem->variant->categoryName ?? '-';
-            $productName = $w->orderItem->variant->name ?? '-';
-            
-            $orderNumber = $w->orderItem->order->order_number ?? '-';
-            $businessUnit = $w->orderItem->order->businessUnit->name ?? '-';
-            $branch = $w->orderItem->order->branch->name ?? '-';
-            $customerName = $w->orderItem->order->user->name ?? '-';
-            $policyName = $w->warranty->policy->name ?? '-';
-            $inspector = $w->warranty->deviceInspection->inspector->name ?? '-';
-            $promotor = $w->orderItem->order->salesBy->name ?? '-';
+                    $orderNumber = $order?->order_number ?? '-';
+                    $businessUnit = $order?->businessUnit?->name ?? '-';
+                    $branch = $order?->branch?->name ?? '-';
+                    $customerName = $order?->user?->name ?? '-';
+                    $policyName = $w->warranty?->policy?->name ?? '-';
+                    $inspector = $w->warranty?->deviceInspection?->inspector?->name ?? '-';
+                    $promotor = $order?->salesBy?->name ?? '-';
 
-            $activatedAt = $w->warranty && $w->warranty->activated_at ? $w->warranty->activated_at->format('Y-m-d H:i:s') : '-';
-            
-            $status = 'BELUM AKTIVASI';
-            if ($w->warranty) {
-                $rawStatus = strtoupper($w->warranty->status);
-                $status = $rawStatus === 'ACTIVE' ? 'AKTIF' : $rawStatus;
-            }
+                    $activatedAt = $w->warranty && $w->warranty->activated_at ? $w->warranty->activated_at->format('Y-m-d H:i:s') : '-';
 
-            $rows[] = [
-                'order_date' => $orderDate,
-                'activated_at' => $activatedAt,
-                'order_number' => $orderNumber,
-                'business_unit' => $businessUnit,
-                'branch' => $branch,
-                'serial_number' => $w->serial_number,
-                'category' => $category,
-                'product_name' => $productName,
-                'customer_name' => $customerName,
-                'policy_name' => $policyName,
-                'inspector' => $inspector,
-                'promotor' => $promotor,
-                'status' => $status,
-            ];
-        }
+                    $status = 'BELUM AKTIVASI';
+                    if ($w->warranty) {
+                        $rawStatus = strtoupper($w->warranty->status);
+                        $status = $rawStatus === 'ACTIVE' ? 'AKTIF' : $rawStatus;
+                    }
 
-        return $rows;
+                    $onRow([
+                        'order_date' => $orderDate,
+                        'activated_at' => $activatedAt,
+                        'order_number' => $orderNumber,
+                        'business_unit' => $businessUnit,
+                        'branch' => $branch,
+                        'serial_number' => $w->serial_number,
+                        'category' => $category,
+                        'product_name' => $productName,
+                        'customer_name' => $customerName,
+                        'policy_name' => $policyName,
+                        'inspector' => $inspector,
+                        'promotor' => $promotor,
+                        'status' => $status,
+                    ]);
+                }
+
+                unset($warranties);
+            }, 'order_item_serial_numbers.id', 'id');
     }
 
     public function exportExcel()
     {
-        $rows = $this->getWarrantyRows();
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
+
+        $rows = [];
+        $this->streamWarrantyRows(function (array $row) use (&$rows) {
+            $rows[] = $row;
+        });
 
         if (empty($rows)) {
             $this->dispatch('toast', title: 'Perhatian', message: 'Tidak ada data garansi untuk diexport sesuai filter yang dipilih.', type: 'warning');
@@ -209,16 +218,19 @@ class WarrantyReport extends Component
 
     public function exportCsv()
     {
-        $rows = $this->getWarrantyRows();
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
 
-        if (empty($rows)) {
+        if (!(clone $this->warrantiesQuery)->exists()) {
             $this->dispatch('toast', title: 'Perhatian', message: 'Tidak ada data garansi untuk diexport sesuai filter yang dipilih.', type: 'warning');
             return;
         }
 
         $csvFileName = 'laporan_aktivasi_garansi_' . $this->startDate . '_sd_' . $this->endDate . '.csv';
+        $separator = $this->csvSeparator;
 
-        return response()->streamDownload(function () use ($rows) {
+        return response()->streamDownload(function () use ($separator) {
             $file = fopen('php://output', 'w');
 
             // Output UTF-8 BOM
@@ -240,9 +252,9 @@ class WarrantyReport extends Component
                 'Status'
             ];
 
-            fputcsv($file, $headers, $this->csvSeparator);
+            fputcsv($file, $headers, $separator);
 
-            foreach ($rows as $row) {
+            $this->streamWarrantyRows(function (array $row) use ($file, $separator) {
                 fputcsv($file, [
                     $row['order_date'],
                     $row['activated_at'],
@@ -257,8 +269,8 @@ class WarrantyReport extends Component
                     $row['inspector'],
                     $row['promotor'],
                     $row['status']
-                ], $this->csvSeparator);
-            }
+                ], $separator);
+            });
 
             fclose($file);
         }, $csvFileName, [
@@ -280,28 +292,33 @@ class WarrantyReport extends Component
         }
         $branches = $branchQuery->orderBy('name')->get();
         
-        // Clone the query builder so paginate() doesn't mutate the query for get()
         $baseQuery = clone $this->warrantiesQuery;
-        
+
         $warranties = $this->warrantiesQuery->paginate(20);
-        $allWarranties = $baseQuery->get();
+        $totalActivations = $warranties->total();
 
-        $totalActivations = $allWarranties->count();
-
-        // Hitung Performa
+        // Hitung Performa per chunk agar hemat RAM untuk rentang 1 tahun
         $inspectors = collect();
         $promotors = collect();
 
-        foreach ($allWarranties as $w) {
-            if ($w->warranty && $w->warranty->deviceInspection && $w->warranty->deviceInspection->inspector) {
-                $name = $w->warranty->deviceInspection->inspector->name;
-                $inspectors[$name] = ($inspectors[$name] ?? 0) + 1;
-            }
-            if ($w->orderItem && $w->orderItem->order && $w->orderItem->order->salesBy) {
-                $name = $w->orderItem->order->salesBy->name;
-                $promotors[$name] = ($promotors[$name] ?? 0) + 1;
-            }
-        }
+        $baseQuery->reorder()
+            ->with([
+                'warranty.deviceInspection.inspector:id,name',
+                'orderItem.order.salesBy:id,name',
+            ])
+            ->chunkById(500, function ($chunk) use (&$inspectors, &$promotors) {
+                foreach ($chunk as $w) {
+                    if ($w->warranty && $w->warranty->deviceInspection && $w->warranty->deviceInspection->inspector) {
+                        $name = $w->warranty->deviceInspection->inspector->name;
+                        $inspectors[$name] = ($inspectors[$name] ?? 0) + 1;
+                    }
+                    if ($w->orderItem && $w->orderItem->order && $w->orderItem->order->salesBy) {
+                        $name = $w->orderItem->order->salesBy->name;
+                        $promotors[$name] = ($promotors[$name] ?? 0) + 1;
+                    }
+                }
+                unset($chunk);
+            }, 'order_item_serial_numbers.id', 'id');
 
         $topInspectors = $inspectors->sortDesc()->take(5);
         $topPromotors = $promotors->sortDesc()->take(5);

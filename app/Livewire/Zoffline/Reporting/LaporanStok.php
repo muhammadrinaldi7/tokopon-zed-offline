@@ -184,6 +184,10 @@ class LaporanStok extends Component
 
     public function exportExcel()
     {
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
+
         $data = $this->getStockQuery()->get();
 
         if ($data->isEmpty()) {
@@ -197,9 +201,11 @@ class LaporanStok extends Component
 
     public function exportCsv()
     {
-        $data = $this->getStockQuery()->get();
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
 
-        if ($data->isEmpty()) {
+        if (!$this->getStockQuery()->exists()) {
             $this->dispatch('toast', title: 'Perhatian', message: 'Tidak ada data stok yang sesuai filter untuk diexport.', type: 'warning');
             return;
         }
@@ -232,28 +238,33 @@ class LaporanStok extends Component
 
         $separator = $this->csvSeparator;
 
-        $callback = function () use ($data, $columns, $separator) {
+        $callback = function () use ($columns, $separator) {
             $file = fopen('php://output', 'w');
             fputcsv($file, $columns, $separator);
 
-            foreach ($data as $item) {
-                $umur = $item->receipt_date ? intval(\Carbon\Carbon::parse($item->receipt_date)->startOfDay()->diffInDays(now()->startOfDay())) . ' Hari' : '-';
-                fputcsv($file, [
-                    $item->serial_number,
-                    $item->item_no,
-                    $item->productAccurate->name ?? '-',
-                    $item->productAccurate->brandName ?? '-',
-                    $item->productAccurate->categoryName ?? '-',
-                    $item->productAccurate->proyek ?? ($item->proyek ?? '-'),
-                    $item->warehouse->name ?? '-',
-                    round($item->hpp ?? 0),
-                    round($item->productAccurate->base_price ?? ($item->base_price ?? 0)),
-                    $item->vendor->vendor_name ?? '-',
-                    $item->status,
-                    $item->receipt_date ? \Carbon\Carbon::parse($item->receipt_date)->format('Y-m-d') : '-',
-                    $umur
-                ], $separator);
-            }
+            $this->getStockQuery()
+                ->reorder()
+                ->chunkByIdDesc(500, function ($chunk) use ($file, $separator) {
+                    foreach ($chunk as $item) {
+                        $umur = $item->receipt_date ? intval(\Carbon\Carbon::parse($item->receipt_date)->startOfDay()->diffInDays(now()->startOfDay())) . ' Hari' : '-';
+                        fputcsv($file, [
+                            $item->serial_number,
+                            $item->item_no,
+                            $item->productAccurate->name ?? '-',
+                            $item->productAccurate->brandName ?? '-',
+                            $item->productAccurate->categoryName ?? '-',
+                            $item->productAccurate->proyek ?? ($item->proyek ?? '-'),
+                            $item->warehouse->name ?? '-',
+                            round($item->hpp ?? 0),
+                            round($item->productAccurate->base_price ?? ($item->base_price ?? 0)),
+                            $item->vendor->vendor_name ?? '-',
+                            $item->status,
+                            $item->receipt_date ? \Carbon\Carbon::parse($item->receipt_date)->format('Y-m-d') : '-',
+                            $umur
+                        ], $separator);
+                    }
+                    unset($chunk);
+                }, 'product_serial_numbers.id', 'id');
 
             fclose($file);
         };

@@ -98,11 +98,8 @@ class CancellationReport extends Component
         return $query;
     }
 
-    protected function getExportRows(): array
+    protected function streamExportRows(callable $onRow): void
     {
-        $requests = $this->getFilteredQuery()->latest()->get();
-
-        $rows = [];
         $statusMap = [
             'APPROVED'  => 'Disetujui',
             'COMPLETED' => 'Disetujui',
@@ -110,60 +107,71 @@ class CancellationReport extends Component
             'PENDING'   => 'Menunggu'
         ];
 
-        foreach ($requests as $req) {
-            $order = $req->approvable;
-            $orderNumber = $order ? $order->order_number : '-';
-            $channel = $order ? ($order->order_channel ?? 'POS') : '-';
-            $grandTotal = $order ? (float)$order->grand_total : 0;
-            $statusText = $statusMap[$req->status] ?? $req->status;
+        $this->getFilteredQuery()
+            ->reorder()
+            ->chunkByIdDesc(400, function ($requests) use ($onRow, $statusMap) {
+                foreach ($requests as $req) {
+                    $order = $req->approvable;
+                    $orderNumber = $order ? $order->order_number : '-';
+                    $channel = $order ? ($order->order_channel ?? 'POS') : '-';
+                    $grandTotal = $order ? (float)$order->grand_total : 0;
+                    $statusText = $statusMap[$req->status] ?? $req->status;
 
-            $accurateNo = '-';
-            if ($order) {
-                $accurateNo = $order->order_channel === 'SO'
-                    ? ($order->accurate_so_number ?? '-')
-                    : ($order->accurate_invoice_no ?? '-');
-            }
+                    $accurateNo = '-';
+                    if ($order) {
+                        $accurateNo = $order->order_channel === 'SO'
+                            ? ($order->accurate_so_number ?? '-')
+                            : ($order->accurate_invoice_no ?? '-');
+                    }
 
-            $customerName = '-';
-            $customerPhone = '-';
-            if ($order && $order->user) {
-                $customerName = $order->user->name ?? '-';
-                $customerPhone = $order->user->profile?->phone_number ?? '-';
-            }
+                    $customerName = '-';
+                    $customerPhone = '-';
+                    if ($order && $order->user) {
+                        $customerName = $order->user->name ?? '-';
+                        $customerPhone = $order->user->profile?->phone_number ?? '-';
+                    }
 
-            $branchName = $order?->branch?->name
-                ?? $req->requestedBy?->branch?->name
-                ?? ($order?->shipping_address_snapshot['store'] ?? '-');
+                    $branchName = $order?->branch?->name
+                        ?? $req->requestedBy?->branch?->name
+                        ?? ($order?->shipping_address_snapshot['store'] ?? '-');
 
-            $lastHistory = $req->histories->last();
-            $processedBy = $lastHistory?->actedBy?->name ?? '-';
-            $processedAt = $lastHistory?->created_at ? $lastHistory->created_at->format('Y-m-d H:i:s') : '-';
-            $notes = $lastHistory?->notes ?? '-';
+                    $lastHistory = $req->histories->last();
+                    $processedBy = $lastHistory?->actedBy?->name ?? '-';
+                    $processedAt = $lastHistory?->created_at ? $lastHistory->created_at->format('Y-m-d H:i:s') : '-';
+                    $notes = $lastHistory?->notes ?? '-';
 
-            $rows[] = [
-                'request_date'   => $req->created_at->format('Y-m-d H:i:s'),
-                'order_number'   => $orderNumber,
-                'channel'        => $channel,
-                'accurate_no'    => $accurateNo,
-                'cashier_name'   => $req->requestedBy->name ?? '-',
-                'branch_name'    => $branchName,
-                'customer_name'  => $customerName,
-                'customer_phone' => $customerPhone,
-                'grand_total'    => $grandTotal,
-                'reason'         => $req->reason ?? '-',
-                'status'         => $statusText,
-                'processed_by'   => $processedBy,
-                'processed_at'   => $processedAt,
-                'approval_notes' => $notes,
-            ];
-        }
+                    $onRow([
+                        'request_date'   => $req->created_at->format('Y-m-d H:i:s'),
+                        'order_number'   => $orderNumber,
+                        'channel'        => $channel,
+                        'accurate_no'    => $accurateNo,
+                        'cashier_name'   => $req->requestedBy->name ?? '-',
+                        'branch_name'    => $branchName,
+                        'customer_name'  => $customerName,
+                        'customer_phone' => $customerPhone,
+                        'grand_total'    => $grandTotal,
+                        'reason'         => $req->reason ?? '-',
+                        'status'         => $statusText,
+                        'processed_by'   => $processedBy,
+                        'processed_at'   => $processedAt,
+                        'approval_notes' => $notes,
+                    ]);
+                }
 
-        return $rows;
+                unset($requests);
+            }, 'approval_requests.id', 'id');
     }
 
     public function exportExcel()
     {
-        $rows = $this->getExportRows();
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
+
+        $rows = [];
+        $this->streamExportRows(function (array $row) use (&$rows) {
+            $rows[] = $row;
+        });
 
         if (empty($rows)) {
             $this->dispatch('toast', title: 'Perhatian', message: 'Tidak ada data pembatalan untuk diexport sesuai filter yang dipilih.', type: 'warning');
@@ -176,9 +184,11 @@ class CancellationReport extends Component
 
     public function exportCsv()
     {
-        $rows = $this->getExportRows();
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
 
-        if (empty($rows)) {
+        if (!$this->getFilteredQuery()->exists()) {
             $this->dispatch('toast', title: 'Perhatian', message: 'Tidak ada data pembatalan untuk diexport sesuai filter yang dipilih.', type: 'warning');
             return;
         }
@@ -193,13 +203,12 @@ class CancellationReport extends Component
             "Expires"             => "0"
         ];
 
-        $callback = function () use ($rows) {
+        $callback = function () {
             $file = fopen('php://output', 'w');
 
             // Output UTF-8 BOM for Excel/CSV compatibility
             fputs($file, "\xEF\xBB\xBF");
 
-            // CSV Headings
             fputcsv($file, [
                 'No.',
                 'Tanggal Pengajuan',
@@ -219,7 +228,7 @@ class CancellationReport extends Component
             ]);
 
             $no = 1;
-            foreach ($rows as $item) {
+            $this->streamExportRows(function (array $item) use ($file, &$no) {
                 fputcsv($file, [
                     $no++,
                     $item['request_date'],
@@ -237,7 +246,7 @@ class CancellationReport extends Component
                     $item['processed_at'],
                     $item['approval_notes'],
                 ]);
-            }
+            });
 
             fclose($file);
         };

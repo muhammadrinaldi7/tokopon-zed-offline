@@ -4,14 +4,14 @@ namespace App\Exports;
 
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithHeadings;
-use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithMapping;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class LaporanStokExport implements FromCollection, WithHeadings, ShouldAutoSize, WithStyles, WithMapping, WithTitle
+class LaporanStokExport implements FromCollection, WithHeadings, WithColumnWidths, WithStyles, WithMapping, WithTitle
 {
     protected Collection $items;
 
@@ -72,6 +72,15 @@ class LaporanStokExport implements FromCollection, WithHeadings, ShouldAutoSize,
     public function title(): string
     {
         return 'Laporan Stok Serial Number';
+    }
+
+    public function columnWidths(): array
+    {
+        return [
+            'A' => 24, 'B' => 18, 'C' => 36, 'D' => 16, 'E' => 18,
+            'F' => 16, 'G' => 20, 'H' => 8,  'I' => 18, 'J' => 18,
+            'K' => 24, 'L' => 14, 'M' => 14, 'N' => 14,
+        ];
     }
 
     public function styles(Worksheet $sheet)

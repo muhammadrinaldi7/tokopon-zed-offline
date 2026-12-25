@@ -3,13 +3,13 @@
 namespace App\Exports;
 
 use Maatwebsite\Excel\Concerns\FromArray;
+use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithHeadings;
-use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class InvoiceReportExport implements FromArray, WithHeadings, ShouldAutoSize, WithStyles, WithTitle
+class InvoiceReportExport implements FromArray, WithHeadings, WithColumnWidths, WithStyles, WithTitle
 {
     protected array $data;
     protected array $uniqueProjects = [];
@@ -93,6 +93,15 @@ class InvoiceReportExport implements FromArray, WithHeadings, ShouldAutoSize, Wi
     public function title(): string
     {
         return 'Laporan Pembayaran';
+    }
+
+    public function columnWidths(): array
+    {
+        return [
+            'A' => 13, 'B' => 18, 'C' => 10, 'D' => 18, 'E' => 20,
+            'F' => 20, 'G' => 26, 'H' => 18, 'I' => 16, 'J' => 18,
+            'K' => 18, 'L' => 18, 'M' => 16, 'N' => 14,
+        ];
     }
 
     public function styles(Worksheet $sheet)

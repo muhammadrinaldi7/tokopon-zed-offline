@@ -90,73 +90,97 @@ class ProductReport extends Component
         }
     }
 
-    public function getProductsProperty()
+    /**
+     * Agregasi kinerja produk per batch (chunkById) tanpa N+1 $item->order
+     * dan aman dari OOM pada rentang tanggal 1 tahun.
+     */
+    private function aggregateProductRows(bool $includeRamStorage = true)
     {
         $start = Carbon::parse($this->startDate)->startOfDay();
         $end = Carbon::parse($this->endDate)->endOfDay();
+        $bFilter = $this->branchFilter ? strtolower($this->branchFilter) : '';
+        $search = $this->search ? strtolower($this->search) : '';
 
-        $orderIds = Order::whereBetween('created_at', [$start, $end])
-            ->where('order_status', 'COMPLETED')
+        $grouped = [];
+
+        OrderItem::query()
+            ->join('orders', 'order_items.order_id', '=', 'orders.id')
+            ->whereBetween('orders.created_at', [$start, $end])
+            ->where('orders.order_status', 'COMPLETED')
             ->when($this->businessUnitFilter, function ($q) {
-                $q->where('business_unit_id', $this->businessUnitFilter);
+                $q->where('orders.business_unit_id', $this->businessUnitFilter);
             })
-            ->pluck('id');
+            ->select([
+                'order_items.id',
+                'order_items.order_id',
+                'order_items.product_variant_type',
+                'order_items.product_variant_id',
+                'order_items.qty',
+                'order_items.price_at_checkout',
+                'order_items.discount_amount',
+                'order_items.promo_discount_amount',
+                'orders.shipping_address_snapshot as order_shipping_snapshot',
+            ])
+            ->with(['variant'])
+            ->chunkById(500, function ($items) use (&$grouped, $bFilter, $search, $includeRamStorage) {
+                foreach ($items as $item) {
+                    $snapshot = is_string($item->order_shipping_snapshot)
+                        ? json_decode($item->order_shipping_snapshot, true)
+                        : (is_array($item->order_shipping_snapshot) ? $item->order_shipping_snapshot : []);
+                    $branch = $snapshot['store'] ?? 'Unknown';
 
-        $orderItems = OrderItem::whereIn('order_id', $orderIds)
-            ->with(['variant']) // Asumsi polymorphic variant punya relasi product (bila ada)
-            ->get();
+                    if ($bFilter !== '' && !str_contains(strtolower($branch), $bFilter)) {
+                        continue;
+                    }
 
-        $grouped = $orderItems->groupBy(function ($item) {
-            $branch = $item->order->shipping_address_snapshot['store'] ?? 'Unknown';
-            return $item->product_variant_type . '_' . $item->product_variant_id . '_' . $branch;
-        });
+                    $key = $item->product_variant_type . '_' . $item->product_variant_id . '_' . $branch;
 
-        $products = $grouped->map(function ($group) {
-            $first = $group->first();
-            $variant = $first->variant;
+                    if (!isset($grouped[$key])) {
+                        $variant = $item->variant;
+                        $sku = $variant->sku ?? ($variant->item_no ?? ($variant->imei ?? ($variant->code ?? '-')));
+                        $name = $variant->name ?? ($variant->product ? $variant->product->name : 'Unknown Product');
 
-            $sku = $variant->sku ?? ($variant->item_no ?? ($variant->imei ?? ($variant->code ?? '-')));
-            $name = $variant->name ?? ($variant->product ? $variant->product->name : 'Unknown Product');
+                        if ($includeRamStorage && (isset($variant->ram) || isset($variant->storage))) {
+                            $name .= ' (' . ($variant->ram ?? '') . '/' . ($variant->storage ?? '') . ')';
+                        }
 
-            // Tambahkan RAM/Storage jika ada
-            if (isset($variant->ram) || isset($variant->storage)) {
-                $name .= ' (' . ($variant->ram ?? '') . '/' . ($variant->storage ?? '') . ')';
-            }
+                        if ($search !== '' && !str_contains(strtolower($name), $search) && !str_contains(strtolower($sku), $search)) {
+                            continue;
+                        }
 
-            $branch = $first->order->shipping_address_snapshot['store'] ?? 'Unknown';
+                        $grouped[$key] = [
+                            'sku' => $sku,
+                            'name' => $name,
+                            'branch' => $branch,
+                            'total_qty' => 0,
+                            'gross_revenue' => 0,
+                            'total_discount' => 0,
+                            'net_revenue' => 0,
+                        ];
+                    }
 
-            return (object) [
-                'sku' => $sku,
-                'name' => $name,
-                'branch' => $branch,
-                'total_qty' => $group->sum('qty'),
-                'gross_revenue' => $group->sum(function ($q) {
-                    return $q->price_at_checkout * $q->qty;
-                }),
-                'total_discount' => $group->sum('total_discount'),
-                'net_revenue' => $group->sum(function ($q) {
-                    return ($q->price_at_checkout * $q->qty) - $q->total_discount;
-                })
-            ];
-        });
+                    $gross = (float) $item->price_at_checkout * (float) $item->qty;
+                    $discount = (float) ((int) $item->discount_amount + (int) $item->promo_discount_amount);
 
-        if ($this->branchFilter) {
-            $bFilter = strtolower($this->branchFilter);
-            $products = $products->filter(function ($item) use ($bFilter) {
-                return str_contains(strtolower($item->branch), $bFilter);
-            });
-        }
+                    $grouped[$key]['total_qty'] += (float) $item->qty;
+                    $grouped[$key]['gross_revenue'] += $gross;
+                    $grouped[$key]['total_discount'] += $discount;
+                    $grouped[$key]['net_revenue'] += ($gross - $discount);
+                }
 
-        if ($this->search) {
-            $search = strtolower($this->search);
-            $products = $products->filter(function ($item) use ($search) {
-                return str_contains(strtolower($item->name), $search) || str_contains(strtolower($item->sku), $search);
-            });
-        }
+                unset($items);
+            }, 'order_items.id', 'id');
 
-        $sortedProducts = $products->sortByDesc('total_qty')->values();
+        return collect($grouped)
+            ->map(fn ($row) => (object) $row)
+            ->sortByDesc('total_qty')
+            ->values();
+    }
 
-        // Manual Pagination
+    public function getProductsProperty()
+    {
+        $sortedProducts = $this->aggregateProductRows(true);
+
         $page = $this->getPage();
         $perPage = 20;
 
@@ -171,65 +195,11 @@ class ProductReport extends Component
 
     public function exportCsv()
     {
-        // Get all products without pagination for export
-        $start = Carbon::parse($this->startDate)->startOfDay();
-        $end = Carbon::parse($this->endDate)->endOfDay();
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
 
-        $orderIds = Order::whereBetween('created_at', [$start, $end])
-            ->where('order_status', 'COMPLETED')
-            ->when($this->businessUnitFilter, function ($q) {
-                $q->where('business_unit_id', $this->businessUnitFilter);
-            })
-            ->pluck('id');
-
-        $orderItems = OrderItem::whereIn('order_id', $orderIds)
-            ->with(['variant'])
-            ->get();
-
-        $grouped = $orderItems->groupBy(function ($item) {
-            $branch = $item->order->shipping_address_snapshot['store'] ?? 'Unknown';
-            return $item->product_variant_type . '_' . $item->product_variant_id . '_' . $branch;
-        });
-
-        $products = $grouped->map(function ($group) {
-            $first = $group->first();
-            $variant = $first->variant;
-
-            $sku = $variant->sku ?? ($variant->item_no ?? ($variant->imei ?? ($variant->code ?? '-')));
-            $name = $variant->name ?? ($variant->product ? $variant->product->name : 'Unknown Product');
-
-            $branch = $first->order->shipping_address_snapshot['store'] ?? 'Unknown';
-
-            return (object) [
-                'sku' => $sku,
-                'name' => $name,
-                'branch' => $branch,
-                'total_qty' => $group->sum('qty'),
-                'gross_revenue' => $group->sum(function ($q) {
-                    return $q->price_at_checkout * $q->qty;
-                }),
-                'total_discount' => $group->sum('total_discount'),
-                'net_revenue' => $group->sum(function ($q) {
-                    return ($q->price_at_checkout * $q->qty) - $q->total_discount;
-                })
-            ];
-        });
-
-        if ($this->branchFilter) {
-            $bFilter = strtolower($this->branchFilter);
-            $products = $products->filter(function ($item) use ($bFilter) {
-                return str_contains(strtolower($item->branch), $bFilter);
-            });
-        }
-
-        if ($this->search) {
-            $search = strtolower($this->search);
-            $products = $products->filter(function ($item) use ($search) {
-                return str_contains(strtolower($item->name), $search) || str_contains(strtolower($item->sku), $search);
-            });
-        }
-
-        $products = $products->sortByDesc('total_qty')->values();
+        $products = $this->aggregateProductRows(false);
 
         $csvFileName = 'kinerja_produk_' . $this->startDate . '_sd_' . $this->endDate . '.csv';
 

@@ -159,47 +159,52 @@ class ClosingKasirReport extends Component
 
     public function exportCsv()
     {
-        $query = $this->buildQuery();
-        $shifts = $query->get();
+        @ini_set('max_execution_time', 300);
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
 
         $sep = $this->csvSeparator;
-        $headers = [
-            'ID Shift',
-            'Tanggal',
-            'Waktu Buka',
-            'Waktu Tutup',
-            'Kasir',
-            'Cabang',
-            'Status',
-            'Modal Awal',
-            'Tunai Sistem (Expected)',
-            'Setoran Fisik (Actual)',
-            'Selisih'
-        ];
-
-        $csvData = implode($sep, $headers) . "\n";
-
-        foreach ($shifts as $s) {
-            $row = [
-                $s->id,
-                $s->shift_date ? $s->shift_date->format('Y-m-d') : '',
-                $s->opened_at ? $s->opened_at->format('H:i:s') : '',
-                $s->closed_at ? $s->closed_at->format('H:i:s') : '',
-                $s->user ? str_replace($sep, ' ', $s->user->name) : '-',
-                $s->branch ? str_replace($sep, ' ', $s->branch->name) : '-',
-                strtoupper($s->status),
-                $s->starting_cash,
-                $s->expected_cash,
-                $s->actual_cash,
-                $s->cash_difference
-            ];
-            $csvData .= implode($sep, $row) . "\n";
-        }
-
         $fileName = 'Laporan_Closing_Kasir_' . date('Ymd_His') . '.csv';
 
-        return response()->streamDownload(function () use ($csvData) {
-            echo $csvData;
+        return response()->streamDownload(function () use ($sep) {
+            $file = fopen('php://output', 'w');
+
+            fputcsv($file, [
+                'ID Shift',
+                'Tanggal',
+                'Waktu Buka',
+                'Waktu Tutup',
+                'Kasir',
+                'Cabang',
+                'Status',
+                'Modal Awal',
+                'Tunai Sistem (Expected)',
+                'Setoran Fisik (Actual)',
+                'Selisih'
+            ], $sep);
+
+            $this->buildQuery()
+                ->reorder()
+                ->chunkByIdDesc(500, function ($shifts) use ($file, $sep) {
+                    foreach ($shifts as $s) {
+                        fputcsv($file, [
+                            $s->id,
+                            $s->shift_date ? $s->shift_date->format('Y-m-d') : '',
+                            $s->opened_at ? $s->opened_at->format('H:i:s') : '',
+                            $s->closed_at ? $s->closed_at->format('H:i:s') : '',
+                            $s->user ? str_replace($sep, ' ', $s->user->name) : '-',
+                            $s->branch ? str_replace($sep, ' ', $s->branch->name) : '-',
+                            strtoupper($s->status),
+                            $s->starting_cash,
+                            $s->expected_cash,
+                            $s->actual_cash,
+                            $s->cash_difference
+                        ], $sep);
+                    }
+                    unset($shifts);
+                }, 'cashier_shifts.id', 'id');
+
+            fclose($file);
         }, $fileName);
     }
 

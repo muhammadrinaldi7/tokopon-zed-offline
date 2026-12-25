@@ -3,13 +3,13 @@
 namespace App\Exports;
 
 use Maatwebsite\Excel\Concerns\FromArray;
+use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithHeadings;
-use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class CancellationReportExport implements FromArray, WithHeadings, ShouldAutoSize, WithStyles, WithTitle
+class CancellationReportExport implements FromArray, WithHeadings, WithColumnWidths, WithStyles, WithTitle
 {
     protected array $data;
 
@@ -71,6 +71,15 @@ class CancellationReportExport implements FromArray, WithHeadings, ShouldAutoSiz
     public function title(): string
     {
         return 'Laporan Pembatalan';
+    }
+
+    public function columnWidths(): array
+    {
+        return [
+            'A' => 6,  'B' => 20, 'C' => 20, 'D' => 12, 'E' => 20,
+            'F' => 18, 'G' => 16, 'H' => 22, 'I' => 16, 'J' => 18,
+            'K' => 32, 'L' => 16, 'M' => 18, 'N' => 20, 'O' => 30,
+        ];
     }
 
     public function styles(Worksheet $sheet)

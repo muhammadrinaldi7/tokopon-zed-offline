@@ -3,13 +3,13 @@
 namespace App\Exports;
 
 use Maatwebsite\Excel\Concerns\FromArray;
+use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithHeadings;
-use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class WarrantyReportExport implements FromArray, WithHeadings, ShouldAutoSize, WithStyles, WithTitle
+class WarrantyReportExport implements FromArray, WithHeadings, WithColumnWidths, WithStyles, WithTitle
 {
     protected array $data;
 
@@ -67,6 +67,15 @@ class WarrantyReportExport implements FromArray, WithHeadings, ShouldAutoSize, W
     public function title(): string
     {
         return 'Laporan Aktivasi Garansi';
+    }
+
+    public function columnWidths(): array
+    {
+        return [
+            'A' => 6,  'B' => 13, 'C' => 20, 'D' => 20, 'E' => 18,
+            'F' => 16, 'G' => 24, 'H' => 18, 'I' => 34, 'J' => 22,
+            'K' => 22, 'L' => 18, 'M' => 18, 'N' => 16,
+        ];
     }
 
     public function styles(Worksheet $sheet)
