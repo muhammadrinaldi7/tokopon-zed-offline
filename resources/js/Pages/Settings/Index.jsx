@@ -152,6 +152,7 @@ export default function EcommerceSettingsIndex({
         crm_mekari_inbox_url: globalSettings?.crm_mekari_inbox_url || 'https://chat.qontak.com/inbox-v2',
         crm_mekari_followup_template_id: globalSettings?.crm_mekari_followup_template_id || '',
         crm_mekari_channel_integration_id: globalSettings?.crm_mekari_channel_integration_id || '',
+        crm_mekari_webhook_token: globalSettings?.crm_mekari_webhook_token || '',
         crm_chat_video_enabled: Boolean(globalSettings?.crm_chat_video_enabled ?? true),
         crm_chat_video_max_mb: globalSettings?.crm_chat_video_max_mb ?? 20,
         crm_chat_image_max_mb: globalSettings?.crm_chat_image_max_mb ?? 5,
@@ -318,6 +319,7 @@ export default function EcommerceSettingsIndex({
                 crm_mekari_inbox_url: globalSettings?.crm_mekari_inbox_url || 'https://chat.qontak.com/inbox-v2',
                 crm_mekari_followup_template_id: globalSettings?.crm_mekari_followup_template_id || '',
                 crm_mekari_channel_integration_id: globalSettings?.crm_mekari_channel_integration_id || '',
+                crm_mekari_webhook_token: globalSettings?.crm_mekari_webhook_token || '',
                 crm_chat_video_enabled: Boolean(globalSettings?.crm_chat_video_enabled ?? true),
                 crm_chat_video_max_mb: globalSettings?.crm_chat_video_max_mb ?? 20,
                 crm_chat_image_max_mb: globalSettings?.crm_chat_image_max_mb ?? 5,
@@ -2056,6 +2058,70 @@ export default function EcommerceSettingsIndex({
                                             }
                                             className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                                         />
+                                    </div>
+                                </div>
+
+                                {/* Webhook Otomatis Mekari Qontak */}
+                                <div className="p-3.5 rounded-xl bg-white border border-emerald-200/80 space-y-3">
+                                    <div>
+                                        <div className="text-xs font-bold text-slate-900">
+                                            Webhook Otomatis Mekari (<code className="text-[11px] font-mono text-emerald-700">qontak.chat.room.created</code>)
+                                        </div>
+                                        <p className="text-[10.5px] text-slate-500 mt-0.5 leading-relaxed">
+                                            Tempel URL ini di pengaturan Webhook Mekari Qontak untuk event <strong>Create Room</strong> (dan pesan masuk) agar <code>qontak_room_id</code> terisi otomatis berdasarkan nomor HP customer — gratis, 0 biaya template.
+                                        </p>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                        <div className="md:col-span-2">
+                                            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                                Webhook URL (siap tempel ke Mekari)
+                                            </label>
+                                            <div className="flex items-center gap-2">
+                                                <input
+                                                    type="text"
+                                                    readOnly
+                                                    value={(() => {
+                                                        const base = (globalSettings?.crm_mekari_webhook_url || '').split('?')[0]
+                                                            || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/qontak`;
+                                                        const token = String(globalForm.crm_mekari_webhook_token || '').trim();
+                                                        return token ? `${base}?token=${encodeURIComponent(token)}` : base;
+                                                    })()}
+                                                    className="flex-1 min-w-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[11px] font-mono text-slate-700"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const base = (globalSettings?.crm_mekari_webhook_url || '').split('?')[0]
+                                                            || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/qontak`;
+                                                        const token = String(globalForm.crm_mekari_webhook_token || '').trim();
+                                                        const finalUrl = token ? `${base}?token=${encodeURIComponent(token)}` : base;
+                                                        navigator.clipboard?.writeText(finalUrl);
+                                                    }}
+                                                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shrink-0 cursor-pointer transition-colors"
+                                                >
+                                                    Salin URL
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                                Token Keamanan Webhook <span className="font-normal text-slate-400">(opsional)</span>
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={globalForm.crm_mekari_webhook_token}
+                                                onChange={(e) =>
+                                                    setGlobalForm({
+                                                        ...globalForm,
+                                                        crm_mekari_webhook_token: e.target.value,
+                                                    })
+                                                }
+                                                placeholder="Kosongkan atau isi secret acak"
+                                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                                            />
+                                        </div>
                                     </div>
                                 </div>
                             </div>

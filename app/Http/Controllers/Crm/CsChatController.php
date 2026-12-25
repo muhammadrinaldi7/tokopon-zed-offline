@@ -1527,6 +1527,33 @@ class CsChatController extends Controller
         /** @var \App\Models\User $csUser */
         $csUser = Auth::user();
 
+        if ($action === 'link_room') {
+            $parsedRoomId = $service->parseRoomIdInput((string) $request->input('room_input', ''));
+            if (!$parsedRoomId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Masukkan URL Mekari (contoh: https://chat.qontak.com/inbox-v2?room=...) atau Room ID yang valid.',
+                ], 422);
+            }
+
+            if (Schema::hasColumn('conversations', 'qontak_room_id')) {
+                $conv->update(['qontak_room_id' => $parsedRoomId]);
+            }
+            if ($phone) {
+                $service->saveRoomMapping($phone, $parsedRoomId, [
+                    'customer_name' => $userName,
+                    'last_event' => 'manual_link',
+                ]);
+            }
+
+            return response()->json([
+                'success' => true,
+                'room_id' => $parsedRoomId,
+                'open_url' => $service->buildMekariInboxUrl($parsedRoomId),
+                'message' => 'Room Mekari Qontak berhasil ditautkan!',
+            ]);
+        }
+
         if ($action === 'resolve_room') {
             $roomId = $service->lookupMekariRoomIdByPhone($phone, $conv);
             $service->logFollowUpActivity($conv->lead, $csUser, $service->normalizePhone($phone), $topic, 'web', $roomId);

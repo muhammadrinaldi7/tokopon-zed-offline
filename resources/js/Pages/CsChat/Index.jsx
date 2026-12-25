@@ -122,6 +122,39 @@ export default function CsChatIndex({
         });
     };
 
+    const handleLinkMekariRoom = async (roomInput) => {
+        if (!activeConv?.id) return false;
+        try {
+            const res = await axios.post(`/crm/chat/${activeConv.id}/mekari-followup`, {
+                action: 'link_room',
+                room_input: roomInput,
+            });
+            if (res.data?.success && res.data.room_id) {
+                setActiveConv((prev) =>
+                    prev
+                        ? {
+                              ...prev,
+                              waFollowUp: prev.waFollowUp
+                                  ? {
+                                        ...prev.waFollowUp,
+                                        qontakRoomId: res.data.room_id,
+                                        mekariInboxUrl: res.data.open_url || prev.waFollowUp.mekariInboxUrl,
+                                    }
+                                  : prev.waFollowUp,
+                          }
+                        : prev
+                );
+                showChatToast(res.data.message || 'Room Mekari Qontak berhasil ditautkan!');
+                return true;
+            }
+            showChatToast(res.data?.message || 'Gagal menautkan room Mekari.', 'error');
+            return false;
+        } catch (err) {
+            showChatToast(err.response?.data?.message || 'Gagal menautkan room Mekari.', 'error');
+            return false;
+        }
+    };
+
     const handleToggleCrmPanel = () => {
         if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
             setIsDesktopPanelOpen((prev) => !prev);
@@ -926,6 +959,7 @@ export default function CsChatIndex({
                             onCreateNewDeal={handleCreateNewDeal}
                             onSendContactRequest={handleSendContactRequest}
                             onFollowUpWa={handleFollowUpWa}
+                            onLinkMekariRoom={handleLinkMekariRoom}
                             onToast={showChatToast}
                             isSendingContactRequest={isSendingContactRequest}
                             onNotesSaved={(savedNotes, savedBuId, savedBuName) => {
@@ -980,6 +1014,7 @@ export default function CsChatIndex({
                     onCreateNewDeal={handleCreateNewDeal}
                     onSendContactRequest={handleSendContactRequest}
                     onFollowUpWa={handleFollowUpWa}
+                    onLinkMekariRoom={handleLinkMekariRoom}
                     onToast={showChatToast}
                     isSendingContactRequest={isSendingContactRequest}
                     onNotesSaved={(savedNotes, savedBuId, savedBuName) => {

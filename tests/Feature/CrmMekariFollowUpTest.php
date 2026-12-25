@@ -195,4 +195,97 @@ class CrmMekariFollowUpTest extends TestCase
         );
         $this->assertSame('https://chat.qontak.com/inbox/room-lookup-777', $legacyUrl);
     }
+
+    public function test_qontak_room_created_webhook_links_existing_conversation_and_saves_mapping(): void
+    {
+        $payload = [
+            'id' => '5113b80b-fa7d-4a50-9590-1dfd55325580',
+            'name' => 'Rinaldi',
+            'status' => 'unassigned',
+            'type' => 'Models::CustomerServiceRoom',
+            'channel' => 'wa_cloud',
+            'account_uniq_id' => '6289523196044',
+            'channel_integration_id' => 'fa914ed7-672d-4530-97bd-1c554ab2e1ee',
+            'last_message' => [
+                'id' => 'msg-uuid-should-not-be-used-as-room',
+                'room_id' => '5113b80b-fa7d-4a50-9590-1dfd55325580',
+                'raw_message' => [
+                    'contacts' => [
+                        ['wa_id' => '6289523196044', 'profile' => ['name' => 'Rinaldi']],
+                    ],
+                ],
+            ],
+            'data_event' => 'room_created',
+        ];
+
+        $this->postJson(route('api.webhooks.qontak'), $payload)
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('matched', true)
+            ->assertJsonPath('room_id', '5113b80b-fa7d-4a50-9590-1dfd55325580')
+            ->assertJsonPath('phone', '6289523196044')
+            ->assertJsonPath('updated_conversations', 1);
+
+        $this->assertSame('5113b80b-fa7d-4a50-9590-1dfd55325580', $this->conversation->fresh()->qontak_room_id);
+        $this->assertDatabaseHas('qontak_room_mappings', [
+            'phone' => '6289523196044',
+            'room_id' => '5113b80b-fa7d-4a50-9590-1dfd55325580',
+        ]);
+    }
+
+    public function test_webhook_mapping_auto_resolves_for_future_conversations_and_enforces_token(): void
+    {
+        app(SettingService::class)->set('crm_mekari_webhook_token', 'rahasia-qontak-123', 'string', 'crm');
+
+        $payload = [
+            'id' => 'room-future-888',
+            'name' => 'Adrian',
+            'type' => 'Models::CustomerServiceRoom',
+            'channel' => 'wa_cloud',
+            'account_uniq_id' => '6282271511514',
+            'data_event' => 'room_created',
+        ];
+
+        $this->postJson(route('api.webhooks.qontak'), $payload)
+            ->assertStatus(401);
+
+        $this->postJson(route('api.webhooks.qontak') . '?token=rahasia-qontak-123', $payload)
+            ->assertOk()
+            ->assertJsonPath('matched', true)
+            ->assertJsonPath('updated_conversations', 0);
+
+        $newConv = Conversation::create([
+            'guest_token' => 'tok-future-1',
+            'guest_name' => 'Adrian',
+            'guest_phone' => '082271511514',
+            'status' => 'open',
+        ]);
+
+        $resp = $this->actingAs($this->admin)
+            ->get(route('crm.chat', ['active' => $newConv->id]))
+            ->assertOk();
+
+        $chatProps = $resp->original->getData()['page']['props'];
+        $this->assertSame('room-future-888', $chatProps['activeConversation']['waFollowUp']['qontakRoomId']);
+        $this->assertSame('https://chat.qontak.com/inbox-v2?room=room-future-888', $chatProps['activeConversation']['waFollowUp']['mekariInboxUrl']);
+    }
+
+    public function test_manual_link_room_parses_full_inbox_v2_url_and_saves_mapping(): void
+    {
+        $this->actingAs($this->admin)
+            ->postJson(route('crm.chat.mekari-followup', $this->conversation->id), [
+                'action' => 'link_room',
+                'room_input' => 'https://chat.qontak.com/inbox-v2?room=room-manual-555',
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('room_id', 'room-manual-555')
+            ->assertJsonPath('open_url', 'https://chat.qontak.com/inbox-v2?room=room-manual-555');
+
+        $this->assertSame('room-manual-555', $this->conversation->fresh()->qontak_room_id);
+        $this->assertDatabaseHas('qontak_room_mappings', [
+            'phone' => '6289523196044',
+            'room_id' => 'room-manual-555',
+        ]);
+    }
 }

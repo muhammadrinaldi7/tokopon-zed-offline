@@ -6,6 +6,7 @@ use App\Models\Conversation;
 use App\Models\CrmLead;
 use App\Models\CrmLeadActivity;
 use App\Models\MessageLog;
+use App\Models\QontakRoomMapping;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -68,6 +69,14 @@ class CrmWaFollowUpService
         $clientSecret = trim((string) (config('services.qontak.client_secret') ?: ''));
         $hasCredentials = $clientId !== '' && $clientSecret !== '';
 
+        $webhookToken = $hasSettings
+            ? trim((string) $this->settingService->get('crm_mekari_webhook_token', ''))
+            : '';
+        $webhookBaseUrl = rtrim((string) config('app.url'), '/') . '/api/webhooks/qontak';
+        $webhookUrl = $webhookToken !== ''
+            ? $webhookBaseUrl . '?token=' . rawurlencode($webhookToken)
+            : $webhookBaseUrl;
+
         return [
             'mode' => $mode,
             'mekari_inbox_url' => rtrim($inboxUrl, '/'),
@@ -77,6 +86,8 @@ class CrmWaFollowUpService
             'effective_channel_id' => $effectiveChannelId,
             'has_qontak_credentials' => $hasCredentials,
             'can_send_api' => $hasCredentials && $followupTemplateId !== '' && $effectiveChannelId !== '',
+            'webhook_token' => $webhookToken,
+            'webhook_url' => $webhookUrl,
         ];
     }
 
@@ -130,8 +141,258 @@ class CrmWaFollowUpService
     }
 
     /**
+     * Ekstrak room_id Mekari dari URL inbox-v2, URL /inbox lama, atau string UUID langsung.
+     */
+    public function parseRoomIdInput(?string $raw): ?string
+    {
+        $value = trim((string) ($raw ?? ''));
+        if ($value === '') {
+            return null;
+        }
+
+        if (str_contains($value, '://') || str_starts_with($value, 'chat.qontak.com')) {
+            $normalizedUrl = str_contains($value, '://') ? $value : 'https://' . $value;
+            $parts = parse_url($normalizedUrl);
+            if (!empty($parts['query'])) {
+                $query = [];
+                parse_str($parts['query'], $query);
+                if (!empty($query['room']) && is_string($query['room'])) {
+                    $candidate = trim($query['room']);
+                    return $candidate !== '' ? mb_substr($candidate, 0, 100) : null;
+                }
+            }
+
+            $path = trim((string) ($parts['path'] ?? ''), '/');
+            if ($path !== '') {
+                $segments = explode('/', $path);
+                $last = trim((string) end($segments));
+                if ($last !== '' && !in_array(strtolower($last), ['inbox', 'inbox-v2'], true)) {
+                    return mb_substr($last, 0, 100);
+                }
+            }
+
+            return null;
+        }
+
+        if (str_contains($value, ' ')) {
+            return null;
+        }
+
+        return mb_substr($value, 0, 100);
+    }
+
+    /**
+     * Simpan pemetaan phone -> room_id ke qontak_room_mappings dan sinkronkan conversations yang cocok.
+     *
+     * @param  array<string, mixed>  $meta
+     */
+    public function saveRoomMapping(?string $phone, string $roomId, array $meta = []): int
+    {
+        $cleanPhone = $this->normalizePhone($phone);
+        $cleanRoomId = trim($roomId);
+        if (!$cleanPhone || $cleanRoomId === '') {
+            return 0;
+        }
+
+        if (Schema::hasTable('qontak_room_mappings')) {
+            QontakRoomMapping::updateOrCreate(
+                ['phone' => $cleanPhone],
+                [
+                    'room_id' => mb_substr($cleanRoomId, 0, 100),
+                    'customer_name' => !empty($meta['customer_name']) ? mb_substr(trim((string) $meta['customer_name']), 0, 150) : null,
+                    'channel' => !empty($meta['channel']) ? mb_substr(trim((string) $meta['channel']), 0, 50) : null,
+                    'channel_integration_id' => !empty($meta['channel_integration_id']) ? mb_substr(trim((string) $meta['channel_integration_id']), 0, 100) : null,
+                    'last_event' => !empty($meta['last_event']) ? mb_substr(trim((string) $meta['last_event']), 0, 80) : 'webhook',
+                    'last_event_at' => now(),
+                ]
+            );
+        }
+
+        if (!Schema::hasTable('conversations') || !Schema::hasColumn('conversations', 'qontak_room_id')) {
+            return 0;
+        }
+
+        $suffix = str_starts_with($cleanPhone, '62') ? substr($cleanPhone, 2) : $cleanPhone;
+        $variants = array_values(array_unique(array_filter([
+            $cleanPhone,
+            '+' . $cleanPhone,
+            str_starts_with($cleanPhone, '62') ? '0' . $suffix : null,
+            $suffix,
+        ])));
+
+        $matchedIds = collect();
+
+        $guestMatches = Conversation::query()
+            ->whereNotNull('guest_phone')
+            ->where(function ($q) use ($variants, $suffix) {
+                $q->whereIn('guest_phone', $variants);
+                if (strlen($suffix) >= 8) {
+                    $q->orWhere('guest_phone', 'like', '%' . $suffix);
+                }
+            })
+            ->get(['id', 'guest_phone'])
+            ->filter(fn ($c) => $this->normalizePhone($c->guest_phone) === $cleanPhone)
+            ->pluck('id');
+        $matchedIds = $matchedIds->merge($guestMatches);
+
+        if (Schema::hasTable('users') && Schema::hasColumn('users', 'customer_phone')) {
+            $userIds = User::query()
+                ->whereNotNull('customer_phone')
+                ->where(function ($q) use ($variants, $suffix) {
+                    $q->whereIn('customer_phone', $variants);
+                    if (strlen($suffix) >= 8) {
+                        $q->orWhere('customer_phone', 'like', '%' . $suffix);
+                    }
+                })
+                ->get(['id', 'customer_phone'])
+                ->filter(fn ($u) => $this->normalizePhone($u->customer_phone) === $cleanPhone)
+                ->pluck('id');
+
+            if ($userIds->isNotEmpty()) {
+                $matchedIds = $matchedIds->merge(
+                    Conversation::whereIn('user_id', $userIds)->pluck('id')
+                );
+            }
+        }
+
+        if (Schema::hasTable('crm_leads') && Schema::hasColumn('crm_leads', 'conversation_id')) {
+            $leadConvIds = CrmLead::query()
+                ->whereNotNull('conversation_id')
+                ->whereNotNull('customer_phone')
+                ->where(function ($q) use ($variants, $suffix) {
+                    $q->whereIn('customer_phone', $variants);
+                    if (strlen($suffix) >= 8) {
+                        $q->orWhere('customer_phone', 'like', '%' . $suffix);
+                    }
+                })
+                ->get(['conversation_id', 'customer_phone'])
+                ->filter(fn ($l) => $this->normalizePhone($l->customer_phone) === $cleanPhone)
+                ->pluck('conversation_id');
+            $matchedIds = $matchedIds->merge($leadConvIds);
+        }
+
+        $uniqueIds = $matchedIds->filter()->unique()->values()->all();
+        if (empty($uniqueIds)) {
+            return 0;
+        }
+
+        return Conversation::whereIn('id', $uniqueIds)->update([
+            'qontak_room_id' => mb_substr($cleanRoomId, 0, 100),
+        ]);
+    }
+
+    public function resolveMappedRoomId(?string $phone): ?string
+    {
+        if (!Schema::hasTable('qontak_room_mappings')) {
+            return null;
+        }
+        $cleanPhone = $this->normalizePhone($phone);
+        if (!$cleanPhone) {
+            return null;
+        }
+
+        $roomId = QontakRoomMapping::where('phone', $cleanPhone)->value('room_id');
+        return is_string($roomId) && trim($roomId) !== '' ? trim($roomId) : null;
+    }
+
+    /**
+     * Ambil map [normalized_phone => room_id] secara batch (hindari N+1 di Pipeline).
+     *
+     * @param  array<int, string|null>  $phones
+     * @return array<string, string>
+     */
+    public function resolveMappedRoomIdsForPhones(array $phones): array
+    {
+        if (!Schema::hasTable('qontak_room_mappings')) {
+            return [];
+        }
+
+        $normalized = [];
+        foreach ($phones as $phone) {
+            $clean = $this->normalizePhone($phone);
+            if ($clean) {
+                $normalized[] = $clean;
+            }
+        }
+        $normalized = array_values(array_unique($normalized));
+        if (empty($normalized)) {
+            return [];
+        }
+
+        return QontakRoomMapping::whereIn('phone', $normalized)
+            ->pluck('room_id', 'phone')
+            ->all();
+    }
+
+    /**
+     * Proses payload webhook Mekari Qontak (qontak.chat.room.created maupun event pesan).
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function syncRoomFromWebhookPayload(array $payload): array
+    {
+        $event = (string) ($payload['data_event'] ?? $payload['event'] ?? 'webhook');
+
+        $roomId = data_get($payload, 'last_message.room_id')
+            ?? data_get($payload, 'room_id')
+            ?? data_get($payload, 'room.id')
+            ?? data_get($payload, 'data.room_id');
+
+        $looksLikeRoomObject = isset($payload['account_uniq_id'])
+            || isset($payload['channel'])
+            || str_contains(strtolower($event), 'room')
+            || str_contains((string) ($payload['type'] ?? ''), 'Room');
+
+        if ((!is_string($roomId) || trim($roomId) === '') && $looksLikeRoomObject) {
+            $roomId = $payload['id'] ?? null;
+        }
+        $cleanRoomId = is_string($roomId) ? trim($roomId) : null;
+
+        $rawPhone = data_get($payload, 'account_uniq_id')
+            ?? data_get($payload, 'room.account_uniq_id')
+            ?? data_get($payload, 'last_message.raw_message.contacts.0.wa_id')
+            ?? data_get($payload, 'last_message.raw_message.messages.0.from')
+            ?? data_get($payload, 'raw_message.contacts.0.wa_id')
+            ?? data_get($payload, 'raw_message.messages.0.from')
+            ?? data_get($payload, 'data.account_uniq_id');
+        $cleanPhone = is_scalar($rawPhone) ? $this->normalizePhone((string) $rawPhone) : null;
+
+        if (!$cleanRoomId || !$cleanPhone) {
+            return [
+                'matched' => false,
+                'reason' => 'missing_room_or_phone',
+                'event' => $event,
+                'room_id' => $cleanRoomId,
+                'phone' => $cleanPhone,
+                'updated_conversations' => 0,
+            ];
+        }
+
+        $customerName = $payload['name']
+            ?? data_get($payload, 'last_message.raw_message.contacts.0.profile.name')
+            ?? data_get($payload, 'raw_message.contacts.0.profile.name');
+
+        $updated = $this->saveRoomMapping($cleanPhone, $cleanRoomId, [
+            'customer_name' => is_string($customerName) ? $customerName : null,
+            'channel' => is_string($payload['channel'] ?? null) ? $payload['channel'] : null,
+            'channel_integration_id' => is_string($payload['channel_integration_id'] ?? null) ? $payload['channel_integration_id'] : null,
+            'last_event' => $event,
+        ]);
+
+        return [
+            'matched' => true,
+            'event' => $event,
+            'room_id' => $cleanRoomId,
+            'phone' => $cleanPhone,
+            'updated_conversations' => $updated,
+        ];
+    }
+
+    /**
      * Rakit payload unified follow-up WA untuk ChatStream, Customer360Drawer, dan Pipeline.
      *
+     * @param  array<string, string>|null  $mappedRooms
      * @return array<string, mixed>|null
      */
     public function buildFollowUpPayload(
@@ -140,11 +401,21 @@ class CrmWaFollowUpService
         ?string $csName = null,
         ?string $productName = null,
         ?string $qontakRoomId = null,
-        ?array $config = null
+        ?array $config = null,
+        ?array $mappedRooms = null
     ): ?array {
         $cleanPhone = $this->normalizePhone($phone);
         if (!$cleanPhone) {
             return null;
+        }
+
+        $effectiveRoomId = trim((string) ($qontakRoomId ?? ''));
+        if ($effectiveRoomId === '') {
+            if ($mappedRooms !== null) {
+                $effectiveRoomId = trim((string) ($mappedRooms[$cleanPhone] ?? ''));
+            } else {
+                $effectiveRoomId = (string) ($this->resolveMappedRoomId($cleanPhone) ?? '');
+            }
         }
 
         $cfg = $config ?? $this->getConfig();
@@ -164,9 +435,9 @@ class CrmWaFollowUpService
             'topic' => $topic !== '' ? $topic : 'Konsultasi produk Syihab Store',
             'draftText' => $draftText,
             'mode' => $cfg['mode'],
-            'mekariInboxUrl' => $this->buildMekariInboxUrl($qontakRoomId, $cfg),
+            'mekariInboxUrl' => $this->buildMekariInboxUrl($effectiveRoomId !== '' ? $effectiveRoomId : null, $cfg),
             'mekariBaseUrl' => $cfg['mekari_inbox_url'],
-            'qontakRoomId' => $qontakRoomId ? trim($qontakRoomId) : null,
+            'qontakRoomId' => $effectiveRoomId !== '' ? $effectiveRoomId : null,
             'waWebUrl' => 'https://wa.me/' . $cleanPhone . '?text=' . rawurlencode($draftText),
             'canSendMekariApi' => (bool) $cfg['can_send_api'],
             'canLookupMekariRoom' => (bool) $cfg['has_qontak_credentials'],
@@ -288,6 +559,7 @@ class CrmWaFollowUpService
                 if ($conversation && Schema::hasColumn('conversations', 'qontak_room_id')) {
                     $conversation->update(['qontak_room_id' => $matchedRoomId]);
                 }
+                $this->saveRoomMapping($cleanPhone, $matchedRoomId, ['last_event' => 'api_lookup']);
 
                 return $matchedRoomId;
             }
@@ -406,6 +678,10 @@ class CrmWaFollowUpService
                     if ($conversation && Schema::hasColumn('conversations', 'qontak_room_id')) {
                         $conversation->update(['qontak_room_id' => $roomId]);
                     }
+                    $this->saveRoomMapping($cleanPhone, $roomId, [
+                        'customer_name' => $safeCustomer,
+                        'last_event' => 'api_template',
+                    ]);
                 }
             } else {
                 $errorMessage = 'HTTP ' . $response->status() . ': ' . $response->body();

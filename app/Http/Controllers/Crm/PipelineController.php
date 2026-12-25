@@ -77,8 +77,15 @@ class PipelineController extends Controller
         $allStages = CrmPipelineStage::orderBy('sort_order')->orderBy('id')->get();
         $activeStages = $allStages->where('is_active', true)->values();
 
-        $waFollowUpConfig = app(\App\Services\CrmWaFollowUpService::class)->getConfig();
-        $formattedLeads = $leads->map(fn (CrmLead $lead) => $this->formatLead($lead, $waFollowUpConfig))->values()->all();
+        $waFollowUpService = app(\App\Services\CrmWaFollowUpService::class);
+        $waFollowUpConfig = $waFollowUpService->getConfig();
+        $mappedQontakRooms = $waFollowUpService->resolveMappedRoomIdsForPhones(
+            $leads->pluck('customer_phone')->filter()->all()
+        );
+        $formattedLeads = $leads
+            ->map(fn (CrmLead $lead) => $this->formatLead($lead, $waFollowUpConfig, $mappedQontakRooms))
+            ->values()
+            ->all();
 
         // Hitung ringkasan KPI Pipeline
         $openLeads = $leads->filter(fn ($l) => $l->stage?->stage_type === CrmPipelineStage::TYPE_OPEN);
@@ -770,7 +777,7 @@ class PipelineController extends Controller
         ];
     }
 
-    protected function formatLead(CrmLead $lead, ?array $waConfig = null): array
+    protected function formatLead(CrmLead $lead, ?array $waConfig = null, ?array $mappedRooms = null): array
     {
         $qontakRoomId = $lead->relationLoaded('conversation') ? ($lead->conversation?->qontak_room_id ?? null) : null;
         $waFollowUp = app(\App\Services\CrmWaFollowUpService::class)->buildFollowUpPayload(
@@ -779,7 +786,8 @@ class PipelineController extends Controller
             Auth::user()?->name,
             $lead->productAccurate?->name,
             $qontakRoomId,
-            $waConfig
+            $waConfig,
+            $mappedRooms
         );
         $waUrl = $waFollowUp['waWebUrl'] ?? null;
 

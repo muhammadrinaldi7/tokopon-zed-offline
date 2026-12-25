@@ -43,12 +43,16 @@ export default function Customer360Drawer({
     onNotesSaved,
     onSendContactRequest,
     onFollowUpWa,
+    onLinkMekariRoom,
     onToast,
     isSendingContactRequest = false,
 }) {
     const { businessUnits = [] } = usePage().props || {};
     const [copiedPhone, setCopiedPhone] = useState(false);
     const [copiedImei, setCopiedImei] = useState(false);
+    const [isEditingMekariRoom, setIsEditingMekariRoom] = useState(false);
+    const [mekariRoomInput, setMekariRoomInput] = useState('');
+    const [isSavingMekariRoom, setIsSavingMekariRoom] = useState(false);
     const [internalNotes, setInternalNotes] = useState(activeConv?.closingNotes || '');
     const [selectedBuId, setSelectedBuId] = useState(
         activeConv?.businessUnitId ? String(activeConv.businessUnitId) : ''
@@ -226,6 +230,68 @@ export default function Customer360Drawer({
                                             <Copy className="w-3 h-3 shrink-0" />
                                             <span>Salin Draft Sapaan (untuk Mekari)</span>
                                         </button>
+                                    )}
+                                    {activeConv.waFollowUp && activeConv.waFollowUp.mode !== 'wa_web' && onLinkMekariRoom && (
+                                        <div className="pt-0.5 space-y-1.5">
+                                            <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                                                {activeConv.waFollowUp.qontakRoomId ? (
+                                                    <span className="text-emerald-700 font-semibold truncate">
+                                                        ✓ Room Mekari terhubung
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-slate-400">
+                                                        Room Mekari belum ditautkan
+                                                    </span>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setMekariRoomInput(activeConv.waFollowUp.qontakRoomId || '');
+                                                        setIsEditingMekariRoom((prev) => !prev);
+                                                    }}
+                                                    className="text-indigo-600 hover:underline font-bold shrink-0 cursor-pointer"
+                                                >
+                                                    {isEditingMekariRoom
+                                                        ? 'Batal'
+                                                        : activeConv.waFollowUp.qontakRoomId
+                                                          ? 'Ubah Room'
+                                                          : 'Tautkan Room'}
+                                                </button>
+                                            </div>
+                                            {isEditingMekariRoom && (
+                                                <form
+                                                    onSubmit={async (e) => {
+                                                        e.preventDefault();
+                                                        if (!mekariRoomInput.trim() || isSavingMekariRoom) return;
+                                                        setIsSavingMekariRoom(true);
+                                                        try {
+                                                            const ok = await onLinkMekariRoom(mekariRoomInput.trim());
+                                                            if (ok) {
+                                                                setIsEditingMekariRoom(false);
+                                                            }
+                                                        } finally {
+                                                            setIsSavingMekariRoom(false);
+                                                        }
+                                                    }}
+                                                    className="flex items-center gap-1.5"
+                                                >
+                                                    <input
+                                                        type="text"
+                                                        value={mekariRoomInput}
+                                                        onChange={(e) => setMekariRoomInput(e.target.value)}
+                                                        placeholder="Tempel URL inbox-v2?room=... atau UUID"
+                                                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-mono text-slate-700 focus:outline-none focus:border-emerald-500"
+                                                    />
+                                                    <button
+                                                        type="submit"
+                                                        disabled={isSavingMekariRoom || !mekariRoomInput.trim()}
+                                                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10.5px] font-bold shrink-0 cursor-pointer"
+                                                    >
+                                                        {isSavingMekariRoom ? '...' : 'Simpan'}
+                                                    </button>
+                                                </form>
+                                            )}
+                                        </div>
                                     )}
                                 </div>
                             )}

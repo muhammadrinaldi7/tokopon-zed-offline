@@ -59,6 +59,10 @@ Route::post('/webhooks/accurate', [\App\Http\Controllers\Api\AccurateWebhookCont
 Route::post('/webhooks/approval', [\App\Http\Controllers\ApprovalController::class, 'apiProcess'])
     ->name('api.webhooks.approval');
 
+// Webhook Mekari Qontak Omnichannel (otomatis sinkron qontak_room_id)
+Route::post('/webhooks/qontak', [\App\Http\Controllers\Api\QontakWebhookController::class, 'handle'])
+    ->name('api.webhooks.qontak');
+
 // ============================================
 // API UNTUK QZ PRINT SIGNATURE (Wajib Auth Staf/Admin)
 // ============================================

@@ -101,6 +101,8 @@ class EcommerceSettingsController extends Controller
                             'crm_mekari_inbox_url' => $waCfg['mekari_inbox_url'],
                             'crm_mekari_followup_template_id' => $waCfg['followup_template_id'],
                             'crm_mekari_channel_integration_id' => $waCfg['channel_integration_id'],
+                            'crm_mekari_webhook_token' => $waCfg['webhook_token'],
+                            'crm_mekari_webhook_url' => $waCfg['webhook_url'],
                             'qontak_has_credentials' => (bool) $waCfg['has_qontak_credentials'],
                             'qontak_default_channel_id' => $waCfg['default_channel_id'],
                             'crm_chat_video_enabled' => (bool) $mediaCfg['video_enabled'],
@@ -633,6 +635,7 @@ class EcommerceSettingsController extends Controller
             'crm_mekari_inbox_url' => 'nullable|url|max:500',
             'crm_mekari_followup_template_id' => 'nullable|string|max:150',
             'crm_mekari_channel_integration_id' => 'nullable|string|max:150',
+            'crm_mekari_webhook_token' => 'nullable|string|max:120',
             'crm_chat_video_enabled' => 'nullable|boolean',
             'crm_chat_video_max_mb' => 'nullable|integer|min:1|max:100',
             'crm_chat_image_max_mb' => 'nullable|integer|min:1|max:25',
@@ -717,6 +720,9 @@ class EcommerceSettingsController extends Controller
         }
         if (array_key_exists('crm_mekari_channel_integration_id', $validated)) {
             $settingService->set('crm_mekari_channel_integration_id', trim((string) ($validated['crm_mekari_channel_integration_id'] ?? '')), 'string', 'crm');
+        }
+        if (array_key_exists('crm_mekari_webhook_token', $validated)) {
+            $settingService->set('crm_mekari_webhook_token', trim((string) ($validated['crm_mekari_webhook_token'] ?? '')), 'string', 'crm');
         }
         if (array_key_exists('crm_chat_video_enabled', $validated)) {
             $settingService->set('crm_chat_video_enabled', $validated['crm_chat_video_enabled'] ? '1' : '0', 'boolean', 'crm');
