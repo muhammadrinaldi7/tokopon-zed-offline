@@ -40,6 +40,7 @@ class FlashSaleController extends Controller
     {
         $now = Carbon::now();
         $hasEnhanced = $this->pricingService->hasEnhancedColumns();
+        $hasCycleCol = $this->pricingService->hasCountdownCycleColumn();
 
         $itemRelations = [
             'productAccurate.product',
@@ -50,20 +51,48 @@ class FlashSaleController extends Controller
             $itemRelations[] = 'productSerialNumber.warehouse';
         }
 
-        $flashSales = EcommerceFlashSale::with([
+        $rawFlashSales = EcommerceFlashSale::with([
             'businessUnit:id,name,code,mobile_category',
             'items' => function ($q) use ($itemRelations) {
                 $q->with($itemRelations);
             },
         ])
         ->orderByDesc('id')
-        ->get()
-        ->map(function ($fs) use ($now, $hasEnhanced) {
+        ->get();
+
+        // Tentukan sesi prioritas utama (#1 tampil di countdown storefront) per BU scope
+        $primaryIds = [];
+        $ongoingByScope = $rawFlashSales
+            ->filter(fn($fs) => $fs->is_active && $now->between($fs->start_time, $fs->end_time))
+            ->groupBy(fn($fs) => $fs->business_unit_id ? 'bu_' . $fs->business_unit_id : 'all');
+
+        foreach ($ongoingByScope as $scopeSales) {
+            $sorted = $scopeSales->sort(function ($a, $b) use ($now) {
+                $remCmp = $a->resolveSecondsRemaining($now) <=> $b->resolveSecondsRemaining($now);
+                if ($remCmp !== 0) {
+                    return $remCmp;
+                }
+                return ($a->end_time?->getTimestamp() ?? 0) <=> ($b->end_time?->getTimestamp() ?? 0);
+            })->values();
+
+            $withStock = $sorted->first(function ($fs) {
+                return $fs->items->contains(fn($it) => $it->is_active && (int) $it->quota_stock > (int) $it->sold_stock);
+            });
+            $chosen = $withStock ?? $sorted->first();
+            if ($chosen) {
+                $primaryIds[$chosen->id] = true;
+            }
+        }
+
+        $flashSales = $rawFlashSales->map(function ($fs) use ($now, $hasEnhanced, $hasCycleCol, $primaryIds) {
             $isOngoing = $fs->is_active && $now->between($fs->start_time, $fs->end_time);
             $isUpcoming = $now->lt($fs->start_time);
 
             $statusKey = $isOngoing ? 'ongoing' : ($isUpcoming ? 'upcoming' : 'ended');
             $statusLabel = $isOngoing ? 'Sedang Berlangsung' : ($isUpcoming ? 'Akan Datang' : 'Telah Berakhir');
+
+            $urgency = $fs->resolveUrgencyMeta($now);
+            $effectiveEnd = $fs->resolveEffectiveEndTime($now);
 
             $bu = $fs->businessUnit;
             $buCode = $bu?->code;
@@ -133,6 +162,12 @@ class FlashSaleController extends Controller
                 'end_time' => $fs->end_time?->format('d M Y, H:i'),
                 'start_time_iso' => $fs->start_time?->format('Y-m-d\TH:i'),
                 'end_time_iso' => $fs->end_time?->format('Y-m-d\TH:i'),
+                'countdown_cycle_hours' => $hasCycleCol ? $urgency['countdown_cycle_hours'] : null,
+                'effective_end_time' => $effectiveEnd?->format('d M Y, H:i'),
+                'effective_end_time_iso' => $effectiveEnd?->toIso8601String(),
+                'seconds_remaining' => $isOngoing ? $urgency['seconds_remaining'] : 0,
+                'is_rolling_countdown' => $isOngoing && $hasCycleCol && $urgency['is_rolling_countdown'],
+                'is_primary_live' => isset($primaryIds[$fs->id]),
                 'is_active' => (bool) $fs->is_active,
                 'status' => $statusKey,
                 'status_label' => $statusLabel,
@@ -168,12 +203,21 @@ class FlashSaleController extends Controller
             'title' => 'required|string|max:255',
             'start_time' => 'required|date',
             'end_time' => 'required|date|after:start_time',
+            'countdown_cycle_hours' => 'nullable|integer|min:1|max:72',
             'business_unit_id' => 'nullable|exists:business_units,id',
             'is_active' => 'boolean',
         ]);
 
         $id = $validated['id'] ?? null;
         unset($validated['id']);
+
+        if (!$this->pricingService->hasCountdownCycleColumn()) {
+            unset($validated['countdown_cycle_hours']);
+        } else {
+            $validated['countdown_cycle_hours'] = !empty($validated['countdown_cycle_hours'])
+                ? (int) $validated['countdown_cycle_hours']
+                : null;
+        }
 
         EcommerceFlashSale::updateOrCreate(['id' => $id], $validated);
 

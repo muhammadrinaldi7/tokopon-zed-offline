@@ -29,6 +29,12 @@ class FlashSalePricingService
             && Schema::hasColumn('ecommerce_flash_sale_items', 'batch_group_key');
     }
 
+    public function hasCountdownCycleColumn(): bool
+    {
+        return Schema::hasTable('ecommerce_flash_sales')
+            && Schema::hasColumn('ecommerce_flash_sales', 'countdown_cycle_hours');
+    }
+
     public static function computePromoPrice(float $normalPrice, string $pricingType, float $pricingValue): float
     {
         if ($pricingType === EcommerceFlashSaleItem::PRICING_DISCOUNT_AMOUNT) {
@@ -75,7 +81,7 @@ class FlashSalePricingService
             $query->whereNull('product_serial_number_id');
         }
 
-        $items = $query->orderBy('flash_sale_price', 'asc')->get();
+        $items = $query->with('flashSale')->orderBy('flash_sale_price', 'asc')->get();
 
         $map = [];
         foreach ($items as $item) {
@@ -89,19 +95,44 @@ class FlashSalePricingService
                 continue;
             }
 
-            if (isset($map[$pId]) && $resolved['flash_sale_price'] >= $map[$pId]['flash_sale_price']) {
-                continue;
+            $flashSale = $item->flashSale;
+            $secondsRemaining = $flashSale ? $flashSale->resolveSecondsRemaining($now) : null;
+            $effectiveEnd = $flashSale?->resolveEffectiveEndTime($now);
+
+            if (isset($map[$pId])) {
+                $existingPrice = (float) $map[$pId]['flash_sale_price'];
+                $existingRemaining = $map[$pId]['flash_sale_seconds_remaining'];
+                if ($resolved['flash_sale_price'] > $existingPrice) {
+                    continue;
+                }
+                if (
+                    $resolved['flash_sale_price'] === $existingPrice
+                    && ($secondsRemaining === null || ($existingRemaining !== null && $secondsRemaining >= $existingRemaining))
+                ) {
+                    continue;
+                }
             }
+
+            $quota = (int) $item->quota_stock;
+            $sold = (int) $item->sold_stock;
+            $stockPct = $quota > 0 ? (int) round(($sold / $quota) * 100) : 0;
 
             $map[$pId] = [
                 'flash_sale_id' => (int) $item->flash_sale_id,
                 'flash_sale_item_id' => (int) $item->id,
+                'flash_sale_title' => $flashSale?->title,
+                'flash_sale_end_time' => $effectiveEnd?->toIso8601String(),
+                'flash_sale_real_end_time' => $flashSale?->end_time?->toIso8601String(),
+                'flash_sale_seconds_remaining' => $secondsRemaining,
                 'pricing_type' => $resolved['pricing_type'],
                 'discount_value' => $resolved['discount_value'],
                 'flash_sale_price' => $resolved['flash_sale_price'],
                 'original_price' => $resolved['original_price'],
                 'discount_percent' => $resolved['discount_percent'],
-                'available_quota' => max(0, (int) $item->quota_stock - (int) $item->sold_stock),
+                'quota_stock' => $quota,
+                'sold_stock' => $sold,
+                'available_quota' => max(0, $quota - $sold),
+                'stock_percentage' => $stockPct,
             ];
         }
 
@@ -183,7 +214,7 @@ class FlashSalePricingService
             });
 
         /** @var Collection<int, EcommerceFlashSaleItem> $items */
-        $items = $query->get();
+        $items = $query->with('flashSale')->get();
         if ($items->isEmpty()) {
             return [];
         }
@@ -241,17 +272,36 @@ class FlashSalePricingService
                     if (!$resolved['applied']) {
                         continue;
                     }
-                    if ($bestUnitMatch === null || $resolved['flash_sale_price'] < $bestUnitMatch['flash_sale_price']) {
+                    $flashSale = $item->flashSale;
+                    $secondsRemaining = $flashSale ? $flashSale->resolveSecondsRemaining($now) : null;
+                    $effectiveEnd = $flashSale?->resolveEffectiveEndTime($now);
+                    $isBetter = $bestUnitMatch === null
+                        || $resolved['flash_sale_price'] < $bestUnitMatch['flash_sale_price']
+                        || (
+                            $resolved['flash_sale_price'] === $bestUnitMatch['flash_sale_price']
+                            && $secondsRemaining !== null
+                            && ($bestUnitMatch['flash_sale_seconds_remaining'] === null || $secondsRemaining < $bestUnitMatch['flash_sale_seconds_remaining'])
+                        );
+                    if ($isBetter) {
+                        $quota = (int) $item->quota_stock;
+                        $sold = (int) $item->sold_stock;
                         $bestUnitMatch = [
                             'flash_sale_id' => (int) $item->flash_sale_id,
                             'flash_sale_item_id' => (int) $item->id,
+                            'flash_sale_title' => $flashSale?->title,
+                            'flash_sale_end_time' => $effectiveEnd?->toIso8601String(),
+                            'flash_sale_real_end_time' => $flashSale?->end_time?->toIso8601String(),
+                            'flash_sale_seconds_remaining' => $secondsRemaining,
                             'is_unit_specific' => true,
                             'pricing_type' => $resolved['pricing_type'],
                             'discount_value' => $resolved['discount_value'],
                             'flash_sale_price' => $resolved['flash_sale_price'],
                             'original_price' => $resolved['original_price'],
                             'discount_percent' => $resolved['discount_percent'],
-                            'available_quota' => max(0, (int) $item->quota_stock - (int) $item->sold_stock),
+                            'quota_stock' => $quota,
+                            'sold_stock' => $sold,
+                            'available_quota' => max(0, $quota - $sold),
+                            'stock_percentage' => $quota > 0 ? (int) round(($sold / $quota) * 100) : 0,
                         ];
                     }
                 }
@@ -270,17 +320,36 @@ class FlashSalePricingService
                     if (!$resolved['applied']) {
                         continue;
                     }
-                    if ($bestSkuMatch === null || $resolved['flash_sale_price'] < $bestSkuMatch['flash_sale_price']) {
+                    $flashSale = $item->flashSale;
+                    $secondsRemaining = $flashSale ? $flashSale->resolveSecondsRemaining($now) : null;
+                    $effectiveEnd = $flashSale?->resolveEffectiveEndTime($now);
+                    $isBetter = $bestSkuMatch === null
+                        || $resolved['flash_sale_price'] < $bestSkuMatch['flash_sale_price']
+                        || (
+                            $resolved['flash_sale_price'] === $bestSkuMatch['flash_sale_price']
+                            && $secondsRemaining !== null
+                            && ($bestSkuMatch['flash_sale_seconds_remaining'] === null || $secondsRemaining < $bestSkuMatch['flash_sale_seconds_remaining'])
+                        );
+                    if ($isBetter) {
+                        $quota = (int) $item->quota_stock;
+                        $sold = (int) $item->sold_stock;
                         $bestSkuMatch = [
                             'flash_sale_id' => (int) $item->flash_sale_id,
                             'flash_sale_item_id' => (int) $item->id,
+                            'flash_sale_title' => $flashSale?->title,
+                            'flash_sale_end_time' => $effectiveEnd?->toIso8601String(),
+                            'flash_sale_real_end_time' => $flashSale?->end_time?->toIso8601String(),
+                            'flash_sale_seconds_remaining' => $secondsRemaining,
                             'is_unit_specific' => false,
                             'pricing_type' => $resolved['pricing_type'],
                             'discount_value' => $resolved['discount_value'],
                             'flash_sale_price' => $resolved['flash_sale_price'],
                             'original_price' => $resolved['original_price'],
                             'discount_percent' => $resolved['discount_percent'],
-                            'available_quota' => max(0, (int) $item->quota_stock - (int) $item->sold_stock),
+                            'quota_stock' => $quota,
+                            'sold_stock' => $sold,
+                            'available_quota' => max(0, $quota - $sold),
+                            'stock_percentage' => $quota > 0 ? (int) round(($sold / $quota) * 100) : 0,
                         ];
                     }
                 }

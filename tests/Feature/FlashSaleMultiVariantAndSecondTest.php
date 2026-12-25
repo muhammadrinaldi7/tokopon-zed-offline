@@ -606,4 +606,144 @@ class FlashSaleMultiVariantAndSecondTest extends TestCase
             ->assertJsonPath('item.flash_sale_price', 4950000)
             ->assertJsonPath('item.quota_stock', 1);
     }
+
+    public function test_mobile_flash_sales_prioritizes_earliest_end_time_and_positive_seconds_remaining(): void
+    {
+        $sku = $this->createSku($this->syihabBu, 'IPH15-URGENT', 'iPhone 15 128GB Urgent', 12000000, 10000000);
+
+        $urgentSession = EcommerceFlashSale::create([
+            'title' => 'Flash Sale 3 Jam',
+            'business_unit_id' => $this->syihabBu->id,
+            'start_time' => now()->subHour(),
+            'end_time' => now()->addHours(2),
+            'is_active' => true,
+        ]);
+
+        EcommerceFlashSaleItem::create([
+            'flash_sale_id' => $urgentSession->id,
+            'product_accurate_id' => $sku->id,
+            'pricing_type' => EcommerceFlashSaleItem::PRICING_FIXED,
+            'flash_sale_price' => 11500000,
+            'original_price' => 12000000,
+            'quota_stock' => 5,
+            'sold_stock' => 1,
+            'is_active' => true,
+        ]);
+
+        $longSession = EcommerceFlashSale::create([
+            'title' => 'Promo Mingguan 7 Hari',
+            'business_unit_id' => $this->syihabBu->id,
+            'start_time' => now()->subMinutes(5), // start_time lebih baru!
+            'end_time' => now()->addDays(7),
+            'is_active' => true,
+        ]);
+
+        EcommerceFlashSaleItem::create([
+            'flash_sale_id' => $longSession->id,
+            'product_accurate_id' => $sku->id,
+            'pricing_type' => EcommerceFlashSaleItem::PRICING_FIXED,
+            'flash_sale_price' => 11600000,
+            'original_price' => 12000000,
+            'quota_stock' => 10,
+            'sold_stock' => 0,
+            'is_active' => true,
+        ]);
+
+        $resp = $this->getJson('/api/v1/mobile/flash-sales?business_unit_id=' . $this->syihabBu->id);
+        $resp->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.id', $urgentSession->id)
+            ->assertJsonPath('data.is_ending_soon', true)
+            ->assertJsonPath('data.is_rolling_countdown', false);
+
+        $seconds = (int) $resp->json('data.seconds_remaining');
+        $this->assertGreaterThan(0, $seconds);
+        $this->assertLessThanOrEqual(7200, $seconds);
+    }
+
+    public function test_mobile_flash_sales_falls_back_when_earliest_session_is_sold_out(): void
+    {
+        $sku = $this->createSku($this->syihabBu, 'IPH15-FALLBACK', 'iPhone 15 128GB Fallback', 12000000, 10000000);
+
+        $soldOutUrgent = EcommerceFlashSale::create([
+            'title' => 'Sesi Kilat Sold Out',
+            'business_unit_id' => $this->syihabBu->id,
+            'start_time' => now()->subHour(),
+            'end_time' => now()->addHour(),
+            'is_active' => true,
+        ]);
+
+        EcommerceFlashSaleItem::create([
+            'flash_sale_id' => $soldOutUrgent->id,
+            'product_accurate_id' => $sku->id,
+            'pricing_type' => EcommerceFlashSaleItem::PRICING_FIXED,
+            'flash_sale_price' => 11000000,
+            'original_price' => 12000000,
+            'quota_stock' => 3,
+            'sold_stock' => 3, // habis terjual
+            'is_active' => true,
+        ]);
+
+        $nextAvailable = EcommerceFlashSale::create([
+            'title' => 'Sesi Tersedia Berikutnya',
+            'business_unit_id' => $this->syihabBu->id,
+            'start_time' => now()->subMinutes(10),
+            'end_time' => now()->addHours(5),
+            'is_active' => true,
+        ]);
+
+        EcommerceFlashSaleItem::create([
+            'flash_sale_id' => $nextAvailable->id,
+            'product_accurate_id' => $sku->id,
+            'pricing_type' => EcommerceFlashSaleItem::PRICING_FIXED,
+            'flash_sale_price' => 11400000,
+            'original_price' => 12000000,
+            'quota_stock' => 5,
+            'sold_stock' => 0,
+            'is_active' => true,
+        ]);
+
+        $this->getJson('/api/v1/mobile/flash-sales?business_unit_id=' . $this->syihabBu->id)
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $nextAvailable->id)
+            ->assertJsonCount(1, 'data.items');
+    }
+
+    public function test_mobile_flash_sales_supports_rolling_countdown_cycle(): void
+    {
+        $sku = $this->createSku($this->syihabBu, 'IPH15-ROLLING', 'iPhone 15 128GB Rolling', 12000000, 10000000);
+
+        $rollingSession = EcommerceFlashSale::create([
+            'title' => 'Promo 7 Hari Rolling 3 Jam',
+            'business_unit_id' => $this->syihabBu->id,
+            'start_time' => now()->subHours(4),
+            'end_time' => now()->addDays(7),
+            'countdown_cycle_hours' => 3,
+            'is_active' => true,
+        ]);
+
+        EcommerceFlashSaleItem::create([
+            'flash_sale_id' => $rollingSession->id,
+            'product_accurate_id' => $sku->id,
+            'pricing_type' => EcommerceFlashSaleItem::PRICING_FIXED,
+            'flash_sale_price' => 11300000,
+            'original_price' => 12000000,
+            'quota_stock' => 8,
+            'sold_stock' => 6,
+            'is_active' => true,
+        ]);
+
+        $resp = $this->getJson('/api/v1/mobile/flash-sales?business_unit_id=' . $this->syihabBu->id);
+        $resp->assertStatus(200)
+            ->assertJsonPath('data.id', $rollingSession->id)
+            ->assertJsonPath('data.is_rolling_countdown', true)
+            ->assertJsonPath('data.countdown_cycle_hours', 3)
+            ->assertJsonPath('data.is_ending_soon', true)
+            ->assertJsonPath('data.items.0.is_almost_sold_out', true);
+
+        $this->assertNotSame($resp->json('data.end_time'), $resp->json('data.real_end_time'));
+        $seconds = (int) $resp->json('data.seconds_remaining');
+        $this->assertGreaterThan(0, $seconds);
+        $this->assertLessThanOrEqual(10800, $seconds);
+    }
 }

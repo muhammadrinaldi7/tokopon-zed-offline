@@ -31,6 +31,33 @@ const formatRp = (val) => {
     return 'Rp ' + Math.round(num).toLocaleString('id-ID');
 };
 
+const toLocalDatetimeInput = (date) => {
+    const d = date instanceof Date ? date : new Date(date);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const formatRemainingShort = (seconds) => {
+    const total = Math.max(0, Math.floor(Number(seconds || 0)));
+    const days = Math.floor(total / 86400);
+    const hours = Math.floor((total % 86400) / 3600);
+    const mins = Math.floor((total % 3600) / 60);
+    if (days > 0) return `${days}h ${hours}j ${mins}m`;
+    if (hours > 0) return `${hours}j ${mins}m`;
+    return `${mins}m`;
+};
+
+const DURATION_PRESETS = [
+    { label: '⚡ 2 Jam', hours: 2 },
+    { label: '🔥 3 Jam', hours: 3 },
+    { label: '6 Jam', hours: 6 },
+    { label: '12 Jam', hours: 12 },
+    { label: '24 Jam', hours: 24 },
+    { label: '3 Hari', hours: 72 },
+    { label: '7 Hari', hours: 168 },
+];
+
 const computePromoPrice = (normalPrice, pricingType, pricingValue) => {
     const normal = Number(normalPrice || 0);
     const val = Number(pricingValue || 0);
@@ -60,6 +87,7 @@ export default function FlashSaleIndex({
         title: '',
         start_time: '',
         end_time: '',
+        countdown_cycle_hours: '',
         business_unit_id: '',
         is_active: true,
     });
@@ -106,20 +134,32 @@ export default function FlashSaleIndex({
     const [editError, setEditError] = useState(null);
     const [isUpdatingItem, setIsUpdatingItem] = useState(false);
 
-    // Open Event Create Modal
+    // Open Event Create Modal (gunakan timezone lokal browser, default 3 jam agar urgensi tinggi)
     const handleOpenCreateEvent = () => {
         const now = new Date();
-        const sixHoursLater = new Date(now.getTime() + 6 * 60 * 60 * 1000);
+        const threeHoursLater = new Date(now.getTime() + 3 * 60 * 60 * 1000);
 
         setEventFormData({
             id: null,
             title: `Flash Sale Kilat ${now.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}`,
-            start_time: now.toISOString().slice(0, 16),
-            end_time: sixHoursLater.toISOString().slice(0, 16),
+            start_time: toLocalDatetimeInput(now),
+            end_time: toLocalDatetimeInput(threeHoursLater),
+            countdown_cycle_hours: '',
             business_unit_id: '',
             is_active: true,
         });
         setIsEventModalOpen(true);
+    };
+
+    const handleApplyDurationPreset = (hours) => {
+        const base = eventFormData.start_time ? new Date(eventFormData.start_time) : new Date();
+        const start = Number.isNaN(base.getTime()) ? new Date() : base;
+        const end = new Date(start.getTime() + hours * 60 * 60 * 1000);
+        setEventFormData((prev) => ({
+            ...prev,
+            start_time: toLocalDatetimeInput(start),
+            end_time: toLocalDatetimeInput(end),
+        }));
     };
 
     const handleOpenEditEvent = (fs) => {
@@ -128,6 +168,7 @@ export default function FlashSaleIndex({
             title: fs.title || '',
             start_time: fs.start_time_iso || '',
             end_time: fs.end_time_iso || '',
+            countdown_cycle_hours: fs.countdown_cycle_hours ? String(fs.countdown_cycle_hours) : '',
             business_unit_id: fs.business_unit_id ? String(fs.business_unit_id) : '',
             is_active: Boolean(fs.is_active),
         });
@@ -231,7 +272,14 @@ export default function FlashSaleIndex({
         e.preventDefault();
         setIsSubmittingEvent(true);
 
-        router.post('/crm/flash-sale/event', eventFormData, {
+        const payload = {
+            ...eventFormData,
+            countdown_cycle_hours: eventFormData.countdown_cycle_hours
+                ? Number(eventFormData.countdown_cycle_hours)
+                : null,
+        };
+
+        router.post('/crm/flash-sale/event', payload, {
             onSuccess: () => {
                 setIsEventModalOpen(false);
                 setIsSubmittingEvent(false);
@@ -735,10 +783,30 @@ export default function FlashSaleIndex({
                                                 <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${fs.is_second_session ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-600'}`}>
                                                     {fs.business_unit_name}
                                                 </span>
+                                                {fs.is_primary_live && (
+                                                    <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                                        🔥 Prioritas Utama Storefront
+                                                    </span>
+                                                )}
+                                                {fs.countdown_cycle_hours && (
+                                                    <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                                        ⚡ Rolling Tiap {fs.countdown_cycle_hours} Jam
+                                                    </span>
+                                                )}
                                             </div>
-                                            <div className="flex items-center gap-2 text-xs text-slate-400 mt-1">
-                                                <Clock className="w-3.5 h-3.5" />
-                                                <span>{fs.start_time} — {fs.end_time}</span>
+                                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400 mt-1">
+                                                <span className="inline-flex items-center gap-1.5">
+                                                    <Clock className="w-3.5 h-3.5" />
+                                                    <span>{fs.start_time} — {fs.end_time}</span>
+                                                </span>
+                                                {fs.status === 'ongoing' && fs.seconds_remaining > 0 && (
+                                                    <span className={`inline-flex items-center gap-1 font-bold ${fs.seconds_remaining <= 10800 ? 'text-rose-600' : 'text-amber-600'}`}>
+                                                        <span>
+                                                            ⏱ Tampil di Web/App: sisa {formatRemainingShort(fs.seconds_remaining)}
+                                                            {fs.is_rolling_countdown ? ` (siklus hingga ${fs.effective_end_time})` : ''}
+                                                        </span>
+                                                    </span>
+                                                )}
                                             </div>
                                         </div>
                                     </div>
@@ -962,6 +1030,22 @@ export default function FlashSaleIndex({
                                 />
                             </div>
 
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1.5">Preset Durasi Cepat</label>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {DURATION_PRESETS.map((preset) => (
+                                        <button
+                                            key={preset.hours}
+                                            type="button"
+                                            onClick={() => handleApplyDurationPreset(preset.hours)}
+                                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-rose-50 hover:text-rose-700 border border-slate-200 hover:border-rose-200 text-[11px] font-bold text-slate-600 transition-colors cursor-pointer"
+                                        >
+                                            {preset.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className="block text-xs font-bold text-slate-700 mb-1">Waktu Mulai *</label>
@@ -983,6 +1067,28 @@ export default function FlashSaleIndex({
                                         className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-rose-500/20"
                                     />
                                 </div>
+                            </div>
+
+                            <div className="p-3 rounded-2xl bg-rose-50/70 border border-rose-200/80 space-y-1.5">
+                                <label className="block text-xs font-bold text-rose-900">
+                                    Mode Timer Psikologis (Rolling Countdown)
+                                </label>
+                                <select
+                                    value={eventFormData.countdown_cycle_hours}
+                                    onChange={(e) => setEventFormData({ ...eventFormData, countdown_cycle_hours: e.target.value })}
+                                    className="w-full px-3 py-2 bg-white border border-rose-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+                                >
+                                    <option value="">Waktu Asli Sesi (Tanpa Rolling)</option>
+                                    <option value="2">⚡ Reset tiap 2 Jam (Sangat Mendesak)</option>
+                                    <option value="3">🔥 Reset tiap 3 Jam (Rekomendasi)</option>
+                                    <option value="4">Reset tiap 4 Jam</option>
+                                    <option value="6">Reset tiap 6 Jam</option>
+                                    <option value="12">Reset tiap 12 Jam</option>
+                                    <option value="24">Reset tiap 24 Jam (Harian)</option>
+                                </select>
+                                <p className="text-[11px] text-rose-700/90 leading-snug">
+                                    Untuk promo beberapa hari, customer tetap melihat hitungan mundur pendek &amp; sinkron antar perangkat (tidak reset saat F5). Promo tetap otomatis berhenti pada Waktu Berakhir asli.
+                                </p>
                             </div>
 
                             <div>

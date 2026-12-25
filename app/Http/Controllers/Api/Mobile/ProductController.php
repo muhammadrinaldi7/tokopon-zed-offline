@@ -233,6 +233,11 @@ class ProductController extends Controller
                 'is_flash_sale' => $flashInfo !== null,
                 'flash_sale_price' => $flashPrice,
                 'formatted_flash_sale_price' => $flashPrice !== null ? 'Rp ' . number_format($flashPrice, 0, ',', '.') : null,
+                'flash_sale_title' => $flashInfo['flash_sale_title'] ?? null,
+                'flash_sale_end_time' => $flashInfo['flash_sale_end_time'] ?? null,
+                'flash_sale_seconds_remaining' => $flashInfo['flash_sale_seconds_remaining'] ?? null,
+                'flash_sale_available_stock' => $flashInfo['available_quota'] ?? null,
+                'flash_sale_stock_percentage' => $flashInfo['stock_percentage'] ?? null,
                 'original_price' => $originalPrice,
                 'discount_percent' => $discountPercent,
                 'stock' => $effectiveStock,
@@ -688,6 +693,11 @@ class ProductController extends Controller
                 'is_flash_sale' => $flashInfo !== null,
                 'flash_sale_price' => $flashPrice,
                 'formatted_flash_sale_price' => $flashPrice !== null ? 'Rp ' . number_format($flashPrice, 0, ',', '.') : null,
+                'flash_sale_title' => $flashInfo['flash_sale_title'] ?? null,
+                'flash_sale_end_time' => $flashInfo['flash_sale_end_time'] ?? null,
+                'flash_sale_seconds_remaining' => $flashInfo['flash_sale_seconds_remaining'] ?? null,
+                'flash_sale_available_stock' => $flashInfo['available_quota'] ?? null,
+                'flash_sale_stock_percentage' => $flashInfo['stock_percentage'] ?? null,
                 'original_price' => $flashInfo ? (float) $flashInfo['original_price'] : $basePrice,
                 'discount_percent' => $flashInfo ? (int) $flashInfo['discount_percent'] : 0,
                 'stock' => $totalAvailableStock,
@@ -1794,6 +1804,11 @@ class ProductController extends Controller
                 'is_unit_specific_flash_sale' => (bool) ($flashInfo['is_unit_specific'] ?? false),
                 'flash_sale_price' => $flashPrice,
                 'formatted_flash_sale_price' => $flashPrice !== null ? 'Rp ' . number_format($flashPrice, 0, ',', '.') : null,
+                'flash_sale_title' => $flashInfo['flash_sale_title'] ?? null,
+                'flash_sale_end_time' => $flashInfo['flash_sale_end_time'] ?? null,
+                'flash_sale_seconds_remaining' => $flashInfo['flash_sale_seconds_remaining'] ?? null,
+                'flash_sale_available_stock' => $flashInfo['available_quota'] ?? null,
+                'flash_sale_stock_percentage' => $flashInfo['stock_percentage'] ?? null,
                 'original_price' => $flashInfo ? (float) $flashInfo['original_price'] : $unitPrice,
                 'formatted_original_price' => 'Rp ' . number_format($flashInfo ? (float) $flashInfo['original_price'] : $unitPrice, 0, ',', '.'),
                 'discount_percent' => $flashInfo ? (int) $flashInfo['discount_percent'] : 0,
@@ -2095,6 +2110,11 @@ class ProductController extends Controller
             $u['is_unit_specific_flash_sale'] = (bool) ($flashInfo['is_unit_specific'] ?? false);
             $u['flash_sale_price'] = $flashPrice;
             $u['formatted_flash_sale_price'] = $flashPrice !== null ? 'Rp ' . number_format($flashPrice, 0, ',', '.') : null;
+            $u['flash_sale_title'] = $flashInfo['flash_sale_title'] ?? null;
+            $u['flash_sale_end_time'] = $flashInfo['flash_sale_end_time'] ?? null;
+            $u['flash_sale_seconds_remaining'] = $flashInfo['flash_sale_seconds_remaining'] ?? null;
+            $u['flash_sale_available_stock'] = $flashInfo['available_quota'] ?? null;
+            $u['flash_sale_stock_percentage'] = $flashInfo['stock_percentage'] ?? null;
             $u['original_price'] = $flashInfo ? (float) $flashInfo['original_price'] : $normalPrice;
             $u['formatted_original_price'] = 'Rp ' . number_format($u['original_price'], 0, ',', '.');
             $u['discount_percent'] = $flashInfo ? (int) $flashInfo['discount_percent'] : 0;

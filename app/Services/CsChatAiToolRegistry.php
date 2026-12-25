@@ -915,7 +915,7 @@ class CsChatAiToolRegistry
                 ->where('start_time', '<=', $now)
                 ->where('end_time', '>=', $now)
                 ->with('items.productAccurate')
-                ->latest('start_time')
+                ->orderBy('end_time', 'asc')
                 ->first();
 
             if ($sale) {
