@@ -21,6 +21,7 @@ class Conversation extends Model
         'guest_name',
         'guest_phone',
         'push_token',
+        'qontak_room_id',
         'product_accurate_id',
         'product_serial_number_id',
         'closing_status',

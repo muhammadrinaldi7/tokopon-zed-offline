@@ -65,6 +65,7 @@ class PipelineController extends Controller
                 'wonBy:id,name,avatar',
                 'businessUnit:id,name',
                 'productAccurate:id,name,base_price',
+                'conversation:id,qontak_room_id',
                 'order:id,order_number,total_amount,order_status',
                 'activities' => fn ($q) => $q->with(['actor:id,name', 'fromStage:id,name', 'toStage:id,name'])->take(8),
             ])
@@ -76,7 +77,8 @@ class PipelineController extends Controller
         $allStages = CrmPipelineStage::orderBy('sort_order')->orderBy('id')->get();
         $activeStages = $allStages->where('is_active', true)->values();
 
-        $formattedLeads = $leads->map(fn (CrmLead $lead) => $this->formatLead($lead))->values()->all();
+        $waFollowUpConfig = app(\App\Services\CrmWaFollowUpService::class)->getConfig();
+        $formattedLeads = $leads->map(fn (CrmLead $lead) => $this->formatLead($lead, $waFollowUpConfig))->values()->all();
 
         // Hitung ringkasan KPI Pipeline
         $openLeads = $leads->filter(fn ($l) => $l->stage?->stage_type === CrmPipelineStage::TYPE_OPEN);
@@ -114,6 +116,7 @@ class PipelineController extends Controller
             ],
             'csAgents' => $csAgents,
             'lostReasons' => CrmLead::LOST_REASONS,
+            'waFollowUpConfig' => $waFollowUpConfig,
             'permissions' => [
                 'canViewAll' => $canViewAll,
                 'canManageStages' => $canManageStages,
@@ -616,6 +619,47 @@ class PipelineController extends Controller
 
     // ─── Private Helpers ───
 
+    /**
+     * Follow-Up WhatsApp Lead via Mekari Qontak (kirim template via API atau catat pembukaan Inbox Mekari).
+     */
+    public function sendMekariFollowUp(Request $request, CrmLead $lead, \App\Services\CrmWaFollowUpService $service): JsonResponse
+    {
+        /** @var \App\Models\User $csUser */
+        $csUser = Auth::user();
+        $this->authorizeLeadAccess($csUser, $lead);
+
+        $lead->loadMissing(['conversation', 'productAccurate']);
+        $conv = $lead->conversation;
+        $topic = trim((string) $request->input('topic', $lead->productAccurate?->name ?: 'Konsultasi produk Syihab Store'));
+        $action = (string) $request->input('action', 'send_template');
+
+        if ($action === 'log_open') {
+            $service->logFollowUpActivity($lead, $csUser, $service->normalizePhone($lead->customer_phone), $topic, 'web', $conv?->qontak_room_id ?? null);
+            return response()->json([
+                'success' => true,
+                'room_id' => $conv?->qontak_room_id ?? null,
+                'open_url' => $service->buildMekariInboxUrl($conv?->qontak_room_id ?? null),
+                'message' => 'Membuka Inbox Mekari Qontak.',
+            ]);
+        }
+
+        $result = $service->sendMekariFollowUpTemplate(
+            $lead->customer_phone,
+            $lead->customer_name ?: 'Pelanggan',
+            $csUser,
+            $topic,
+            $conv,
+            $lead
+        );
+
+        return response()->json([
+            'success' => $result['success'],
+            'room_id' => $result['room_id'],
+            'open_url' => $result['open_url'],
+            'message' => $result['message'],
+        ], $result['status']);
+    }
+
     protected function authorizeLeadAccess(User $user, CrmLead $lead): void
     {
         if ($user->hasRole('superadmin') || $user->can('view-all-crm-leads')) {
@@ -711,21 +755,18 @@ class PipelineController extends Controller
         ];
     }
 
-    protected function formatLead(CrmLead $lead): array
+    protected function formatLead(CrmLead $lead, ?array $waConfig = null): array
     {
-        $waUrl = null;
-        if (!empty($lead->customer_phone)) {
-            $clean = preg_replace('/[^0-9]/', '', (string) $lead->customer_phone);
-            if (str_starts_with($clean, '0')) {
-                $clean = '62' . substr($clean, 1);
-            } elseif (str_starts_with($clean, '8')) {
-                $clean = '62' . $clean;
-            }
-            if (strlen($clean) >= 9) {
-                $msg = "Halo {$lead->customer_name}, saya " . (Auth::user()?->name ?: 'CS Syihab Store') . ' dari Syihab Store.';
-                $waUrl = 'https://wa.me/' . $clean . '?text=' . urlencode($msg);
-            }
-        }
+        $qontakRoomId = $lead->relationLoaded('conversation') ? ($lead->conversation?->qontak_room_id ?? null) : null;
+        $waFollowUp = app(\App\Services\CrmWaFollowUpService::class)->buildFollowUpPayload(
+            $lead->customer_phone,
+            $lead->customer_name ?: 'Pelanggan',
+            Auth::user()?->name,
+            $lead->productAccurate?->name,
+            $qontakRoomId,
+            $waConfig
+        );
+        $waUrl = $waFollowUp['waWebUrl'] ?? null;
 
         $isOpen = $lead->stage?->stage_type === CrmPipelineStage::TYPE_OPEN;
         $isOverdue = $isOpen && $lead->next_follow_up_at && $lead->next_follow_up_at->isPast();
@@ -755,6 +796,7 @@ class PipelineController extends Controller
             'customerInitial' => strtoupper(substr($lead->customer_name ?: 'P', 0, 1)),
             'customerPhone' => $lead->customer_phone,
             'waUrl' => $waUrl,
+            'waFollowUp' => $waFollowUp,
             'temperature' => $lead->temperature ?: 'warm',
             'interestType' => $lead->interest_type ?: 'new',
             'source' => $lead->source ?: 'mobile_chat',

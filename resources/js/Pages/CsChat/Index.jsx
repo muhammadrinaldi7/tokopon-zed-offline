@@ -12,6 +12,8 @@ import QuickReplyManagerModal from './Components/QuickReplyManagerModal';
 import WaClosingHandoffModal from './Components/WaClosingHandoffModal';
 import ClearChatModal from './Components/ClearChatModal';
 import HandoverShiftModal from './Components/HandoverShiftModal';
+import MekariFollowUpModal from './Components/MekariFollowUpModal';
+import { executeWaFollowUp } from './utils/waFollowUp';
 import axios from 'axios';
 
 export default function CsChatIndex({
@@ -76,6 +78,24 @@ export default function CsChatIndex({
     const [isSendingContactRequest, setIsSendingContactRequest] = useState(false);
     const [clearModalMode, setClearModalMode] = useState(null);
     const [isHandoverModalOpen, setIsHandoverModalOpen] = useState(false);
+    const [mekariFollowUpTarget, setMekariFollowUpTarget] = useState(null);
+
+    const handleFollowUpWa = (waFollowUp) => {
+        executeWaFollowUp(waFollowUp, {
+            onToast: (msg, tone = 'success') => showChatToast(msg, tone),
+            onOpenMekariModal: (target) => setMekariFollowUpTarget(target),
+            onLogOpen: () => {
+                if (activeConv?.id) {
+                    axios
+                        .post(`/crm/chat/${activeConv.id}/mekari-followup`, {
+                            action: 'log_open',
+                            topic: waFollowUp?.topic || 'Konsultasi produk Syihab Store',
+                        })
+                        .catch(() => {});
+                }
+            },
+        });
+    };
 
     const handleToggleCrmPanel = () => {
         if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
@@ -848,6 +868,7 @@ export default function CsChatIndex({
                         onOpenProductPicker={() => setIsProductPickerOpen(true)}
                         onOpenBuybackModal={() => setIsBuybackModalOpen(true)}
                         onOpenWaHandoffModal={() => setIsWaHandoffModalOpen(true)}
+                        onFollowUpWa={handleFollowUpWa}
                         onSendContactRequest={handleSendContactRequest}
                         isSendingContactRequest={isSendingContactRequest}
                         onClaimToggle={handleClaimToggle}
@@ -878,6 +899,8 @@ export default function CsChatIndex({
                             onOpenClosingModal={() => setIsClosingModalOpen(true)}
                             onCreateNewDeal={handleCreateNewDeal}
                             onSendContactRequest={handleSendContactRequest}
+                            onFollowUpWa={handleFollowUpWa}
+                            onToast={showChatToast}
                             isSendingContactRequest={isSendingContactRequest}
                             onNotesSaved={(savedNotes, savedBuId, savedBuName) => {
                                 setActiveConv((prev) =>
@@ -930,6 +953,8 @@ export default function CsChatIndex({
                     }}
                     onCreateNewDeal={handleCreateNewDeal}
                     onSendContactRequest={handleSendContactRequest}
+                    onFollowUpWa={handleFollowUpWa}
+                    onToast={showChatToast}
                     isSendingContactRequest={isSendingContactRequest}
                     onNotesSaved={(savedNotes, savedBuId, savedBuName) => {
                         setActiveConv((prev) =>
@@ -1051,6 +1076,33 @@ export default function CsChatIndex({
                     onHandoffSent={(msg) => {
                         handleNewMessageSent(msg);
                         showChatToast('📲 Kartu Closing WhatsApp terkirim ke pelanggan.');
+                    }}
+                />
+
+                {/* 8.5 Hybrid Mekari Qontak Follow-Up Modal */}
+                <MekariFollowUpModal
+                    isOpen={Boolean(mekariFollowUpTarget)}
+                    onClose={() => setMekariFollowUpTarget(null)}
+                    waFollowUp={mekariFollowUpTarget}
+                    endpointUrl={activeConv?.id ? `/crm/chat/${activeConv.id}/mekari-followup` : null}
+                    onToast={(msg, tone = 'success') => showChatToast(msg, tone)}
+                    onSent={(data) => {
+                        if (data?.room_id) {
+                            setActiveConv((prev) =>
+                                prev
+                                    ? {
+                                          ...prev,
+                                          waFollowUp: prev.waFollowUp
+                                              ? {
+                                                    ...prev.waFollowUp,
+                                                    qontakRoomId: data.room_id,
+                                                    mekariInboxUrl: data.open_url || prev.waFollowUp.mekariInboxUrl,
+                                                }
+                                              : prev.waFollowUp,
+                                      }
+                                    : prev
+                            );
+                        }
                     }}
                 />
 

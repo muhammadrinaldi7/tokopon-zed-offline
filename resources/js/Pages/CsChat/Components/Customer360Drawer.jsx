@@ -28,6 +28,7 @@ import {
     Repeat,
     Clock,
 } from 'lucide-react';
+import { copyTextToClipboard, getWaFollowUpHint, getWaFollowUpLabel } from '../utils/waFollowUp';
 
 export default function Customer360Drawer({
     mode = 'drawer', // 'panel' (docked 3rd column on desktop) | 'drawer' (slide-over on < xl)
@@ -41,6 +42,8 @@ export default function Customer360Drawer({
     onCreateNewDeal,
     onNotesSaved,
     onSendContactRequest,
+    onFollowUpWa,
+    onToast,
     isSendingContactRequest = false,
 }) {
     const { businessUnits = [] } = usePage().props || {};
@@ -189,16 +192,42 @@ export default function Customer360Drawer({
                                 </button>
                             </div>
 
-                            {activeConv?.waUrl && (
-                                <a
-                                    href={activeConv.waUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
-                                >
-                                    <ExternalLink className="w-3.5 h-3.5" />
-                                    <span>Lanjut Chat via WhatsApp</span>
-                                </a>
+                            {(activeConv?.waFollowUp || activeConv?.waUrl) && (
+                                <div className="space-y-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (onFollowUpWa && activeConv.waFollowUp) {
+                                                onFollowUpWa(activeConv.waFollowUp);
+                                            } else if (activeConv.waUrl) {
+                                                window.open(activeConv.waUrl, '_blank', 'noopener,noreferrer');
+                                            }
+                                        }}
+                                        title={getWaFollowUpHint(activeConv.waFollowUp)}
+                                        className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+                                    >
+                                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                        <span>{getWaFollowUpLabel(activeConv.waFollowUp?.mode, { long: true })}</span>
+                                    </button>
+                                    {activeConv.waFollowUp && activeConv.waFollowUp.mode !== 'wa_web' && (
+                                        <button
+                                            type="button"
+                                            onClick={async () => {
+                                                const ok = await copyTextToClipboard(activeConv.waFollowUp.draftText);
+                                                onToast?.(
+                                                    ok
+                                                        ? 'Draft sapaan disalin! Siap ditempel di Mekari Qontak.'
+                                                        : 'Gagal menyalin draft pesan.',
+                                                    ok ? 'success' : 'error'
+                                                );
+                                            }}
+                                            className="w-full py-1.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 text-emerald-800 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                                        >
+                                            <Copy className="w-3 h-3 shrink-0" />
+                                            <span>Salin Draft Sapaan (untuk Mekari)</span>
+                                        </button>
+                                    )}
+                                </div>
                             )}
                         </div>
                     ) : (

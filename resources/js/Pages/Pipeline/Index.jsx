@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import EcommerceLayout from '@/Layouts/EcommerceLayout';
+import MekariFollowUpModal from '../CsChat/Components/MekariFollowUpModal';
+import { executeWaFollowUp, getWaFollowUpLabel } from '../CsChat/utils/waFollowUp';
 import {
     Kanban,
     List,
@@ -181,11 +183,29 @@ export default function PipelineIndex({
     const [showStageModal, setShowStageModal] = useState(false);
     const [selectedLead, setSelectedLead] = useState(null);
     const [pendingTransition, setPendingTransition] = useState(null); // { lead, targetStage }
+    const [mekariFollowUpLead, setMekariFollowUpLead] = useState(null);
     const [toastMsg, setToastMsg] = useState(null);
 
     const notify = (msg) => {
         setToastMsg(msg);
         setTimeout(() => setToastMsg(null), 3500);
+    };
+
+    const handleLeadFollowUpWa = (lead) => {
+        executeWaFollowUp(lead?.waFollowUp, {
+            onToast: (msg) => notify(msg),
+            onOpenMekariModal: () => setMekariFollowUpLead(lead),
+            onLogOpen: () => {
+                if (lead?.id) {
+                    axios
+                        .post(`/crm/pipeline/leads/${lead.id}/mekari-followup`, {
+                            action: 'log_open',
+                            topic: lead.waFollowUp?.topic || 'Konsultasi produk Syihab Store',
+                        })
+                        .catch(() => {});
+                }
+            },
+        });
     };
 
     // Sync props when Inertia reloads
@@ -814,15 +834,20 @@ export default function PipelineIndex({
                                                                     <MessageSquare className="w-3 h-3" /> Chat
                                                                 </Link>
                                                             )}
-                                                            {lead.waUrl && (
-                                                                <a
-                                                                    href={lead.waUrl}
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
-                                                                    className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] font-bold flex items-center gap-1"
+                                                            {(lead.waFollowUp || lead.waUrl) && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        if (lead.waFollowUp) {
+                                                                            handleLeadFollowUpWa(lead);
+                                                                        } else if (lead.waUrl) {
+                                                                            window.open(lead.waUrl, '_blank', 'noopener,noreferrer');
+                                                                        }
+                                                                    }}
+                                                                    className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                                                                 >
-                                                                    <ExternalLink className="w-3 h-3" /> WA
-                                                                </a>
+                                                                    <ExternalLink className="w-3 h-3" /> {getWaFollowUpLabel(lead.waFollowUp?.mode, { compact: true })}
+                                                                </button>
                                                             )}
                                                         </div>
 
@@ -958,15 +983,20 @@ export default function PipelineIndex({
                                                                 Chat
                                                             </Link>
                                                         )}
-                                                        {lead.waUrl && (
-                                                            <a
-                                                                href={lead.waUrl}
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold text-[11px]"
+                                                        {(lead.waFollowUp || lead.waUrl) && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    if (lead.waFollowUp) {
+                                                                        handleLeadFollowUpWa(lead);
+                                                                    } else if (lead.waUrl) {
+                                                                        window.open(lead.waUrl, '_blank', 'noopener,noreferrer');
+                                                                    }
+                                                                }}
+                                                                className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold text-[11px] cursor-pointer"
                                                             >
-                                                                WA
-                                                            </a>
+                                                                {getWaFollowUpLabel(lead.waFollowUp?.mode, { compact: true })}
+                                                            </button>
                                                         )}
                                                     </div>
                                                 </td>
@@ -993,6 +1023,33 @@ export default function PipelineIndex({
                     }}
                 />
             )}
+
+            {/* MODAL 1.5: HYBRID MEKARI QONTAK FOLLOW-UP */}
+            <MekariFollowUpModal
+                isOpen={Boolean(mekariFollowUpLead)}
+                onClose={() => setMekariFollowUpLead(null)}
+                waFollowUp={mekariFollowUpLead?.waFollowUp || null}
+                endpointUrl={mekariFollowUpLead?.id ? `/crm/pipeline/leads/${mekariFollowUpLead.id}/mekari-followup` : null}
+                onToast={(msg) => notify(msg)}
+                onSent={(data) => {
+                    if (data?.room_id && mekariFollowUpLead?.id) {
+                        setLeads((prev) =>
+                            prev.map((l) =>
+                                l.id === mekariFollowUpLead.id && l.waFollowUp
+                                    ? {
+                                          ...l,
+                                          waFollowUp: {
+                                              ...l.waFollowUp,
+                                              qontakRoomId: data.room_id,
+                                              mekariInboxUrl: data.open_url || l.waFollowUp.mekariInboxUrl,
+                                          },
+                                      }
+                                    : l
+                            )
+                        );
+                    }
+                }}
+            />
 
             {/* MODAL 2: TAMBAH LEAD MANUAL */}
             {showCreateModal && (

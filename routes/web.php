@@ -123,6 +123,7 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/chat/{conversation}/transfer', [\App\Http\Controllers\Crm\CsChatController::class, 'transfer'])->name('chat.transfer');
             Route::post('/chat/{conversation}/ai-draft', [\App\Http\Controllers\Crm\CsChatController::class, 'generateAiDraft'])->name('chat.ai-draft')->middleware('can:use-cs-chat-ai');
             Route::post('/chat/{conversation}/toggle-ai', [\App\Http\Controllers\Crm\CsChatController::class, 'toggleAiPause'])->name('chat.toggle-ai')->middleware('can:use-cs-chat-ai');
+            Route::post('/chat/{conversation}/mekari-followup', [\App\Http\Controllers\Crm\CsChatController::class, 'sendMekariFollowUp'])->name('chat.mekari-followup');
             Route::post('/chat/{conversation}/closing', [\App\Http\Controllers\Crm\CsChatController::class, 'saveClosing'])->name('chat.closing');
             Route::post('/chat/{conversation}/notes', [\App\Http\Controllers\Crm\CsChatController::class, 'saveNotes'])->name('chat.notes');
             Route::post('/chat/{conversation}/send-wa-handoff', [\App\Http\Controllers\Crm\CsChatController::class, 'sendWaHandoff'])->name('chat.send-wa-handoff');
@@ -151,6 +152,7 @@ Route::middleware(['auth'])->group(function () {
             Route::put('/pipeline/leads/{lead}', [\App\Http\Controllers\Crm\PipelineController::class, 'update'])->name('pipeline.leads.update');
             Route::post('/pipeline/leads/{lead}/stage', [\App\Http\Controllers\Crm\PipelineController::class, 'moveStage'])->name('pipeline.leads.stage');
             Route::post('/pipeline/leads/{lead}/activities', [\App\Http\Controllers\Crm\PipelineController::class, 'addActivity'])->name('pipeline.leads.activities');
+            Route::post('/pipeline/leads/{lead}/mekari-followup', [\App\Http\Controllers\Crm\PipelineController::class, 'sendMekariFollowUp'])->name('pipeline.leads.mekari-followup');
             Route::delete('/pipeline/leads/{lead}', [\App\Http\Controllers\Crm\PipelineController::class, 'destroy'])->name('pipeline.leads.destroy');
             Route::post('/pipeline/sync-conversations', [\App\Http\Controllers\Crm\PipelineController::class, 'syncConversations'])->name('pipeline.sync')->middleware('can:view-all-crm-leads');
             Route::get('/pipeline/export', [\App\Http\Controllers\Crm\PipelineController::class, 'exportCsv'])->name('pipeline.export')->middleware('can:view-all-crm-leads');

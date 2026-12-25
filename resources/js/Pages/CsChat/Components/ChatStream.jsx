@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import { resolveTemplateVariables as applyTemplateVariables } from '../utils/templateVariables';
+import { getWaFollowUpLabel } from '../utils/waFollowUp';
 
 export default function ChatStream({
     activeConv,
@@ -56,6 +57,7 @@ export default function ChatStream({
     onOpenProductPicker,
     onOpenBuybackModal,
     onOpenWaHandoffModal,
+    onFollowUpWa,
     onSendContactRequest,
     isSendingContactRequest = false,
     onClaimToggle,
@@ -633,17 +635,22 @@ export default function ChatStream({
 
                         {isMenuOpen && (
                             <div className="absolute right-0 mt-1.5 w-52 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1 z-30">
-                                {activeConv.waUrl && (
-                                    <a
-                                        href={activeConv.waUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        onClick={() => setIsMenuOpen(false)}
-                                        className="w-full px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 transition-colors"
+                                {(activeConv.waFollowUp || activeConv.waUrl) && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsMenuOpen(false);
+                                            if (onFollowUpWa && activeConv.waFollowUp) {
+                                                onFollowUpWa(activeConv.waFollowUp);
+                                            } else if (activeConv.waUrl) {
+                                                window.open(activeConv.waUrl, '_blank', 'noopener,noreferrer');
+                                            }
+                                        }}
+                                        className="w-full px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 transition-colors text-left cursor-pointer"
                                     >
-                                        <ExternalLink className="w-3.5 h-3.5" />
-                                        <span>Lanjut via WhatsApp</span>
-                                    </a>
+                                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                        <span>{getWaFollowUpLabel(activeConv.waFollowUp?.mode)}</span>
+                                    </button>
                                 )}
 
                                 {!isWonOrLost && !activeConv.isAssignedToMe && (

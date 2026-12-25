@@ -93,6 +93,17 @@ class EcommerceSettingsController extends Controller
                     'crm_daily_digest_telegram_chat_id' => (string) $settingService->get('crm_daily_digest_telegram_chat_id', ''),
                     'crm_daily_digest_webhook_url' => (string) $settingService->get('crm_daily_digest_webhook_url', ''),
                     'crm_daily_digest_last_sent_date' => (string) $settingService->get('crm_daily_digest_last_sent_date', ''),
+                    ...(static function (): array {
+                        $waCfg = app(\App\Services\CrmWaFollowUpService::class)->getConfig();
+                        return [
+                            'crm_wa_followup_mode' => $waCfg['mode'],
+                            'crm_mekari_inbox_url' => $waCfg['mekari_inbox_url'],
+                            'crm_mekari_followup_template_id' => $waCfg['followup_template_id'],
+                            'crm_mekari_channel_integration_id' => $waCfg['channel_integration_id'],
+                            'qontak_has_credentials' => (bool) $waCfg['has_qontak_credentials'],
+                            'qontak_default_channel_id' => $waCfg['default_channel_id'],
+                        ];
+                    })(),
                 ];
 
                 $referralSettings = [
@@ -613,6 +624,10 @@ class EcommerceSettingsController extends Controller
             'crm_daily_digest_telegram_bot_token' => 'nullable|string|max:255',
             'crm_daily_digest_telegram_chat_id' => 'nullable|string|max:100',
             'crm_daily_digest_webhook_url' => 'nullable|url|max:500',
+            'crm_wa_followup_mode' => 'nullable|in:mekari_web,mekari_api,wa_web',
+            'crm_mekari_inbox_url' => 'nullable|url|max:500',
+            'crm_mekari_followup_template_id' => 'nullable|string|max:150',
+            'crm_mekari_channel_integration_id' => 'nullable|string|max:150',
         ]);
 
         $settingService->set('ecommerce_cs_phone', $validated['cs_phone']);
@@ -676,6 +691,24 @@ class EcommerceSettingsController extends Controller
         }
         if (array_key_exists('crm_daily_digest_webhook_url', $validated)) {
             $settingService->set('crm_daily_digest_webhook_url', trim((string) ($validated['crm_daily_digest_webhook_url'] ?? '')), 'string', 'crm');
+        }
+        if (!empty($validated['crm_wa_followup_mode'])) {
+            $settingService->set('crm_wa_followup_mode', $validated['crm_wa_followup_mode'], 'string', 'crm');
+        }
+        if (array_key_exists('crm_mekari_inbox_url', $validated)) {
+            $inboxUrl = trim((string) ($validated['crm_mekari_inbox_url'] ?? ''));
+            $settingService->set(
+                'crm_mekari_inbox_url',
+                $inboxUrl !== '' ? rtrim($inboxUrl, '/') : \App\Services\CrmWaFollowUpService::DEFAULT_MEKARI_INBOX_URL,
+                'string',
+                'crm'
+            );
+        }
+        if (array_key_exists('crm_mekari_followup_template_id', $validated)) {
+            $settingService->set('crm_mekari_followup_template_id', trim((string) ($validated['crm_mekari_followup_template_id'] ?? '')), 'string', 'crm');
+        }
+        if (array_key_exists('crm_mekari_channel_integration_id', $validated)) {
+            $settingService->set('crm_mekari_channel_integration_id', trim((string) ($validated['crm_mekari_channel_integration_id'] ?? '')), 'string', 'crm');
         }
 
         return redirect()->back()->with('success', 'Pengaturan global E-Commerce, Jam Operasional, Rekap Harian & Smart Cooldown CRM berhasil disimpan.');

@@ -147,6 +147,10 @@ export default function EcommerceSettingsIndex({
         crm_daily_digest_telegram_bot_token: globalSettings?.crm_daily_digest_telegram_bot_token || '',
         crm_daily_digest_telegram_chat_id: globalSettings?.crm_daily_digest_telegram_chat_id || '',
         crm_daily_digest_webhook_url: globalSettings?.crm_daily_digest_webhook_url || '',
+        crm_wa_followup_mode: globalSettings?.crm_wa_followup_mode || 'mekari_web',
+        crm_mekari_inbox_url: globalSettings?.crm_mekari_inbox_url || 'https://chat.qontak.com/inbox',
+        crm_mekari_followup_template_id: globalSettings?.crm_mekari_followup_template_id || '',
+        crm_mekari_channel_integration_id: globalSettings?.crm_mekari_channel_integration_id || '',
     });
     const [isSavingGlobal, setIsSavingGlobal] = useState(false);
     const [isTestingDigest, setIsTestingDigest] = useState(false);
@@ -306,6 +310,10 @@ export default function EcommerceSettingsIndex({
                 crm_daily_digest_telegram_bot_token: globalSettings?.crm_daily_digest_telegram_bot_token || '',
                 crm_daily_digest_telegram_chat_id: globalSettings?.crm_daily_digest_telegram_chat_id || '',
                 crm_daily_digest_webhook_url: globalSettings?.crm_daily_digest_webhook_url || '',
+                crm_wa_followup_mode: globalSettings?.crm_wa_followup_mode || 'mekari_web',
+                crm_mekari_inbox_url: globalSettings?.crm_mekari_inbox_url || 'https://chat.qontak.com/inbox',
+                crm_mekari_followup_template_id: globalSettings?.crm_mekari_followup_template_id || '',
+                crm_mekari_channel_integration_id: globalSettings?.crm_mekari_channel_integration_id || '',
             });
         }
     }, [globalSettings]);
@@ -1910,6 +1918,139 @@ export default function EcommerceSettingsIndex({
                                         )}
                                     </div>
                                 )}
+                            </div>
+
+                            {/* Follow-Up WhatsApp Tim CC (Hybrid Mekari Qontak) */}
+                            <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50/50 border border-emerald-200/80 space-y-4">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <div>
+                                        <h3 className="text-sm font-black text-emerald-950 flex items-center gap-2">
+                                            <Phone className="w-4 h-4 text-emerald-600" />
+                                            Follow-Up WhatsApp Tim CC (Hybrid Mekari Qontak)
+                                        </h3>
+                                        <p className="text-[11px] text-emerald-800/80 mt-0.5">
+                                            Atur ke mana tombol Follow-Up WA di Live Chat CS &amp; Sales Pipeline akan diarahkan agar tidak membuka WA Web pribadi.
+                                        </p>
+                                    </div>
+                                    <span
+                                        className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold border shrink-0 w-fit ${
+                                            globalSettings?.qontak_has_credentials
+                                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                                        }`}
+                                    >
+                                        {globalSettings?.qontak_has_credentials
+                                            ? '✓ Kredensial Qontak .env Siap'
+                                            : '⚠ Kredensial Qontak .env Belum Lengkap'}
+                                    </span>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                    {[
+                                        {
+                                            value: 'mekari_web',
+                                            title: 'Mekari Web + Auto-Copy',
+                                            desc: 'Salin nomor otomatis & buka Inbox Mekari (0 biaya template, langsung jalan).',
+                                        },
+                                        {
+                                            value: 'mekari_api',
+                                            title: 'Mekari API Template',
+                                            desc: 'Kirim template resmi via API Mekari Qontak, simpan room_id & buka chat langsung.',
+                                        },
+                                        {
+                                            value: 'wa_web',
+                                            title: 'WA Web Biasa (Fallback)',
+                                            desc: 'Membuka link wa.me ke WhatsApp / WA Web bawaan browser.',
+                                        },
+                                    ].map((opt) => {
+                                        const active = globalForm.crm_wa_followup_mode === opt.value;
+                                        return (
+                                            <label
+                                                key={opt.value}
+                                                className={`p-3 rounded-xl border-2 cursor-pointer transition-all flex items-start gap-2.5 ${
+                                                    active
+                                                        ? 'bg-white border-emerald-500 shadow-2xs'
+                                                        : 'bg-white/70 border-slate-200 hover:border-emerald-300'
+                                                }`}
+                                            >
+                                                <input
+                                                    type="radio"
+                                                    name="crm_wa_followup_mode"
+                                                    value={opt.value}
+                                                    checked={active}
+                                                    onChange={(e) =>
+                                                        setGlobalForm({ ...globalForm, crm_wa_followup_mode: e.target.value })
+                                                    }
+                                                    className="mt-0.5 text-emerald-600 focus:ring-emerald-500"
+                                                />
+                                                <div>
+                                                    <div className="text-xs font-bold text-slate-900">{opt.title}</div>
+                                                    <div className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">{opt.desc}</div>
+                                                </div>
+                                            </label>
+                                        );
+                                    })}
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                                            URL Inbox Mekari Qontak
+                                        </label>
+                                        <input
+                                            type="url"
+                                            value={globalForm.crm_mekari_inbox_url}
+                                            onChange={(e) =>
+                                                setGlobalForm({ ...globalForm, crm_mekari_inbox_url: e.target.value })
+                                            }
+                                            placeholder="https://chat.qontak.com/inbox"
+                                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                                            Template ID Follow-Up Qontak
+                                            {globalForm.crm_wa_followup_mode === 'mekari_api' && (
+                                                <span className="text-rose-500 ml-0.5">*</span>
+                                            )}
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={globalForm.crm_mekari_followup_template_id}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_mekari_followup_template_id: e.target.value,
+                                                })
+                                            }
+                                            placeholder="UUID template disetujui Meta (isi: {{1}} nama, {{2}} CS, {{3}} topik)"
+                                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                                            Channel Integration ID <span className="font-normal text-slate-400">(opsional)</span>
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={globalForm.crm_mekari_channel_integration_id}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_mekari_channel_integration_id: e.target.value,
+                                                })
+                                            }
+                                            placeholder={
+                                                globalSettings?.qontak_default_channel_id
+                                                    ? `Default .env: ${globalSettings.qontak_default_channel_id}`
+                                                    : 'Pakai QONTAK_CHANNEL_INTEGRATION_ID dari .env'
+                                            }
+                                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                                        />
+                                    </div>
+                                </div>
                             </div>
 
                             <div className="pt-4 border-t border-slate-100 flex justify-end">

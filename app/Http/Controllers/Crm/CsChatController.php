@@ -183,6 +183,7 @@ class CsChatController extends Controller
         $canCreateQuickVoucher = Auth::user() && (Auth::user()->hasAnyRole(['superadmin', 'admin']) || Auth::user()->can('create-cs-quick-voucher'));
         $canUseAi = (bool) (Auth::user()?->can('use-cs-chat-ai'));
         $aiFullCfg = app(CsChatAiService::class)->getConfig();
+        $waFollowUpConfig = app(\App\Services\CrmWaFollowUpService::class)->getConfig();
 
         return Inertia::render('CsChat/Index', [
             'conversations' => $conversations,
@@ -197,6 +198,7 @@ class CsChatController extends Controller
             'canClearChat' => $canClearChat,
             'canCreateQuickVoucher' => $canCreateQuickVoucher,
             'canUseAi' => $canUseAi,
+            'waFollowUpConfig' => $waFollowUpConfig,
             'quickReplyCategories' => ChatQuickReply::DEFAULT_CATEGORIES,
             'csAgents' => $this->loadCsAgents(),
             'aiCsConfig' => [
@@ -454,21 +456,15 @@ class CsChatController extends Controller
         $userName = $conv->user?->name ?? ($conv->guest_name ?: 'Tamu (Guest)');
         $phone = $conv->guest_phone ?: ($conv->user?->customer_phone ?? null);
 
-        // WhatsApp direct link
-        $waUrl = null;
-        if (!empty($phone)) {
-            $cleanPhone = preg_replace('/[^0-9]/', '', (string) $phone);
-            if (str_starts_with($cleanPhone, '0')) {
-                $cleanPhone = '62' . substr($cleanPhone, 1);
-            } elseif (str_starts_with($cleanPhone, '8')) {
-                $cleanPhone = '62' . $cleanPhone;
-            }
-            $text = "Halo {$userName}, saya " . (Auth::user()?->name ?: 'Admin CS Syihab Store') . " dari Syihab Store.";
-            if ($conv->productAccurate) {
-                $text .= " Terkait pertanyaan Anda mengenai produk *{$conv->productAccurate->name}*:";
-            }
-            $waUrl = 'https://wa.me/' . $cleanPhone . '?text=' . urlencode($text);
-        }
+        // WhatsApp follow-up payload (Hybrid Mekari Qontak / WA Web)
+        $waFollowUp = app(\App\Services\CrmWaFollowUpService::class)->buildFollowUpPayload(
+            $phone,
+            $userName,
+            Auth::user()?->name,
+            $conv->productAccurate?->name,
+            $conv->qontak_room_id ?? null
+        );
+        $waUrl = $waFollowUp['waWebUrl'] ?? null;
 
         // Riwayat seluruh transaksi / kartu peluang pada percakapan ini (Multi-Closing)
         $allConvLeads = $conv->relationLoaded('leads')
@@ -507,6 +503,7 @@ class CsChatController extends Controller
             'userEmail' => $conv->user?->email,
             'userPhone' => $phone,
             'waUrl' => $waUrl,
+            'waFollowUp' => $waFollowUp,
             'isGuest' => is_null($conv->user_id),
             'status' => $conv->status,
             'closingStatus' => $conv->closing_status ?: 'none',
@@ -1505,6 +1502,40 @@ class CsChatController extends Controller
             'aiPausedReason' => 'manual_cs_pause',
             'message' => 'Asisten AI dijeda untuk percakapan ini.',
         ]);
+    }
+
+    /**
+     * Follow-Up WhatsApp via Mekari Qontak (kirim template via API atau catat pembukaan Inbox Mekari).
+     */
+    public function sendMekariFollowUp(Request $request, int $conversationId, \App\Services\CrmWaFollowUpService $service): JsonResponse
+    {
+        $conv = Conversation::with(['user', 'productAccurate', 'lead'])->findOrFail($conversationId);
+        $userName = $conv->user?->name ?? ($conv->guest_name ?: 'Pelanggan');
+        $phone = $conv->guest_phone ?: ($conv->user?->customer_phone ?? null);
+        $topic = trim((string) $request->input('topic', $conv->productAccurate?->name ?: 'Konsultasi produk Syihab Store'));
+        $action = (string) $request->input('action', 'send_template');
+
+        /** @var \App\Models\User $csUser */
+        $csUser = Auth::user();
+
+        if ($action === 'log_open') {
+            $service->logFollowUpActivity($conv->lead, $csUser, $service->normalizePhone($phone), $topic, 'web', $conv->qontak_room_id ?? null);
+            return response()->json([
+                'success' => true,
+                'room_id' => $conv->qontak_room_id ?? null,
+                'open_url' => $service->buildMekariInboxUrl($conv->qontak_room_id ?? null),
+                'message' => 'Membuka Inbox Mekari Qontak.',
+            ]);
+        }
+
+        $result = $service->sendMekariFollowUpTemplate($phone, $userName, $csUser, $topic, $conv, $conv->lead);
+
+        return response()->json([
+            'success' => $result['success'],
+            'room_id' => $result['room_id'],
+            'open_url' => $result['open_url'],
+            'message' => $result['message'],
+        ], $result['status']);
     }
 
     /**
