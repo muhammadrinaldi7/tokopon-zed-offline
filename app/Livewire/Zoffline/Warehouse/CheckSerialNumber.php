@@ -6,7 +6,6 @@ use App\Livewire\Concerns\ResolvesWorkspaceLayout;
 
 use App\Models\ProductSerialNumber;
 use Livewire\Component;
-use Livewire\Attributes\Layout;
 
 class CheckSerialNumber extends Component
 {
@@ -18,7 +17,8 @@ class CheckSerialNumber extends Component
 
     public function render()
     {
-        return view('livewire.zoffline.warehouse.check-serial-number');
+        return view('livewire.zoffline.warehouse.check-serial-number')
+            ->layout($this->workspaceLayout(), ['title' => 'Cek Serial Number']);
     }
 
     public function search()
@@ -28,7 +28,7 @@ class CheckSerialNumber extends Component
         ], [
             'keyword.required' => 'Silakan masukkan Serial Number (IMEI).',
             'keyword.min' => 'Masukkan minimal 3 karakter.'
-        ])->layout($this->workspaceLayout(), ['title' => 'Cek Serial Number']);
+        ]);
 
         $this->hasSearched = true;
         $trimmed = trim($this->keyword);
