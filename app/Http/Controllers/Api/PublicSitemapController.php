@@ -8,6 +8,7 @@ use App\Services\OnlineStockService;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class PublicSitemapController extends Controller
 {
@@ -31,7 +32,7 @@ class PublicSitemapController extends Controller
             $baseUrl = 'https://syihabstore.id';
         }
 
-        $cacheKey = 'public_sitemap_xml_v2:' . md5($baseUrl);
+        $cacheKey = 'public_sitemap_xml_v3:' . md5($baseUrl);
 
         $xml = Cache::remember($cacheKey, self::CACHE_TTL_SECONDS, function () use ($baseUrl) {
             return $this->buildSitemapXml($baseUrl);
@@ -131,7 +132,7 @@ class PublicSitemapController extends Controller
                 $validImageUrl = ($coverUrl && preg_match('/^https?:\/\//i', $coverUrl)) ? $coverUrl : null;
 
                 $lines[] = $this->renderUrlEntry(
-                    $baseUrl . '/produk/' . $product->id,
+                    $baseUrl . $this->buildProductPath($product->id, $product->name),
                     $lastmod,
                     'daily',
                     '0.8',
@@ -174,6 +175,15 @@ class PublicSitemapController extends Controller
         $entry[] = '  </url>';
 
         return implode("\n", $entry);
+    }
+
+    protected function buildProductPath($id, ?string $name): string
+    {
+        $slug = Str::slug((string) $name, '-');
+        if (strlen($slug) > 80) {
+            $slug = rtrim(substr($slug, 0, 80), '-');
+        }
+        return $slug !== '' ? "/produk/{$id}-{$slug}" : "/produk/{$id}";
     }
 
     protected function escapeXml(string $value): string

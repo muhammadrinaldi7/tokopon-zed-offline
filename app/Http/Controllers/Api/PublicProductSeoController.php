@@ -10,6 +10,7 @@ use App\Services\SecondUnitShowcaseService;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class PublicProductSeoController extends Controller
 {
@@ -40,8 +41,8 @@ class PublicProductSeoController extends Controller
             $baseUrl = 'https://syihabstore.id';
         }
 
-        $safeId = trim($id);
-        $cacheKey = 'public_product_seo_html_v1:' . $safeId . ':' . md5($baseUrl);
+        $lookupKey = $this->extractLookupKey($id);
+        $cacheKey = 'public_product_seo_html_v2:' . $lookupKey . ':' . md5($baseUrl);
 
         $cached = Cache::get($cacheKey);
         if (is_array($cached) && isset($cached['status'], $cached['html'])) {
@@ -52,7 +53,7 @@ class PublicProductSeoController extends Controller
             ]);
         }
 
-        $product = $this->findProduct($safeId);
+        $product = $this->findProduct($lookupKey);
 
         if (!$product || $this->catalogExclusionService->isProductExcluded($product)) {
             $html = $this->renderNotFoundHtml($baseUrl);
@@ -157,7 +158,7 @@ class PublicProductSeoController extends Controller
         $name = trim((string) ($product->name ?? 'Produk Syihab Store'));
         $brand = trim((string) ($product->brandName ?? $product->brand ?? ''));
         $category = trim((string) ($product->categoryName ?? $product->category ?? ''));
-        $canonicalUrl = $baseUrl . '/produk/' . $product->id;
+        $canonicalUrl = $baseUrl . $this->buildProductPath($product->id, $product->name);
         $organizationId = $baseUrl . '/#organization';
 
         $formattedPrice = $price > 0 ? 'Rp ' . number_format((int) round($price), 0, ',', '.') : '';
@@ -326,6 +327,27 @@ HTML;
 </body>
 </html>
 HTML;
+    }
+
+    protected function extractLookupKey(string $identifier): string
+    {
+        $trimmed = trim($identifier);
+        if ($trimmed === '') {
+            return '';
+        }
+        if (preg_match('/^(\d+)(?:-|$)/', $trimmed, $matches)) {
+            return $matches[1];
+        }
+        return $trimmed;
+    }
+
+    protected function buildProductPath($id, ?string $name): string
+    {
+        $slug = Str::slug((string) $name, '-');
+        if (strlen($slug) > 80) {
+            $slug = rtrim(substr($slug, 0, 80), '-');
+        }
+        return $slug !== '' ? "/produk/{$id}-{$slug}" : "/produk/{$id}";
     }
 
     protected function esc(string $value): string
