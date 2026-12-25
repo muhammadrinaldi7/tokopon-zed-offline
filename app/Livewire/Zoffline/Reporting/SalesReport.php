@@ -14,6 +14,7 @@ use Carbon\Carbon;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Livewire\Component;
@@ -175,25 +176,19 @@ class SalesReport extends Component
                     $targetVendor = $this->vendorFilter;
                     $snList = \App\Models\ProductSerialNumber::whereHas('vendor', function ($qv) use ($targetVendor) {
                         $qv->where('vendor_name', $targetVendor);
-                    })->pluck('serial_number')->toArray();
+                    })->pluck('serial_number')->all();
 
                     $query->whereHas('items', function ($qi) use ($targetVendor, $snList) {
                         $qi->where(function ($qSub) use ($targetVendor, $snList) {
                             $qSub->where('vendor_name', 'like', '%' . $targetVendor . '%');
 
                             if (!empty($snList)) {
-                                $qSub->orWhere(function ($qSnMatch) use ($snList) {
-                                    $qSnMatch->whereHas('serialNumbers', function ($qsn) use ($snList) {
-                                        $qsn->whereIn('serial_number', $snList);
-                                    });
-                                    foreach (array_chunk($snList, 50) as $chunk) {
-                                        $qSnMatch->orWhere(function ($qc) use ($chunk) {
-                                            foreach ($chunk as $sn) {
-                                                $qc->orWhere('order_items.serial_number', 'like', '%' . $sn . '%');
-                                            }
-                                        });
-                                    }
+                                $qSub->orWhereHas('serialNumbers', function ($qsn) use ($snList) {
+                                    $qsn->whereIn('serial_number', $snList);
                                 });
+                                foreach (array_chunk($snList, 500) as $chunk) {
+                                    $qSub->orWhereIn('order_items.serial_number', $chunk);
+                                }
                             }
                         });
                     });
@@ -261,7 +256,10 @@ class SalesReport extends Component
         $inspections = collect();
 
         foreach (array_chunk($snList, 500) as $snChunk) {
-            foreach (\App\Models\ProductSerialNumber::with('vendor')->whereIn('serial_number', $snChunk)->get() as $row) {
+            foreach (\App\Models\ProductSerialNumber::select(['id', 'serial_number', 'business_unit_id', 'vendor_id', 'hpp'])
+                ->with('vendor:id,vendor_name')
+                ->whereIn('serial_number', $snChunk)
+                ->get() as $row) {
                 $buKey = ($row->business_unit_id ?? '') . '|' . $row->serial_number;
                 if (!$snVendorsByBu->has($buKey)) {
                     $snVendorsByBu->put($buKey, $row);
@@ -278,10 +276,11 @@ class SalesReport extends Component
                 }
             }
 
-            foreach (\App\Models\SellPhone::with('user')
+            foreach (\App\Models\SellPhone::select(['id', 'imei', 'business_unit_id', 'user_id', 'bank_account_name', 'appraised_value'])
+                ->with('user:id,name')
                 ->whereIn('imei', $snChunk)
                 ->where('status', 'COMPLETED')
-                ->latest()
+                ->orderByDesc('id')
                 ->get() as $sp) {
                 $buKey = ($sp->business_unit_id ?? '') . '|' . $sp->imei;
                 if (!$sellPhonesByBu->has($buKey)) {
@@ -292,10 +291,14 @@ class SalesReport extends Component
                 }
             }
 
-            foreach (\App\Models\DeviceInspection::with('inspectable.purchaseOrder.vendor')
+            foreach (\App\Models\DeviceInspection::select(['id', 'imei', 'inspectable_type', 'inspectable_id'])
+                ->with([
+                    'inspectable.purchaseOrder:id,vendor_id',
+                    'inspectable.purchaseOrder.vendor:id,vendor_name',
+                ])
                 ->whereIn('imei', $snChunk)
                 ->where('inspectable_type', \App\Models\PurchaseOrderItem::class)
-                ->latest()
+                ->orderByDesc('id')
                 ->get() as $insp) {
                 if (!$inspections->has($insp->imei)) {
                     $inspections->put($insp->imei, $insp);
@@ -916,6 +919,9 @@ class SalesReport extends Component
             // Reload preview data to show synced state
             $this->syncPreviewData = $syncService->previewReturns($this->syncStartDate, $this->syncEndDate, $this->syncBuCode);
 
+            // Naikkan versi cache laporan agar data retur yang baru disinkronkan langsung tampil
+            Cache::put('sales_report_cache_ver', ((int) Cache::get('sales_report_cache_ver', 1)) + 1, 86400);
+
             // Reset pagination for main table
             $this->resetPage();
         } catch (\Exception $e) {
@@ -1163,39 +1169,165 @@ class SalesReport extends Component
         return true;
     }
 
-    private function streamUnitDetailItems(callable $onUnit): void
+    private function buildUnitDetailOrdersQuery(bool $forExport = false)
     {
         $start = Carbon::parse($this->startDate)->startOfDay();
         $end = Carbon::parse($this->endDate)->endOfDay();
-        $buCrossBuybackMap = BusinessUnit::pluck('requires_inbound_qc', 'id')->all();
 
-        Order::with([
-            'user.profile',
-            'salesBy',
-            'handledBy',
-            'businessUnit',
-            'payments.paymentMethod',
-            'payments.paymentMethodRate',
-            'items.variant',
-            'items.promos',
-            'items.serialNumbers',
-        ])
+        $relations = $forExport
+            ? [
+                'user.profile',
+                'salesBy',
+                'handledBy',
+                'businessUnit',
+                'payments.paymentMethod',
+                'payments.paymentMethodRate',
+                'items.variant',
+                'items.promos',
+                'items.serialNumbers',
+            ]
+            : [
+                'user:id,name',
+                'salesBy:id,name',
+                'items.variant',
+                'items.promos',
+                'items.serialNumbers',
+            ];
+
+        $query = Order::with($relations)
             ->whereBetween('orders.order_date', [$start, $end])
             ->whereIn('orders.order_status', ['COMPLETED', 'piutang', 'PIUTANG'])
-            ->when($this->businessUnitFilter && $this->businessUnitFilter !== 'all', function ($query) {
-                $query->where('orders.business_unit_id', $this->businessUnitFilter);
+            ->when($this->businessUnitFilter && $this->businessUnitFilter !== 'all', function ($q) {
+                $q->where('orders.business_unit_id', $this->businessUnitFilter);
             })
-            ->when($this->branchFilter, function ($query) {
-                $query->where('orders.shipping_address_snapshot->store', $this->branchFilter);
+            ->when($this->branchFilter, function ($q) {
+                $q->where('orders.shipping_address_snapshot->store', $this->branchFilter);
             })
-            ->when(!empty($this->proyekFilter), function ($query) {
-                $query->whereHas('items', function ($iq) {
+            ->when(!empty($this->proyekFilter), function ($q) {
+                $q->whereHas('items', function ($iq) {
                     $iq->whereHasMorph('variant', [\App\Models\ProductAccurate::class], function ($vq) {
                         $vq->whereIn('proyek', $this->proyekFilter);
                     });
                 });
-            })
-            ->chunkByIdDesc(350, function ($orders) use ($onUnit, $buCrossBuybackMap) {
+            });
+
+        // Pushdown superset filter vendor ke SQL (tidak menyaring 'unknown' agar 0 false negative)
+        if ($this->vendorFilter && $this->vendorFilter !== 'unknown') {
+            $vLike = '%' . trim((string) $this->vendorFilter) . '%';
+            $customerTerm = preg_replace('/^customer:\s*/i', '', trim((string) $this->vendorFilter));
+            $cLike = '%' . ($customerTerm !== '' ? $customerTerm : trim((string) $this->vendorFilter)) . '%';
+
+            $query->whereHas('items', function ($iq) use ($vLike, $cLike) {
+                $iq->where(function ($sub) use ($vLike, $cLike) {
+                    $sub->where('order_items.vendor_name', 'like', $vLike)
+                        ->orWhereHasMorph('variant', [\App\Models\ProductAccurate::class], function ($vq) use ($vLike) {
+                            $vq->where('vendor_name', 'like', $vLike);
+                        })
+                        ->orWhereExists(function ($ex) use ($vLike) {
+                            $ex->select(DB::raw(1))
+                                ->from('order_item_serial_numbers as oisn')
+                                ->join('product_serial_numbers as psn', 'psn.serial_number', '=', 'oisn.serial_number')
+                                ->join('vendors as vnd', 'vnd.id', '=', 'psn.vendor_id')
+                                ->whereColumn('oisn.order_item_id', 'order_items.id')
+                                ->where('vnd.vendor_name', 'like', $vLike);
+                        })
+                        ->orWhereExists(function ($ex) use ($vLike) {
+                            $ex->select(DB::raw(1))
+                                ->from('order_item_serial_numbers as oisn')
+                                ->join('device_inspections as di', 'di.imei', '=', 'oisn.serial_number')
+                                ->join('purchase_order_items as poi', 'poi.id', '=', 'di.inspectable_id')
+                                ->join('purchase_orders as po', 'po.id', '=', 'poi.purchase_order_id')
+                                ->join('vendors as vnd', 'vnd.id', '=', 'po.vendor_id')
+                                ->whereColumn('oisn.order_item_id', 'order_items.id')
+                                ->where('di.inspectable_type', \App\Models\PurchaseOrderItem::class)
+                                ->where('vnd.vendor_name', 'like', $vLike);
+                        })
+                        ->orWhereExists(function ($ex) use ($cLike) {
+                            $ex->select(DB::raw(1))
+                                ->from('order_item_serial_numbers as oisn')
+                                ->join('sell_phones as sp', 'sp.imei', '=', 'oisn.serial_number')
+                                ->leftJoin('users as spu', 'spu.id', '=', 'sp.user_id')
+                                ->whereColumn('oisn.order_item_id', 'order_items.id')
+                                ->where('sp.status', 'COMPLETED')
+                                ->where(function ($sw) use ($cLike) {
+                                    $sw->where('sp.bank_account_name', 'like', $cLike)
+                                        ->orWhere('spu.name', 'like', $cLike);
+                                });
+                        });
+                });
+            });
+        }
+
+        // Pushdown superset pencarian ke SQL khusus tab Detail Per Unit (IMEI)
+        if ($this->activeTab === 'unit_details' && trim((string) $this->search) !== '') {
+            $term = trim((string) $this->search);
+            $like = '%' . $term . '%';
+            $customerSearch = preg_replace('/^customer:\s*/i', '', $term);
+            $cLike = '%' . ($customerSearch !== '' ? $customerSearch : $term) . '%';
+
+            $query->where(function ($sq) use ($like, $cLike) {
+                $sq->where('orders.order_number', 'like', $like)
+                    ->orWhere('orders.accurate_invoice_no', 'like', $like)
+                    ->orWhere('orders.accurate_so_number', 'like', $like)
+                    ->orWhere('orders.shipping_address_snapshot', 'like', $like)
+                    ->orWhereHas('user', fn($u) => $u->where('name', 'like', $like))
+                    ->orWhereHas('salesBy', fn($u) => $u->where('name', 'like', $like))
+                    ->orWhereHas('handledBy', fn($u) => $u->where('name', 'like', $like))
+                    ->orWhereHas('items', function ($iq) use ($like, $cLike) {
+                        $iq->where('order_items.serial_number', 'like', $like)
+                            ->orWhere('order_items.product_name', 'like', $like)
+                            ->orWhere('order_items.vendor_name', 'like', $like)
+                            ->orWhereHas('serialNumbers', fn($snq) => $snq->where('serial_number', 'like', $like))
+                            ->orWhereHasMorph('variant', [\App\Models\ProductAccurate::class], function ($vq) use ($like) {
+                                $vq->where('name', 'like', $like)
+                                    ->orWhere('item_no', 'like', $like)
+                                    ->orWhere('brandName', 'like', $like)
+                                    ->orWhere('proyek', 'like', $like)
+                                    ->orWhere('vendor_name', 'like', $like);
+                            })
+                            ->orWhereExists(function ($ex) use ($like) {
+                                $ex->select(DB::raw(1))
+                                    ->from('order_item_serial_numbers as oisn')
+                                    ->join('product_serial_numbers as psn', 'psn.serial_number', '=', 'oisn.serial_number')
+                                    ->join('vendors as vnd', 'vnd.id', '=', 'psn.vendor_id')
+                                    ->whereColumn('oisn.order_item_id', 'order_items.id')
+                                    ->where('vnd.vendor_name', 'like', $like);
+                            })
+                            ->orWhereExists(function ($ex) use ($like) {
+                                $ex->select(DB::raw(1))
+                                    ->from('order_item_serial_numbers as oisn')
+                                    ->join('device_inspections as di', 'di.imei', '=', 'oisn.serial_number')
+                                    ->join('purchase_order_items as poi', 'poi.id', '=', 'di.inspectable_id')
+                                    ->join('purchase_orders as po', 'po.id', '=', 'poi.purchase_order_id')
+                                    ->join('vendors as vnd', 'vnd.id', '=', 'po.vendor_id')
+                                    ->whereColumn('oisn.order_item_id', 'order_items.id')
+                                    ->where('di.inspectable_type', \App\Models\PurchaseOrderItem::class)
+                                    ->where('vnd.vendor_name', 'like', $like);
+                            })
+                            ->orWhereExists(function ($ex) use ($cLike) {
+                                $ex->select(DB::raw(1))
+                                    ->from('order_item_serial_numbers as oisn')
+                                    ->join('sell_phones as sp', 'sp.imei', '=', 'oisn.serial_number')
+                                    ->leftJoin('users as spu', 'spu.id', '=', 'sp.user_id')
+                                    ->whereColumn('oisn.order_item_id', 'order_items.id')
+                                    ->where('sp.status', 'COMPLETED')
+                                    ->where(function ($sw) use ($cLike) {
+                                        $sw->where('sp.bank_account_name', 'like', $cLike)
+                                            ->orWhere('spu.name', 'like', $cLike);
+                                    });
+                            });
+                    });
+            });
+        }
+
+        return $query;
+    }
+
+    private function streamUnitDetailItems(callable $onUnit, bool $forExport = true, ?array $onlyOrderIds = null): void
+    {
+        $buCrossBuybackMap = BusinessUnit::pluck('requires_inbound_qc', 'id')->all();
+
+        $processOrders = function ($orders) use ($onUnit, $buCrossBuybackMap, $forExport) {
                 [$snVendors, $sellPhones, $inspections, $snVendorsByBu, $sellPhonesByBu] = $this->prefetchSnMetaForOrders($orders);
 
                 foreach ($orders as $order) {
@@ -1207,30 +1339,31 @@ class SalesReport extends Component
                         : ($order->created_at ? $order->created_at->format('d-m-Y') : '-');
                     $invoiceNo = $order->accurate_invoice_no ?? '-';
                     $soNumber = $order->accurate_so_number ?? '-';
-                    $cashierName = $order->handledBy ? $order->handledBy->name : '-';
+                    $cashierName = $forExport && $order->handledBy ? $order->handledBy->name : '-';
                     $salesName = $order->salesBy ? $order->salesBy->name : '-';
                     $customerName = $order->user ? $order->user->name : 'Walk-in';
-                    $customerPhone = $order->user && $order->user->profile ? ($order->user->profile->phone_number ?? '-') : '-';
-                    $orderNotes = str_replace(["\n", "\r", "\t"], ' ', $order->notes ?? '');
+                    $customerPhone = $forExport && $order->user && $order->user->profile ? ($order->user->profile->phone_number ?? '-') : '-';
+                    $orderNotes = $forExport ? str_replace(["\n", "\r", "\t"], ' ', $order->notes ?? '') : '';
                     $couponCode = $order->coupon_code ?: '-';
 
-                    // Label metode pembayaran & total beban MDR nota
-                    $paymentNames = [];
+                    // Label metode pembayaran & total beban MDR nota (hanya dihitung untuk Export; tabel web tidak menampilkan MDR/metode)
+                    $paymentMethodLabel = '-';
                     $totalOrderMdr = 0.0;
-                    if ($order->payments && $order->payments->count() > 0) {
-                        foreach ($order->payments as $payment) {
-                            $pmName = $payment->paymentMethod?->name ?? 'Unknown Payment';
-                            $paymentNames[$pmName] = true;
-                            $pmrPct = (float) ($payment->paymentMethodRate?->mdr_percentage ?? $payment->paymentMethod?->mdr_percentage ?? 0);
-                            $totalOrderMdr += round(((float) $payment->amount * $pmrPct) / 100);
+                    if ($forExport) {
+                        $paymentNames = [];
+                        if ($order->payments && $order->payments->count() > 0) {
+                            foreach ($order->payments as $payment) {
+                                $pmName = $payment->paymentMethod?->name ?? 'Unknown Payment';
+                                $paymentNames[$pmName] = true;
+                                $pmrPct = (float) ($payment->paymentMethodRate?->mdr_percentage ?? $payment->paymentMethod?->mdr_percentage ?? 0);
+                                $totalOrderMdr += round(((float) $payment->amount * $pmrPct) / 100);
+                            }
+                            $paymentMethodLabel = implode(', ', array_keys($paymentNames));
+                        } elseif (str_starts_with((string) $order->order_number, 'RET-')) {
+                            $paymentMethodLabel = 'Sales Return (Accurate)';
+                        } elseif (str_starts_with((string) $order->order_number, 'WR-')) {
+                            $paymentMethodLabel = 'Ganti Unit (Accurate)';
                         }
-                        $paymentMethodLabel = implode(', ', array_keys($paymentNames));
-                    } elseif (str_starts_with((string) $order->order_number, 'RET-')) {
-                        $paymentMethodLabel = 'Sales Return (Accurate)';
-                    } elseif (str_starts_with((string) $order->order_number, 'WR-')) {
-                        $paymentMethodLabel = 'Ganti Unit (Accurate)';
-                    } else {
-                        $paymentMethodLabel = '-';
                     }
 
                     $items = $order->items;
@@ -1563,7 +1696,20 @@ class SalesReport extends Component
                 }
 
                 unset($orders, $snVendors, $snVendorsByBu, $sellPhones, $sellPhonesByBu, $inspections);
-            }, 'orders.id', 'id');
+        };
+
+        $query = $this->buildUnitDetailOrdersQuery($forExport);
+
+        if ($onlyOrderIds !== null) {
+            if (empty($onlyOrderIds)) {
+                return;
+            }
+            $orders = $query->whereIn('orders.id', $onlyOrderIds)->orderByDesc('orders.id')->get();
+            $processOrders($orders);
+            return;
+        }
+
+        $query->chunkByIdDesc(350, $processOrders, 'orders.id', 'id');
     }
 
     private function formatUnitDetailExportRow(array $u): array
@@ -1668,9 +1814,80 @@ class SalesReport extends Component
         $offset = max(0, ($currentPage - 1) * $perPage);
         $endOffset = $offset + $perPage;
 
+        $cacheVer = (int) Cache::get('sales_report_cache_ver', 1);
+        $searchKey = $this->activeTab === 'unit_details' ? trim((string) $this->search) : '';
+        $cacheKey = 'sales_report_unit_idx_v1_' . $cacheVer . '_' . md5(json_encode([
+            $this->startDate,
+            $this->endDate,
+            $this->businessUnitFilter,
+            $this->branchFilter,
+            $this->vendorFilter,
+            $this->proyekFilter,
+            $searchKey,
+        ]));
+
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached) && isset($cached['summary'], $cached['order_counts'])) {
+            $targetOrderIds = [];
+            $running = 0;
+            $startOffsetInFirstOrder = 0;
+            $capturedStart = false;
+
+            foreach ($cached['order_counts'] as $entry) {
+                $oid = (int) ($entry['id'] ?? 0);
+                $cnt = (int) ($entry['c'] ?? 0);
+                if ($cnt <= 0) {
+                    continue;
+                }
+                $orderEnd = $running + $cnt;
+                if ($orderEnd > $offset && $running < $endOffset) {
+                    if (!$capturedStart) {
+                        $startOffsetInFirstOrder = $running;
+                        $capturedStart = true;
+                    }
+                    $targetOrderIds[] = $oid;
+                }
+                $running = $orderEnd;
+                if ($running >= $endOffset) {
+                    break;
+                }
+            }
+
+            $pageItems = [];
+            if (!empty($targetOrderIds)) {
+                $localIdx = 0;
+                $sliceStart = max(0, $offset - $startOffsetInFirstOrder);
+                $sliceEnd = $sliceStart + $perPage;
+
+                $this->streamUnitDetailItems(function (array $unit) use (&$localIdx, $sliceStart, $sliceEnd, &$pageItems) {
+                    if ($localIdx >= $sliceStart && $localIdx < $sliceEnd) {
+                        $pageItems[] = $unit;
+                    }
+                    $localIdx++;
+                }, forExport: false, onlyOrderIds: $targetOrderIds);
+            }
+
+            $paginator = new LengthAwarePaginator(
+                $pageItems,
+                (int) ($cached['summary']['total_rows'] ?? 0),
+                $perPage,
+                $currentPage,
+                [
+                    'path' => Paginator::resolveCurrentPath(),
+                    'pageName' => 'page',
+                ]
+            );
+
+            return [
+                'paginator' => $paginator,
+                'summary' => $cached['summary'],
+            ];
+        }
+
         $pageItems = [];
         $totalRows = 0;
         $orderIds = [];
+        $orderCounts = [];
         $totalQty = 0.0;
         $totalNet = 0.0;
         $totalHpp = 0.0;
@@ -1682,6 +1899,7 @@ class SalesReport extends Component
             &$pageItems,
             &$totalRows,
             &$orderIds,
+            &$orderCounts,
             &$totalQty,
             &$totalNet,
             &$totalHpp,
@@ -1691,12 +1909,34 @@ class SalesReport extends Component
                 $pageItems[] = $unit;
             }
             $totalRows++;
-            $orderIds[$unit['order_id']] = true;
+            $oid = (int) $unit['order_id'];
+            $orderIds[$oid] = true;
+            $orderCounts[$oid] = ($orderCounts[$oid] ?? 0) + 1;
             $totalQty += (float) $unit['qty'];
             $totalNet += (float) $unit['net_sales'];
             $totalHpp += (float) $unit['total_hpp'];
             $totalMargin += (float) $unit['margin'];
-        });
+        }, forExport: false);
+
+        $summary = [
+            'total_rows' => $totalRows,
+            'order_count' => count($orderIds),
+            'total_qty' => $totalQty,
+            'total_net' => $totalNet,
+            'total_hpp' => $totalHpp,
+            'total_margin' => $totalMargin,
+            'margin_pct' => $totalNet != 0 ? round(($totalMargin / abs($totalNet)) * 100, 2) : 0.0,
+        ];
+
+        $orderCountsList = [];
+        foreach ($orderCounts as $oid => $cnt) {
+            $orderCountsList[] = ['id' => $oid, 'c' => $cnt];
+        }
+
+        Cache::put($cacheKey, [
+            'summary' => $summary,
+            'order_counts' => $orderCountsList,
+        ], 60);
 
         $paginator = new LengthAwarePaginator(
             $pageItems,
@@ -1711,15 +1951,7 @@ class SalesReport extends Component
 
         return [
             'paginator' => $paginator,
-            'summary' => [
-                'total_rows' => $totalRows,
-                'order_count' => count($orderIds),
-                'total_qty' => $totalQty,
-                'total_net' => $totalNet,
-                'total_hpp' => $totalHpp,
-                'total_margin' => $totalMargin,
-                'margin_pct' => $totalNet != 0 ? round(($totalMargin / abs($totalNet)) * 100, 2) : 0.0,
-            ],
+            'summary' => $summary,
         ];
     }
 
@@ -1885,52 +2117,71 @@ class SalesReport extends Component
 
     public function render()
     {
-        $orders = $this->ordersQuery->paginate(20);
+        $buCacheKey = (string) ($this->businessUnitFilter ?: 'all');
 
-        $branchQuery = \App\Models\Branch::query();
-        if ($this->businessUnitFilter && $this->businessUnitFilter !== 'all') {
-            $branchQuery->where('business_unit_id', $this->businessUnitFilter);
+        $availableBranches = Cache::remember("sales_report_branches_{$buCacheKey}", 300, function () {
+            $branchQuery = \App\Models\Branch::query();
+            if ($this->businessUnitFilter && $this->businessUnitFilter !== 'all') {
+                $branchQuery->where('business_unit_id', $this->businessUnitFilter);
+            }
+            return $branchQuery->orderBy('name')->pluck('name');
+        });
+
+        $availableVendors = Cache::remember('sales_report_vendors', 300, function () {
+            return \App\Models\Vendor::orderBy('vendor_name')
+                ->pluck('vendor_name')
+                ->filter()
+                ->unique()
+                ->values();
+        });
+
+        $availableProjects = Cache::remember("sales_report_projects_{$buCacheKey}", 300, function () {
+            return \App\Models\ProductAccurate::whereNotNull('proyek')
+                ->where('proyek', '!=', '')
+                ->when($this->businessUnitFilter && $this->businessUnitFilter !== 'all', function ($query) {
+                    $query->where('business_unit_id', $this->businessUnitFilter);
+                })
+                ->distinct()
+                ->orderBy('proyek')
+                ->pluck('proyek')
+                ->values();
+        });
+
+        $businessUnits = Cache::remember('sales_report_bus', 300, function () {
+            return \App\Models\BusinessUnit::orderBy('name')->get();
+        });
+
+        // Isolasi query: hanya jalankan query tabel & KPI sesuai tab aktif
+        $orders = null;
+        $ordersCount = 0;
+        $totalGross = 0.0;
+        $totalNet = 0.0;
+
+        if ($this->activeTab === 'transactions') {
+            $orders = $this->ordersQuery->paginate(20);
+            $ordersCount = $orders->total();
+
+            // Hitung summary langsung di SQL (hemat RAM & cepat untuk rentang 1 tahun).
+            // Kolom legacy mdr_amount di tabel orders sudah dihapus; MDR dihitung dari order_payments selaras Order::getMdrAmountAttribute().
+            $summaryRow = (clone $this->buildBaseOrdersQuery())
+                ->selectRaw('COALESCE(SUM(orders.total_amount), 0) as total_gross, COALESCE(SUM(orders.grand_total), 0) as total_grand')
+                ->first();
+            $totalGross = (float) ($summaryRow->total_gross ?? 0);
+            $totalGrandTotal = (float) ($summaryRow->total_grand ?? 0);
+
+            $totalMdr = (float) DB::table('order_payments')
+                ->joinSub((clone $this->buildBaseOrdersQuery())->select('orders.id'), 'filtered_orders', function ($join) {
+                    $join->on('order_payments.order_id', '=', 'filtered_orders.id');
+                })
+                ->leftJoin('payment_method_rates', 'order_payments.payment_method_rate_id', '=', 'payment_method_rates.id')
+                ->leftJoin('payment_methods', 'order_payments.payment_method_id', '=', 'payment_methods.id')
+                ->selectRaw('COALESCE(SUM(ROUND((order_payments.amount * COALESCE(payment_method_rates.mdr_percentage, payment_methods.mdr_percentage, 0)) / 100)), 0) as total_mdr')
+                ->value('total_mdr');
+
+            $totalNet = $totalGrandTotal - $totalMdr;
         }
-        $availableBranches = $branchQuery->orderBy('name')->pluck('name');
 
-        $availableVendors = \App\Models\Vendor::orderBy('vendor_name')
-            ->pluck('vendor_name')
-            ->filter()
-            ->unique()
-            ->values();
-
-        $availableProjects = \App\Models\ProductAccurate::whereNotNull('proyek')
-            ->where('proyek', '!=', '')
-            ->when($this->businessUnitFilter && $this->businessUnitFilter !== 'all', function ($query) {
-                $query->where('business_unit_id', $this->businessUnitFilter);
-            })
-            ->orderBy('proyek')
-            ->pluck('proyek')
-            ->unique()
-            ->values();
-
-        $businessUnits = \App\Models\BusinessUnit::orderBy('name')->get();
-
-        // Hitung summary langsung di SQL (hemat RAM & cepat untuk rentang 1 tahun).
-        // Kolom legacy mdr_amount di tabel orders sudah dihapus; MDR dihitung dari order_payments selaras Order::getMdrAmountAttribute().
-        $summaryRow = (clone $this->buildBaseOrdersQuery())
-            ->selectRaw('COALESCE(SUM(orders.total_amount), 0) as total_gross, COALESCE(SUM(orders.grand_total), 0) as total_grand')
-            ->first();
-        $totalGross = (float) ($summaryRow->total_gross ?? 0);
-        $totalGrandTotal = (float) ($summaryRow->total_grand ?? 0);
-
-        $totalMdr = (float) DB::table('order_payments')
-            ->joinSub((clone $this->buildBaseOrdersQuery())->select('orders.id'), 'filtered_orders', function ($join) {
-                $join->on('order_payments.order_id', '=', 'filtered_orders.id');
-            })
-            ->leftJoin('payment_method_rates', 'order_payments.payment_method_rate_id', '=', 'payment_method_rates.id')
-            ->leftJoin('payment_methods', 'order_payments.payment_method_id', '=', 'payment_methods.id')
-            ->selectRaw('COALESCE(SUM(ROUND((order_payments.amount * COALESCE(payment_method_rates.mdr_percentage, payment_methods.mdr_percentage, 0)) / 100)), 0) as total_mdr')
-            ->value('total_mdr');
-
-        $totalNet = $totalGrandTotal - $totalMdr;
-
-        // Hanya hitung rekap vendor / detail IMEI saat tab terkait dibuka agar tab Transaksi tetap ringan
+        // Hanya hitung rekap vendor / detail IMEI saat tab terkait dibuka agar setiap tab ringan
         $vendorSummary = $this->activeTab === 'vendor' ? $this->vendorSummary : [];
         $unitDetails = null;
         $unitDetailSummary = [];
@@ -1950,7 +2201,7 @@ class SalesReport extends Component
             'availableVendors' => $availableVendors,
             'availableProjects' => $availableProjects,
             'summary' => [
-                'count' => $orders->total(),
+                'count' => $ordersCount,
                 'gross' => $totalGross,
                 'net' => $totalNet
             ]

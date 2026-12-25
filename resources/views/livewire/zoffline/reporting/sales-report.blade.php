@@ -550,7 +550,18 @@
 
     {{-- Data Table --}}
     <div
-        class="bg-white rounded-2xl border border-gray-100 shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)] overflow-hidden">
+        class="relative bg-white rounded-2xl border border-gray-100 shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)] overflow-hidden">
+        <div wire:loading.flex
+            wire:target="activeTab, dateRange, startDate, endDate, businessUnitFilter, branchFilter, vendorFilter, proyekFilter, search, gotoPage, nextPage, previousPage"
+            class="absolute inset-0 z-20 bg-white/70 backdrop-blur-[1px] items-center justify-center">
+            <div class="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-white border border-gray-200 shadow-sm text-xs font-bold text-[#1c69d4]">
+                <svg class="animate-spin h-4 w-4 text-[#1c69d4]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <span>Memuat data tabel...</span>
+            </div>
+        </div>
         <div
             class="p-4 border-b border-gray-100 bg-gray-50/50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <h3 class="font-bold text-gray-700 text-sm">
@@ -563,7 +574,7 @@
                 @endif
             </h3>
             <div class="relative w-full sm:w-auto">
-                <input type="text" wire:model.live.debounce.300ms="search"
+                <input type="text" wire:model.live.debounce.450ms="search"
                     placeholder="{{ $activeTab === 'transactions' ? 'Cari No Order / Pelanggan / Sales...' : ($activeTab === 'unit_details' ? 'Cari IMEI / No Order / Produk / SKU / Vendor / Pelanggan...' : 'Cari Nama Vendor...') }}"
                     class="w-full sm:w-80 pl-10 pr-4 py-2 border border-gray-200 rounded-xl text-sm focus:border-[#1c69d4] focus:ring-[#1c69d4] bg-white">
                 <svg class="w-5 h-5 text-gray-400 absolute left-3 top-2.5" fill="none" stroke="currentColor"
@@ -708,9 +719,11 @@
                 </table>
             </div>
 
-            <div class="p-4 border-t border-gray-100 bg-white">
-                {{ $orders->links() }}
-            </div>
+            @if ($orders)
+                <div class="p-4 border-t border-gray-100 bg-white">
+                    {{ $orders->links() }}
+                </div>
+            @endif
         @elseif ($activeTab === 'unit_details')
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse">
