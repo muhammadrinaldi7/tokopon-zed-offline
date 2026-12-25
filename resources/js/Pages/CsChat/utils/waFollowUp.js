@@ -60,13 +60,13 @@ export function getWaFollowUpHint(waFollowUp) {
 
 /**
  * Jalankan aksi follow-up WhatsApp sesuai mode Hybrid:
- * - mekari_web: copy nomor ke clipboard + buka https://chat.qontak.com/inbox (atau /inbox/{room_id})
+ * - mekari_web: copy nomor ke clipboard + auto-lookup room Mekari (0 biaya template) + buka https://chat.qontak.com/inbox-v2 (atau ?room=<room_id>)
  * - mekari_api: buka modal kirim template Mekari (atau fallback mekari_web jika belum lengkap)
  * - wa_web: buka link https://wa.me/...
  */
 export async function executeWaFollowUp(
     waFollowUp,
-    { onToast, onOpenMekariModal, onLogOpen } = {}
+    { onToast, onOpenMekariModal, onLogOpen, onResolveRoom } = {}
 ) {
     if (!waFollowUp) {
         onToast?.('Nomor WhatsApp pelanggan belum tersedia.', 'error');
@@ -87,9 +87,52 @@ export async function executeWaFollowUp(
         return;
     }
 
-    // Mode mekari_web (atau fallback jika mekari_api belum lengkap)
+    // Mode mekari_web (atau fallback): auto-lookup room jika belum tersimpan & kredensial API ada
+    if (!waFollowUp.qontakRoomId && waFollowUp.canLookupMekariRoom && onResolveRoom) {
+        // Buka tab secara sinkron agar tidak diblokir popup blocker browser
+        const popup = window.open('about:blank', '_blank');
+        if (popup) {
+            try {
+                popup.opener = null;
+                popup.document.title = 'Membuka Mekari Qontak...';
+                popup.document.body.innerHTML =
+                    '<div style="font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;color:#334155;font-size:14px;">Mencari room chat di Mekari Qontak...</div>';
+            } catch {
+                // Abaikan jika browser membatasi akses dokumen tab baru
+            }
+        }
+
+        const copied = await copyTextToClipboard(waFollowUp.phone);
+        let resolved = null;
+        try {
+            resolved = await onResolveRoom(waFollowUp);
+        } catch {
+            resolved = null;
+        }
+
+        const finalUrl = resolved?.open_url || waFollowUp.mekariInboxUrl || 'https://chat.qontak.com/inbox-v2';
+        if (popup && !popup.closed) {
+            popup.location.href = finalUrl;
+        } else {
+            window.open(finalUrl, '_blank', 'noopener,noreferrer');
+        }
+
+        if (resolved?.found_room) {
+            onToast?.(`Room Mekari ditemukan! Membuka langsung chat ${waFollowUp.customerName}...`);
+        } else if (copied) {
+            onToast?.(
+                `Belum ada room Mekari untuk ${waFollowUp.phone}. Nomor disalin — tempel (Ctrl+V) di Inbox Mekari.`,
+                'info'
+            );
+        } else {
+            onToast?.(`Membuka Inbox Mekari Qontak. Cari nomor: ${waFollowUp.phone}`, 'info');
+        }
+        return;
+    }
+
+    // Jalur sinkron jika room_id sudah tersimpan atau kredensial lookup API belum tersedia
     const copied = await copyTextToClipboard(waFollowUp.phone);
-    const targetUrl = waFollowUp.mekariInboxUrl || 'https://chat.qontak.com/inbox';
+    const targetUrl = waFollowUp.mekariInboxUrl || 'https://chat.qontak.com/inbox-v2';
     window.open(targetUrl, '_blank', 'noopener,noreferrer');
     onLogOpen?.(waFollowUp);
 

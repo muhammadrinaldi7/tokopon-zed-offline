@@ -84,6 +84,30 @@ export default function CsChatIndex({
         executeWaFollowUp(waFollowUp, {
             onToast: (msg, tone = 'success') => showChatToast(msg, tone),
             onOpenMekariModal: (target) => setMekariFollowUpTarget(target),
+            onResolveRoom: async () => {
+                if (!activeConv?.id) return null;
+                const res = await axios.post(`/crm/chat/${activeConv.id}/mekari-followup`, {
+                    action: 'resolve_room',
+                    topic: waFollowUp?.topic || 'Konsultasi produk Syihab Store',
+                });
+                if (res.data?.room_id) {
+                    setActiveConv((prev) =>
+                        prev
+                            ? {
+                                  ...prev,
+                                  waFollowUp: prev.waFollowUp
+                                      ? {
+                                            ...prev.waFollowUp,
+                                            qontakRoomId: res.data.room_id,
+                                            mekariInboxUrl: res.data.open_url || prev.waFollowUp.mekariInboxUrl,
+                                        }
+                                      : prev.waFollowUp,
+                              }
+                            : prev
+                    );
+                }
+                return res.data;
+            },
             onLogOpen: () => {
                 if (activeConv?.id) {
                     axios
@@ -1039,6 +1063,15 @@ export default function CsChatIndex({
                     onClose={() => setIsProductPickerOpen(false)}
                     activeBusinessUnitId={activeConv?.businessUnitId || null}
                     activeBusinessUnitName={activeConv?.businessUnitName || null}
+                    activeCustomerName={activeConv?.userName || null}
+                    recentCustomerMessages={(activeMessages || [])
+                        .filter((m) => !m.isCs && String(m.text || m.message || '').trim() !== '')
+                        .slice(-2)
+                        .map((m) => ({
+                            id: m.id,
+                            text: String(m.text || m.message || '').trim(),
+                            time: m.time || m.created_at || '',
+                        }))}
                     onSelectProduct={(product) => {
                         setSelectedProduct(product);
                         setIsProductPickerOpen(false);

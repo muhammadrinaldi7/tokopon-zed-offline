@@ -148,7 +148,7 @@ export default function EcommerceSettingsIndex({
         crm_daily_digest_telegram_chat_id: globalSettings?.crm_daily_digest_telegram_chat_id || '',
         crm_daily_digest_webhook_url: globalSettings?.crm_daily_digest_webhook_url || '',
         crm_wa_followup_mode: globalSettings?.crm_wa_followup_mode || 'mekari_web',
-        crm_mekari_inbox_url: globalSettings?.crm_mekari_inbox_url || 'https://chat.qontak.com/inbox',
+        crm_mekari_inbox_url: globalSettings?.crm_mekari_inbox_url || 'https://chat.qontak.com/inbox-v2',
         crm_mekari_followup_template_id: globalSettings?.crm_mekari_followup_template_id || '',
         crm_mekari_channel_integration_id: globalSettings?.crm_mekari_channel_integration_id || '',
     });
@@ -311,7 +311,7 @@ export default function EcommerceSettingsIndex({
                 crm_daily_digest_telegram_chat_id: globalSettings?.crm_daily_digest_telegram_chat_id || '',
                 crm_daily_digest_webhook_url: globalSettings?.crm_daily_digest_webhook_url || '',
                 crm_wa_followup_mode: globalSettings?.crm_wa_followup_mode || 'mekari_web',
-                crm_mekari_inbox_url: globalSettings?.crm_mekari_inbox_url || 'https://chat.qontak.com/inbox',
+                crm_mekari_inbox_url: globalSettings?.crm_mekari_inbox_url || 'https://chat.qontak.com/inbox-v2',
                 crm_mekari_followup_template_id: globalSettings?.crm_mekari_followup_template_id || '',
                 crm_mekari_channel_integration_id: globalSettings?.crm_mekari_channel_integration_id || '',
             });
@@ -2003,7 +2003,7 @@ export default function EcommerceSettingsIndex({
                                             onChange={(e) =>
                                                 setGlobalForm({ ...globalForm, crm_mekari_inbox_url: e.target.value })
                                             }
-                                            placeholder="https://chat.qontak.com/inbox"
+                                            placeholder="https://chat.qontak.com/inbox-v2"
                                             className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                                         />
                                     </div>

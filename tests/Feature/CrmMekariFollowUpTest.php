@@ -82,8 +82,9 @@ class CrmMekariFollowUpTest extends TestCase
 
         $chatProps = $chatResp->original->getData()['page']['props'];
         $this->assertSame('mekari_web', $chatProps['waFollowUpConfig']['mode']);
-        $this->assertSame('https://chat.qontak.com/inbox', $chatProps['activeConversation']['waFollowUp']['mekariInboxUrl']);
+        $this->assertSame('https://chat.qontak.com/inbox-v2', $chatProps['activeConversation']['waFollowUp']['mekariInboxUrl']);
         $this->assertSame('6289523196044', $chatProps['activeConversation']['waFollowUp']['phone']);
+        $this->assertTrue($chatProps['activeConversation']['waFollowUp']['canLookupMekariRoom']);
 
         $pipelineResp = $this->actingAs($this->admin)
             ->get(route('crm.pipeline'))
@@ -91,7 +92,7 @@ class CrmMekariFollowUpTest extends TestCase
 
         $pipelineProps = $pipelineResp->original->getData()['page']['props'];
         $this->assertSame('mekari_web', $pipelineProps['waFollowUpConfig']['mode']);
-        $this->assertSame('https://chat.qontak.com/inbox', $pipelineProps['leads'][0]['waFollowUp']['mekariInboxUrl']);
+        $this->assertSame('https://chat.qontak.com/inbox-v2', $pipelineProps['leads'][0]['waFollowUp']['mekariInboxUrl']);
     }
 
     public function test_saving_hybrid_settings_and_sending_mekari_template_saves_room_id(): void
@@ -100,7 +101,7 @@ class CrmMekariFollowUpTest extends TestCase
             ->post(route('crm.settings.global'), [
                 'cs_phone' => '081298765432',
                 'crm_wa_followup_mode' => 'mekari_api',
-                'crm_mekari_inbox_url' => 'https://chat.qontak.com/inbox',
+                'crm_mekari_inbox_url' => 'https://chat.qontak.com/inbox-v2',
                 'crm_mekari_followup_template_id' => 'tpl-followup-uuid',
                 'crm_mekari_channel_integration_id' => '',
             ])
@@ -124,7 +125,7 @@ class CrmMekariFollowUpTest extends TestCase
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('room_id', 'room-uuid-999')
-            ->assertJsonPath('open_url', 'https://chat.qontak.com/inbox/room-uuid-999');
+            ->assertJsonPath('open_url', 'https://chat.qontak.com/inbox-v2?room=room-uuid-999');
 
         $this->assertSame('room-uuid-999', $this->conversation->fresh()->qontak_room_id);
 
@@ -142,9 +143,56 @@ class CrmMekariFollowUpTest extends TestCase
                 'topic' => 'Cek kabar DP',
             ])
             ->assertOk()
-            ->assertJsonPath('open_url', 'https://chat.qontak.com/inbox/room-uuid-999');
+            ->assertJsonPath('open_url', 'https://chat.qontak.com/inbox-v2?room=room-uuid-999');
 
         $this->assertSame(2, $this->lead->activities()->where('activity_type', 'whatsapp_followup')->count());
         $this->assertSame('mekari_api', app(SettingService::class)->get('crm_wa_followup_mode'));
+    }
+
+    public function test_resolve_room_looks_up_existing_room_via_hmac_get_and_caches_room_id(): void
+    {
+        Http::fake([
+            'https://api.mekari.test/qontak/chat/v1/rooms*' => Http::response([
+                'status' => 'success',
+                'data' => [
+                    [
+                        'id' => 'room-resolved-old',
+                        'account_uniq_id' => '6289523196044',
+                        'status' => 'resolved',
+                    ],
+                    [
+                        'id' => 'room-lookup-777',
+                        'account_uniq_id' => '6289523196044',
+                        'status' => 'assigned',
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $this->actingAs($this->admin)
+            ->postJson(route('crm.chat.mekari-followup', $this->conversation->id), [
+                'action' => 'resolve_room',
+                'topic' => 'Tanya stok iPhone',
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('found_room', true)
+            ->assertJsonPath('room_id', 'room-lookup-777')
+            ->assertJsonPath('open_url', 'https://chat.qontak.com/inbox-v2?room=room-lookup-777');
+
+        $this->assertSame('room-lookup-777', $this->conversation->fresh()->qontak_room_id);
+
+        Http::assertSent(function ($request) {
+            return $request->method() === 'GET'
+                && $request->url() === 'https://api.mekari.test/qontak/chat/v1/rooms?search=6289523196044&limit=10'
+                && str_starts_with($request->header('Authorization')[0] ?? '', 'hmac username="test-client-id"');
+        });
+
+        // Legacy URL /inbox tetap memakai format /inbox/{room_id}
+        $legacyUrl = app(\App\Services\CrmWaFollowUpService::class)->buildMekariInboxUrl(
+            'room-lookup-777',
+            ['mekari_inbox_url' => 'https://chat.qontak.com/inbox']
+        );
+        $this->assertSame('https://chat.qontak.com/inbox/room-lookup-777', $legacyUrl);
     }
 }

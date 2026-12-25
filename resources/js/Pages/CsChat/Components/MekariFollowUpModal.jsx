@@ -41,7 +41,7 @@ export default function MekariFollowUpModal({
             });
 
             if (res.data?.success) {
-                const openUrl = res.data.open_url || waFollowUp.mekariInboxUrl || 'https://chat.qontak.com/inbox';
+                const openUrl = res.data.open_url || waFollowUp.mekariInboxUrl || 'https://chat.qontak.com/inbox-v2';
                 if (!res.data.room_id && waFollowUp.phone) {
                     await copyTextToClipboard(waFollowUp.phone);
                 }
@@ -61,7 +61,7 @@ export default function MekariFollowUpModal({
 
     const handleOpenInboxOnly = async () => {
         const copied = await copyTextToClipboard(waFollowUp.phone);
-        window.open(waFollowUp.mekariInboxUrl || 'https://chat.qontak.com/inbox', '_blank', 'noopener,noreferrer');
+        window.open(waFollowUp.mekariInboxUrl || 'https://chat.qontak.com/inbox-v2', '_blank', 'noopener,noreferrer');
 
         if (endpointUrl) {
             axios

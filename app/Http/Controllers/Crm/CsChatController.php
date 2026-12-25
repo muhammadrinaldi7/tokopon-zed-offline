@@ -1518,6 +1518,21 @@ class CsChatController extends Controller
         /** @var \App\Models\User $csUser */
         $csUser = Auth::user();
 
+        if ($action === 'resolve_room') {
+            $roomId = $service->lookupMekariRoomIdByPhone($phone, $conv);
+            $service->logFollowUpActivity($conv->lead, $csUser, $service->normalizePhone($phone), $topic, 'web', $roomId);
+
+            return response()->json([
+                'success' => true,
+                'room_id' => $roomId,
+                'found_room' => $roomId !== null,
+                'open_url' => $service->buildMekariInboxUrl($roomId),
+                'message' => $roomId
+                    ? 'Room Mekari Qontak ditemukan! Membuka percakapan...'
+                    : 'Belum ada room di Mekari Qontak — nomor disalin, buka Inbox.',
+            ]);
+        }
+
         if ($action === 'log_open') {
             $service->logFollowUpActivity($conv->lead, $csUser, $service->normalizePhone($phone), $topic, 'web', $conv->qontak_room_id ?? null);
             return response()->json([

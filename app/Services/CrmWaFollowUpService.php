@@ -26,7 +26,7 @@ class CrmWaFollowUpService
         self::MODE_WA_WEB,
     ];
 
-    public const DEFAULT_MEKARI_INBOX_URL = 'https://chat.qontak.com/inbox';
+    public const DEFAULT_MEKARI_INBOX_URL = 'https://chat.qontak.com/inbox-v2';
 
     public function __construct(
         private readonly SettingService $settingService,
@@ -106,7 +106,27 @@ class CrmWaFollowUpService
         $base = rtrim((string) ($cfg['mekari_inbox_url'] ?? self::DEFAULT_MEKARI_INBOX_URL), '/');
         $roomId = trim((string) ($qontakRoomId ?? ''));
 
-        return $roomId !== '' ? "{$base}/{$roomId}" : $base;
+        if ($roomId === '') {
+            return $base;
+        }
+
+        if (str_contains(strtolower($base), '/inbox-v2') || str_contains($base, '?')) {
+            $parts = parse_url($base);
+            $scheme = isset($parts['scheme']) ? $parts['scheme'] . '://' : '';
+            $host = $parts['host'] ?? '';
+            $port = isset($parts['port']) ? ':' . $parts['port'] : '';
+            $path = $parts['path'] ?? '';
+            $query = [];
+            if (isset($parts['query']) && $parts['query'] !== '') {
+                parse_str($parts['query'], $query);
+            }
+            $query['room'] = $roomId;
+            $queryString = http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+
+            return "{$scheme}{$host}{$port}{$path}?{$queryString}";
+        }
+
+        return "{$base}/" . rawurlencode($roomId);
     }
 
     /**
@@ -149,6 +169,7 @@ class CrmWaFollowUpService
             'qontakRoomId' => $qontakRoomId ? trim($qontakRoomId) : null,
             'waWebUrl' => 'https://wa.me/' . $cleanPhone . '?text=' . rawurlencode($draftText),
             'canSendMekariApi' => (bool) $cfg['can_send_api'],
+            'canLookupMekariRoom' => (bool) $cfg['has_qontak_credentials'],
         ];
     }
 
@@ -160,7 +181,9 @@ class CrmWaFollowUpService
     protected function buildHmacHeaders(string $method, string $url): array
     {
         $parsedUrl = parse_url($url);
-        $endpoint = $parsedUrl['path'] ?? '';
+        $path = $parsedUrl['path'] ?? '';
+        $query = isset($parsedUrl['query']) && $parsedUrl['query'] !== '' ? '?' . $parsedUrl['query'] : '';
+        $endpoint = $path . $query;
         $clientId = trim((string) config('services.qontak.client_id'));
         $clientSecret = trim((string) config('services.qontak.client_secret'));
 
@@ -176,6 +199,103 @@ class CrmWaFollowUpService
             'Content-Type' => 'application/json',
             'Accept' => 'application/json',
         ];
+    }
+
+    /**
+     * Tentukan endpoint Rooms Mekari Qontak berdasarkan host QONTAK_API_URL.
+     */
+    protected function resolveRoomsApiUrl(): string
+    {
+        $apiUrl = trim((string) config('services.qontak.api_url', 'https://api.mekari.com/qontak/chat/v1/broadcasts/whatsapp/direct'));
+        if (!preg_match('~^(?:f|ht)tps?://~i', $apiUrl)) {
+            $apiUrl = 'https://' . $apiUrl;
+        }
+
+        $parsed = parse_url($apiUrl);
+        $scheme = $parsed['scheme'] ?? 'https';
+        $host = $parsed['host'] ?? 'api.mekari.com';
+        $port = isset($parsed['port']) ? ':' . $parsed['port'] : '';
+
+        return "{$scheme}://{$host}{$port}/qontak/chat/v1/rooms";
+    }
+
+    /**
+     * Cari room_id Mekari Qontak yang sudah ada berdasarkan nomor HP (0 biaya template).
+     */
+    public function lookupMekariRoomIdByPhone(?string $phone, ?Conversation $conversation = null, ?array $config = null): ?string
+    {
+        if ($conversation && is_string($conversation->qontak_room_id) && trim($conversation->qontak_room_id) !== '') {
+            return trim($conversation->qontak_room_id);
+        }
+
+        $cleanPhone = $this->normalizePhone($phone);
+        $cfg = $config ?? $this->getConfig();
+        if (!$cleanPhone || empty($cfg['has_qontak_credentials'])) {
+            return null;
+        }
+
+        $fullUrl = $this->resolveRoomsApiUrl() . '?search=' . rawurlencode($cleanPhone) . '&limit=10';
+
+        try {
+            $response = Http::withHeaders($this->buildHmacHeaders('GET', $fullUrl))
+                ->timeout(6)
+                ->get($fullUrl);
+
+            if (!$response->successful()) {
+                return null;
+            }
+
+            $data = $response->json('data');
+            if (is_array($data) && isset($data['id']) && is_string($data['id'])) {
+                $rooms = [$data];
+            } elseif (is_array($data)) {
+                $rooms = $data;
+            } else {
+                $rooms = [];
+            }
+
+            $matchedActive = null;
+            $matchedAny = null;
+
+            foreach ($rooms as $room) {
+                if (!is_array($room)) {
+                    continue;
+                }
+                $roomId = $room['id'] ?? null;
+                if (!is_string($roomId) || trim($roomId) === '') {
+                    continue;
+                }
+
+                $candidatePhone = $this->normalizePhone(
+                    $room['account_uniq_id'] ?? $room['phone'] ?? data_get($room, 'customer.phone')
+                );
+
+                if ($candidatePhone !== $cleanPhone) {
+                    continue;
+                }
+
+                $status = strtolower((string) ($room['status'] ?? ''));
+                if ($status !== 'resolved' && $matchedActive === null) {
+                    $matchedActive = trim($roomId);
+                }
+                if ($matchedAny === null) {
+                    $matchedAny = trim($roomId);
+                }
+            }
+
+            $matchedRoomId = $matchedActive ?? $matchedAny;
+            if ($matchedRoomId !== null) {
+                if ($conversation && Schema::hasColumn('conversations', 'qontak_room_id')) {
+                    $conversation->update(['qontak_room_id' => $matchedRoomId]);
+                }
+
+                return $matchedRoomId;
+            }
+        } catch (\Throwable $e) {
+            Log::info('Mekari Room Lookup fallback: ' . $e->getMessage());
+        }
+
+        return null;
     }
 
     /**

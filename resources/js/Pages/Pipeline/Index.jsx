@@ -195,6 +195,30 @@ export default function PipelineIndex({
         executeWaFollowUp(lead?.waFollowUp, {
             onToast: (msg) => notify(msg),
             onOpenMekariModal: () => setMekariFollowUpLead(lead),
+            onResolveRoom: async () => {
+                if (!lead?.id) return null;
+                const res = await axios.post(`/crm/pipeline/leads/${lead.id}/mekari-followup`, {
+                    action: 'resolve_room',
+                    topic: lead.waFollowUp?.topic || 'Konsultasi produk Syihab Store',
+                });
+                if (res.data?.room_id) {
+                    setLeads((prev) =>
+                        prev.map((l) =>
+                            l.id === lead.id && l.waFollowUp
+                                ? {
+                                      ...l,
+                                      waFollowUp: {
+                                          ...l.waFollowUp,
+                                          qontakRoomId: res.data.room_id,
+                                          mekariInboxUrl: res.data.open_url || l.waFollowUp.mekariInboxUrl,
+                                      },
+                                  }
+                                : l
+                        )
+                    );
+                }
+                return res.data;
+            },
             onLogOpen: () => {
                 if (lead?.id) {
                     axios

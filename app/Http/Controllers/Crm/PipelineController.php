@@ -633,6 +633,21 @@ class PipelineController extends Controller
         $topic = trim((string) $request->input('topic', $lead->productAccurate?->name ?: 'Konsultasi produk Syihab Store'));
         $action = (string) $request->input('action', 'send_template');
 
+        if ($action === 'resolve_room') {
+            $roomId = $service->lookupMekariRoomIdByPhone($lead->customer_phone, $conv);
+            $service->logFollowUpActivity($lead, $csUser, $service->normalizePhone($lead->customer_phone), $topic, 'web', $roomId);
+
+            return response()->json([
+                'success' => true,
+                'room_id' => $roomId,
+                'found_room' => $roomId !== null,
+                'open_url' => $service->buildMekariInboxUrl($roomId),
+                'message' => $roomId
+                    ? 'Room Mekari Qontak ditemukan! Membuka percakapan...'
+                    : 'Belum ada room di Mekari Qontak — nomor disalin, buka Inbox.',
+            ]);
+        }
+
         if ($action === 'log_open') {
             $service->logFollowUpActivity($lead, $csUser, $service->normalizePhone($lead->customer_phone), $topic, 'web', $conv?->qontak_room_id ?? null);
             return response()->json([

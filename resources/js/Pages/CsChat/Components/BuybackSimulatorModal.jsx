@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-    X,
     Calculator,
     Search,
     Smartphone,
@@ -16,6 +15,7 @@ import {
     SlidersHorizontal
 } from 'lucide-react';
 import axios from 'axios';
+import DraggableModalShell from './DraggableModalShell';
 
 export default function BuybackSimulatorModal({
     isOpen,
@@ -313,43 +313,30 @@ export default function BuybackSimulatorModal({
     };
 
     return (
-        <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
-            {/* Backdrop */}
-            <div
-                className="fixed inset-0 bg-slate-900/60 backdrop-blur-2xs transition-opacity"
-                onClick={onClose}
-            />
-
-            {/* Modal Dialog */}
-            <div className="relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl z-10 flex flex-col max-h-[92vh] overflow-hidden animate-in zoom-in-95 duration-200 border border-slate-200">
-                {/* 1. Header Modal */}
-                <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-100 bg-white shrink-0">
-                    <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold text-xs shadow-md shadow-emerald-500/20">
-                            <Calculator className="w-5 h-5" />
-                        </div>
-                        <div>
-                            <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                                <span>Simulasi Taksiran Buyback HP</span>
-                                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    SellPhone Filter
-                                </span>
-                            </h3>
-                            <p className="text-xs text-slate-400">
-                                Pilih brand, kategori, & model HP customer untuk kalkulasi harga beli riil
-                            </p>
-                        </div>
-                    </div>
-                    <button
-                        onClick={onClose}
-                        className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer"
-                    >
-                        <X className="w-4 h-4" />
-                    </button>
+        <DraggableModalShell
+            isOpen={isOpen}
+            onClose={onClose}
+            title={
+                <>
+                    <span>Simulasi Taksiran Buyback HP</span>
+                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        SellPhone Filter
+                    </span>
+                </>
+            }
+            subtitle="Pilih brand, kategori, & model HP customer untuk kalkulasi harga beli riil"
+            icon={
+                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold text-xs shadow-md shadow-emerald-500/20">
+                    <Calculator className="w-5 h-5" />
                 </div>
-
+            }
+            maxWidthClass="max-w-3xl"
+            dockWidthClass="w-[560px] max-w-[92vw]"
+            defaultMode="floating"
+            bodyClassName="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-50/50"
+        >
                 {/* 2. Body Area */}
-                <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-slate-50/50">
+                <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-5 bg-slate-50/50">
                     {/* View A: Belum Pilih Perangkat (Tahapan Filter / Quick Search) */}
                     {!selectedDevice ? (
                         <div className="space-y-4">
@@ -919,7 +906,6 @@ export default function BuybackSimulatorModal({
                         </div>
                     </div>
                 )}
-            </div>
-        </div>
+        </DraggableModalShell>
     );
 }

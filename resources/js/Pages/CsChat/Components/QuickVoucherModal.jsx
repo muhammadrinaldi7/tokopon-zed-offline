@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-    X,
     Ticket,
     Sparkles,
     Send,
@@ -11,6 +10,7 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import { formatRupiahInput, parseRupiahDigits } from '@/Utils/formatCurrencyInput';
+import DraggableModalShell from './DraggableModalShell';
 
 export default function QuickVoucherModal({
     isOpen,
@@ -69,37 +69,21 @@ export default function QuickVoucherModal({
     };
 
     return (
-        <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4 animate-in fade-in duration-200">
-            {/* Backdrop */}
-            <div
-                className="fixed inset-0 bg-slate-900/50 backdrop-blur-2xs transition-opacity"
-                onClick={onClose}
-            />
-
-            {/* Modal Dialog */}
-            <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl p-6 z-10 space-y-4 animate-in zoom-in-95 duration-200">
-                {/* Header */}
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                    <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center font-bold text-xs shadow-2xs">
-                            <Ticket className="w-4 h-4" />
-                        </div>
-                        <div>
-                            <h3 className="text-base font-extrabold text-slate-900">
-                                Beri Kupon Diskon Closing
-                            </h3>
-                            <p className="text-xs text-slate-400">
-                                Insentif voucher untuk mempercepat deal transaksi
-                            </p>
-                        </div>
-                    </div>
-                    <button
-                        onClick={onClose}
-                        className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors"
-                    >
-                        <X className="w-4 h-4" />
-                    </button>
+        <DraggableModalShell
+            isOpen={isOpen}
+            onClose={onClose}
+            title="Beri Kupon Diskon Closing"
+            subtitle="Insentif voucher untuk mempercepat deal transaksi"
+            icon={
+                <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center font-bold text-xs shadow-2xs">
+                    <Ticket className="w-4 h-4" />
                 </div>
+            }
+            maxWidthClass="max-w-lg"
+            dockWidthClass="w-[440px] max-w-[92vw]"
+            defaultMode="floating"
+            bodyClassName="p-5 space-y-4 overflow-y-auto flex-1 min-h-0"
+        >
 
                 {/* Tab Switcher */}
                 {canCreateQuickVoucher && (
@@ -279,7 +263,6 @@ export default function QuickVoucherModal({
                         </div>
                     </form>
                 )}
-            </div>
-        </div>
+        </DraggableModalShell>
     );
 }

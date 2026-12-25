@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import {
-    X,
     Search,
     ShoppingBag,
     Loader2,
@@ -8,8 +7,12 @@ import {
     Smartphone,
     BatteryCharging,
     Store,
+    MessageSquare,
+    ChevronDown,
+    ChevronUp,
 } from 'lucide-react';
 import axios from 'axios';
+import DraggableModalShell from './DraggableModalShell';
 
 export default function ProductPickerModal({
     isOpen,
@@ -17,12 +20,15 @@ export default function ProductPickerModal({
     onSelectProduct,
     activeBusinessUnitId = null,
     activeBusinessUnitName = null,
+    recentCustomerMessages = [],
+    activeCustomerName = null,
 }) {
     const [searchQuery, setSearchQuery] = useState('');
     const [pickerMode, setPickerMode] = useState('sku'); // 'sku' | 'unit'
     const [onlyActiveBu, setOnlyActiveBu] = useState(false);
     const [products, setProducts] = useState([]);
     const [isLoading, setIsLoading] = useState(false);
+    const [showChatRef, setShowChatRef] = useState(true);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -49,44 +55,80 @@ export default function ProductPickerModal({
         }
     };
 
-    if (!isOpen) return null;
-
     return (
-        <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4 animate-in fade-in duration-200">
-            {/* Backdrop */}
-            <div
-                className="fixed inset-0 bg-slate-900/50 backdrop-blur-2xs transition-opacity"
-                onClick={onClose}
-            />
-
-            {/* Modal Dialog */}
-            <div className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl p-5 z-10 space-y-3.5 animate-in zoom-in-95 duration-200 border border-slate-200">
-                {/* Header */}
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                    <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-2xs">
-                            <ShoppingBag className="w-4 h-4" />
-                        </div>
-                        <div>
-                            <h3 className="text-sm font-extrabold text-slate-900">
-                                Rekomendasikan Produk & Unit Second (IMEI)
-                            </h3>
-                            <p className="text-[11px] text-slate-400">
-                                Harga otomatis mengikuti harga tayang web; IMEI penuh tampil khusus untuk CS
-                            </p>
-                        </div>
-                    </div>
+        <DraggableModalShell
+            isOpen={isOpen}
+            onClose={onClose}
+            title="Rekomendasikan Produk & Unit Second (IMEI)"
+            subtitle="Harga otomatis mengikuti harga tayang web; IMEI penuh tampil khusus untuk CS"
+            icon={
+                <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-2xs">
+                    <ShoppingBag className="w-4 h-4" />
+                </div>
+            }
+            maxWidthClass="max-w-2xl"
+            dockWidthClass="w-[480px] max-w-[92vw]"
+            defaultMode="floating"
+            bodyClassName="p-4 sm:p-5 flex-1 min-h-0 flex flex-col gap-3"
+        >
+            {/* Referensi Chat Terakhir Pelanggan */}
+            {Array.isArray(recentCustomerMessages) && recentCustomerMessages.length > 0 && (
+                <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 overflow-hidden shrink-0">
                     <button
                         type="button"
-                        onClick={onClose}
-                        className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer"
+                        onClick={() => setShowChatRef((prev) => !prev)}
+                        className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-amber-100/50 transition-colors cursor-pointer"
                     >
-                        <X className="w-4 h-4" />
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-900 min-w-0">
+                            <MessageSquare className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            <span className="truncate">
+                                Chat Terakhir {activeCustomerName || 'Pelanggan'}
+                            </span>
+                        </span>
+                        {showChatRef ? (
+                            <ChevronUp className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                        ) : (
+                            <ChevronDown className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                        )}
                     </button>
+                    {showChatRef && (
+                        <div className="px-3 pb-2.5 space-y-1.5 border-t border-amber-200/60 pt-2">
+                            {recentCustomerMessages.slice(-2).map((msg, idx) => {
+                                const msgText = String(msg?.text || '').trim();
+                                const snippet = msgText.length > 60 ? msgText.slice(0, 60).trim() : msgText;
+                                return (
+                                    <div
+                                        key={msg?.id ?? idx}
+                                        className="flex items-start justify-between gap-2 bg-white/80 border border-amber-200/50 rounded-lg px-2.5 py-1.5"
+                                    >
+                                        <p className="text-[11px] text-slate-700 leading-snug line-clamp-2 flex-1 min-w-0">
+                                            “{msgText}”
+                                            {msg?.time && (
+                                                <span className="ml-1.5 text-[10px] text-slate-400">
+                                                    {msg.time}
+                                                </span>
+                                            )}
+                                        </p>
+                                        {snippet && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setSearchQuery(snippet)}
+                                                className="px-2 py-1 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10px] font-bold shrink-0 cursor-pointer transition-colors"
+                                                title="Salin teks ini ke kolom pencarian produk"
+                                            >
+                                                Cari teks ini
+                                            </button>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
                 </div>
+            )}
 
-                {/* Mode Tabs & Filter BU */}
-                <div className="flex items-center justify-between gap-2 flex-wrap">
+            {/* Mode Tabs & Filter BU */}
+            <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
                     <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200/80">
                         <button
                             type="button"
@@ -136,7 +178,7 @@ export default function ProductPickerModal({
                 </div>
 
                 {/* Search Bar */}
-                <div className="relative">
+                <div className="relative shrink-0">
                     <input
                         type="text"
                         autoFocus
@@ -156,7 +198,7 @@ export default function ProductPickerModal({
                 </div>
 
                 {/* Results List */}
-                <div className="max-h-80 overflow-y-auto space-y-1.5 pr-1">
+                <div className="flex-1 min-h-[200px] overflow-y-auto space-y-1.5 pr-1">
                     {products.length === 0 && !isLoading ? (
                         <p className="text-xs text-slate-400 italic text-center py-6">
                             {pickerMode === 'unit'
@@ -280,7 +322,6 @@ export default function ProductPickerModal({
                         })
                     )}
                 </div>
-            </div>
-        </div>
+        </DraggableModalShell>
     );
 }
