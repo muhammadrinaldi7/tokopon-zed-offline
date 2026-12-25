@@ -10,6 +10,7 @@ use App\Models\BusinessUnit;
 use App\Models\Order;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -825,8 +826,10 @@ class SalesReport extends Component
                 $query->where('orders.shipping_address_snapshot->store', $this->branchFilter);
             })
             ->when(!empty($this->proyekFilter), function ($query) {
-                $query->whereHas('items.variant', function ($iq) {
-                    $iq->whereIn('proyek', $this->proyekFilter);
+                $query->whereHas('items', function ($iq) {
+                    $iq->whereHasMorph('variant', [\App\Models\ProductAccurate::class], function ($vq) {
+                        $vq->whereIn('proyek', $this->proyekFilter);
+                    });
                 });
             })
             ->chunkByIdDesc(350, function ($orders) use ($onRow) {
@@ -1019,8 +1022,10 @@ class SalesReport extends Component
                 $query->where('orders.shipping_address_snapshot->store', $this->branchFilter);
             })
             ->when(!empty($this->proyekFilter), function ($query) {
-                $query->whereHas('items.variant', function ($iq) {
-                    $iq->whereIn('proyek', $this->proyekFilter);
+                $query->whereHas('items', function ($iq) {
+                    $iq->whereHasMorph('variant', [\App\Models\ProductAccurate::class], function ($vq) {
+                        $vq->whereIn('proyek', $this->proyekFilter);
+                    });
                 });
             })
             ->chunkById(400, function ($orders) use (&$vendorData) {
@@ -1170,12 +1175,24 @@ class SalesReport extends Component
 
         $businessUnits = \App\Models\BusinessUnit::orderBy('name')->get();
 
-        // Hitung summary langsung di SQL (hemat RAM & cepat untuk rentang 1 tahun)
-        $summaryRow = $this->buildBaseOrdersQuery()
-            ->selectRaw('COALESCE(SUM(orders.total_amount), 0) as total_gross, COALESCE(SUM(COALESCE(orders.grand_total, 0) - COALESCE(orders.mdr_amount, 0)), 0) as total_net')
+        // Hitung summary langsung di SQL (hemat RAM & cepat untuk rentang 1 tahun).
+        // Kolom legacy mdr_amount di tabel orders sudah dihapus; MDR dihitung dari order_payments selaras Order::getMdrAmountAttribute().
+        $summaryRow = (clone $this->buildBaseOrdersQuery())
+            ->selectRaw('COALESCE(SUM(orders.total_amount), 0) as total_gross, COALESCE(SUM(orders.grand_total), 0) as total_grand')
             ->first();
         $totalGross = (float) ($summaryRow->total_gross ?? 0);
-        $totalNet = (float) ($summaryRow->total_net ?? 0);
+        $totalGrandTotal = (float) ($summaryRow->total_grand ?? 0);
+
+        $totalMdr = (float) DB::table('order_payments')
+            ->joinSub((clone $this->buildBaseOrdersQuery())->select('orders.id'), 'filtered_orders', function ($join) {
+                $join->on('order_payments.order_id', '=', 'filtered_orders.id');
+            })
+            ->leftJoin('payment_method_rates', 'order_payments.payment_method_rate_id', '=', 'payment_method_rates.id')
+            ->leftJoin('payment_methods', 'order_payments.payment_method_id', '=', 'payment_methods.id')
+            ->selectRaw('COALESCE(SUM(ROUND((order_payments.amount * COALESCE(payment_method_rates.mdr_percentage, payment_methods.mdr_percentage, 0)) / 100)), 0) as total_mdr')
+            ->value('total_mdr');
+
+        $totalNet = $totalGrandTotal - $totalMdr;
 
         // Hanya hitung rekap vendor saat tab Vendor dibuka agar tab Transaksi tidak ikut scan 1 tahun penuh
         $vendorSummary = $this->activeTab === 'vendor' ? $this->vendorSummary : [];
