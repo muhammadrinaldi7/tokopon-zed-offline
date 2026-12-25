@@ -32,6 +32,8 @@ import {
     Clock,
     Sparkles,
     ArrowLeft,
+    Film,
+    Download,
 } from 'lucide-react';
 import axios from 'axios';
 import { resolveTemplateVariables as applyTemplateVariables } from '../utils/templateVariables';
@@ -63,6 +65,7 @@ export default function ChatStream({
     onClaimToggle,
     onOpenHandoverModal,
     aiCsConfig = {},
+    chatMediaConfig = null,
     onToggleAiPause,
     pipelineStages = [],
     onQuickStageChange,
@@ -76,7 +79,28 @@ export default function ChatStream({
     const [attachment, setAttachment] = useState(null);
     const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState(null);
     const [isSending, setIsSending] = useState(false);
+    const [uploadProgress, setUploadProgress] = useState(null);
+    const [uploadError, setUploadError] = useState('');
     const [copiedPhone, setCopiedPhone] = useState(false);
+
+    const videoEnabled = chatMediaConfig?.video_enabled ?? true;
+    const videoMaxMb = Number(chatMediaConfig?.video_max_mb ?? 20);
+    const imageMaxMb = Number(chatMediaConfig?.image_max_mb ?? 5);
+
+    const isVideoFile = (file) => {
+        if (!file) return false;
+        return Boolean(
+            file.type?.startsWith('video/') ||
+            /\.(mp4|mov|webm|m4v)$/i.test(file.name || '')
+        );
+    };
+
+    const formatFileSize = (bytes) => {
+        const size = Number(bytes || 0);
+        if (!size) return '';
+        if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+        return `${Math.max(1, Math.round(size / 1024))} KB`;
+    };
     const [copiedContextImei, setCopiedContextImei] = useState(false);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isQuickReplyOpen, setIsQuickReplyOpen] = useState(false);
@@ -345,11 +369,12 @@ export default function ChatStream({
             if (item.type && item.type.startsWith('image/')) {
                 const file = item.getAsFile();
                 if (!file) continue;
-                if (file.size > 5 * 1024 * 1024) {
-                    alert('Ukuran gambar tempel maksimal 5 MB.');
+                if (file.size > imageMaxMb * 1024 * 1024) {
+                    setUploadError(`Ukuran gambar tempel maksimal ${imageMaxMb} MB.`);
                     e.preventDefault();
                     return;
                 }
+                setUploadError('');
                 const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
                 const namedFile =
                     file.name && file.name !== 'image.png'
@@ -393,6 +418,8 @@ export default function ChatStream({
 
         setInputText('');
         setAttachment(null);
+        setUploadError('');
+        setUploadProgress(currentAtt ? 0 : null);
         clearFileInput();
         setIsQuickReplyOpen(false);
         if (onRemoveProduct) onRemoveProduct();
@@ -413,6 +440,13 @@ export default function ChatStream({
         try {
             const res = await axios.post(`/crm/chat/${activeConv.id}/send`, formData, {
                 headers: { 'Content-Type': 'multipart/form-data' },
+                onUploadProgress: currentAtt
+                    ? (evt) => {
+                          if (evt.total) {
+                              setUploadProgress(Math.min(99, Math.round((evt.loaded * 100) / evt.total)));
+                          }
+                      }
+                    : undefined,
             });
 
             if (res.data?.success && onNewMessageSent) {
@@ -420,8 +454,19 @@ export default function ChatStream({
             }
         } catch (err) {
             console.error('Gagal mengirim pesan:', err);
+            const serverMsg =
+                err.response?.data?.errors?.attachment?.[0] ||
+                err.response?.data?.message ||
+                err.response?.data?.error ||
+                (err.response?.status === 413
+                    ? 'Ukuran file melebihi batas upload server (Nginx/PHP).'
+                    : 'Gagal mengirim pesan. Silakan coba lagi.');
+            setUploadError(serverMsg);
+            if (currentText) setInputText(currentText);
+            if (currentAtt) setAttachment(currentAtt);
         } finally {
             setIsSending(false);
+            setUploadProgress(null);
         }
     };
 
@@ -1052,7 +1097,43 @@ export default function ChatStream({
                                         const isImg =
                                             att.isImage ||
                                             attMime.startsWith('image') ||
-                                            /\.(jpg|jpeg|png|gif|webp)$/i.test(att.url || '');
+                                            /\.(jpg|jpeg|png|gif|webp)(\?|$)/i.test(att.url || '');
+                                        const isVid =
+                                            att.isVideo ||
+                                            att.is_video ||
+                                            attMime.startsWith('video/') ||
+                                            /\.(mp4|mov|webm|m4v)(\?|$)/i.test(att.url || '');
+                                        if (isVid) {
+                                            return (
+                                                <div
+                                                    key={aIdx}
+                                                    className="rounded-xl overflow-hidden border border-slate-200 bg-slate-950 max-w-[300px] w-full shadow-2xs"
+                                                >
+                                                    <video
+                                                        src={att.url}
+                                                        controls
+                                                        playsInline
+                                                        preload="metadata"
+                                                        className="w-full max-h-64 bg-black block"
+                                                    />
+                                                    <div className="px-2.5 py-1.5 bg-white border-t border-slate-200 flex items-center justify-between gap-2 text-[11px]">
+                                                        <span className="truncate text-slate-700 font-medium max-w-[180px]" title={attName}>
+                                                            {attName}
+                                                        </span>
+                                                        <a
+                                                            href={att.url}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="inline-flex items-center gap-1 text-indigo-600 hover:underline font-semibold shrink-0"
+                                                            title="Buka atau unduh video"
+                                                        >
+                                                            <Download className="w-3 h-3" />
+                                                            <span>Unduh</span>
+                                                        </a>
+                                                    </div>
+                                                </div>
+                                            );
+                                        }
                                         return isImg ? (
                                             <a
                                                 key={aIdx}
@@ -1237,16 +1318,28 @@ export default function ChatStream({
                                     alt={attachment.name}
                                     className="w-7 h-7 rounded-lg object-cover border border-slate-100"
                                 />
+                            ) : isVideoFile(attachment) ? (
+                                <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                                    <Film className="w-4 h-4" />
+                                </span>
                             ) : (
                                 <ImageIcon className="w-4 h-4 text-indigo-600" />
                             )}
-                            <span className="text-[11px] font-medium text-slate-700 max-w-[200px] truncate">
-                                {attachment.name}
-                            </span>
+                            <div className="min-w-0">
+                                <div className="text-[11px] font-medium text-slate-700 max-w-[200px] truncate">
+                                    {attachment.name}
+                                </div>
+                                {attachment.size > 0 && (
+                                    <div className="text-[9.5px] text-slate-400 font-semibold">
+                                        {isVideoFile(attachment) ? 'Video • ' : ''}{formatFileSize(attachment.size)}
+                                    </div>
+                                )}
+                            </div>
                             <button
                                 type="button"
                                 onClick={() => {
                                     setAttachment(null);
+                                    setUploadError('');
                                     clearFileInput();
                                 }}
                                 className="text-slate-400 hover:text-rose-500 ml-1 cursor-pointer"
@@ -1255,6 +1348,35 @@ export default function ChatStream({
                             </button>
                         </div>
                     )}
+                </div>
+            )}
+
+            {uploadProgress !== null && (
+                <div className="px-3.5 py-1.5 bg-indigo-50/80 border-t border-indigo-100 flex items-center gap-2.5 shrink-0">
+                    <Loader2 className="w-3.5 h-3.5 text-indigo-600 animate-spin shrink-0" />
+                    <div className="flex-1 h-1.5 rounded-full bg-indigo-100 overflow-hidden">
+                        <div
+                            className="h-full bg-indigo-600 transition-all duration-150"
+                            style={{ width: `${uploadProgress}%` }}
+                        />
+                    </div>
+                    <span className="text-[10.5px] font-bold text-indigo-700 tabular-nums shrink-0">
+                        Mengunggah {uploadProgress}%
+                    </span>
+                </div>
+            )}
+
+            {uploadError && (
+                <div className="px-3.5 py-1.5 bg-rose-50 border-t border-rose-200 flex items-center justify-between gap-2 shrink-0">
+                    <span className="text-[11px] font-semibold text-rose-700">{uploadError}</span>
+                    <button
+                        type="button"
+                        onClick={() => setUploadError('')}
+                        className="text-rose-400 hover:text-rose-700 p-0.5 cursor-pointer shrink-0"
+                        title="Tutup pesan error"
+                    >
+                        <X className="w-3.5 h-3.5" />
+                    </button>
                 </div>
             )}
 
@@ -1399,10 +1521,29 @@ export default function ChatStream({
                         type="file"
                         id="chat-file-input"
                         className="hidden"
-                        accept="image/*,application/pdf"
+                        accept={
+                            videoEnabled
+                                ? 'image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v,application/pdf'
+                                : 'image/*,application/pdf'
+                        }
                         onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (file) {
+                                const isVid = isVideoFile(file);
+                                if (isVid && !videoEnabled) {
+                                    setUploadError('Upload video sedang dinonaktifkan di Pengaturan CRM.');
+                                    e.target.value = '';
+                                    return;
+                                }
+                                const maxMb = isVid ? videoMaxMb : imageMaxMb;
+                                if (file.size > maxMb * 1024 * 1024) {
+                                    setUploadError(
+                                        `Ukuran ${isVid ? 'video' : 'foto/PDF'} terlalu besar (${formatFileSize(file.size)}). Maksimal ${maxMb} MB.`
+                                    );
+                                    e.target.value = '';
+                                    return;
+                                }
+                                setUploadError('');
                                 setAttachment(file);
                             }
                             e.target.value = '';
@@ -1462,7 +1603,7 @@ export default function ChatStream({
                                                 <Paperclip className="w-4 h-4" />
                                             </span>
                                             <span className="text-[11px] font-semibold text-slate-800 leading-tight">
-                                                Foto / PDF
+                                                {videoEnabled ? 'Foto / Video / PDF' : 'Foto / PDF'}
                                             </span>
                                         </button>
 

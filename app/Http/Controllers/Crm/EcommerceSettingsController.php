@@ -95,6 +95,7 @@ class EcommerceSettingsController extends Controller
                     'crm_daily_digest_last_sent_date' => (string) $settingService->get('crm_daily_digest_last_sent_date', ''),
                     ...(static function (): array {
                         $waCfg = app(\App\Services\CrmWaFollowUpService::class)->getConfig();
+                        $mediaCfg = app(\App\Services\ChatMediaConfigService::class)->getConfig();
                         return [
                             'crm_wa_followup_mode' => $waCfg['mode'],
                             'crm_mekari_inbox_url' => $waCfg['mekari_inbox_url'],
@@ -102,6 +103,10 @@ class EcommerceSettingsController extends Controller
                             'crm_mekari_channel_integration_id' => $waCfg['channel_integration_id'],
                             'qontak_has_credentials' => (bool) $waCfg['has_qontak_credentials'],
                             'qontak_default_channel_id' => $waCfg['default_channel_id'],
+                            'crm_chat_video_enabled' => (bool) $mediaCfg['video_enabled'],
+                            'crm_chat_video_max_mb' => (int) $mediaCfg['video_max_mb'],
+                            'crm_chat_image_max_mb' => (int) $mediaCfg['image_max_mb'],
+                            'server_php_upload_max_mb' => $mediaCfg['server_php_max_mb'],
                         ];
                     })(),
                 ];
@@ -628,6 +633,9 @@ class EcommerceSettingsController extends Controller
             'crm_mekari_inbox_url' => 'nullable|url|max:500',
             'crm_mekari_followup_template_id' => 'nullable|string|max:150',
             'crm_mekari_channel_integration_id' => 'nullable|string|max:150',
+            'crm_chat_video_enabled' => 'nullable|boolean',
+            'crm_chat_video_max_mb' => 'nullable|integer|min:1|max:100',
+            'crm_chat_image_max_mb' => 'nullable|integer|min:1|max:25',
         ]);
 
         $settingService->set('ecommerce_cs_phone', $validated['cs_phone']);
@@ -709,6 +717,15 @@ class EcommerceSettingsController extends Controller
         }
         if (array_key_exists('crm_mekari_channel_integration_id', $validated)) {
             $settingService->set('crm_mekari_channel_integration_id', trim((string) ($validated['crm_mekari_channel_integration_id'] ?? '')), 'string', 'crm');
+        }
+        if (array_key_exists('crm_chat_video_enabled', $validated)) {
+            $settingService->set('crm_chat_video_enabled', $validated['crm_chat_video_enabled'] ? '1' : '0', 'boolean', 'crm');
+        }
+        if (array_key_exists('crm_chat_video_max_mb', $validated) && $validated['crm_chat_video_max_mb'] !== null) {
+            $settingService->set('crm_chat_video_max_mb', (int) $validated['crm_chat_video_max_mb'], 'integer', 'crm');
+        }
+        if (array_key_exists('crm_chat_image_max_mb', $validated) && $validated['crm_chat_image_max_mb'] !== null) {
+            $settingService->set('crm_chat_image_max_mb', (int) $validated['crm_chat_image_max_mb'], 'integer', 'crm');
         }
 
         return redirect()->back()->with('success', 'Pengaturan global E-Commerce, Jam Operasional, Rekap Harian & Smart Cooldown CRM berhasil disimpan.');

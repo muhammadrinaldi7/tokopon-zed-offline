@@ -32,6 +32,7 @@ export default function CsChatIndex({
     quickReplyCategories = [],
     csAgents = [],
     aiCsConfig = {},
+    chatMediaConfig = null,
     filters = {},
     quickReplies = []
 }) {
@@ -898,6 +899,7 @@ export default function CsChatIndex({
                         onClaimToggle={handleClaimToggle}
                         onOpenHandoverModal={() => setIsHandoverModalOpen(true)}
                         aiCsConfig={aiCsConfig}
+                        chatMediaConfig={chatMediaConfig}
                         onToggleAiPause={handleToggleAiPause}
                         pipelineStages={pipelineStages}
                         onQuickStageChange={handleQuickStageChange}

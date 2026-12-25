@@ -552,13 +552,15 @@ class ChatController extends Controller
         $data = $messages->getCollection()->map(function ($msg) use ($hasMsgSnCol, $precomputed) {
             $attachmentUrls = [];
             foreach ($msg->getValidAttachments() as $media) {
+                $mime = (string) ($media->mime_type ?? '');
                 $attachmentUrls[] = [
                     'id' => $media->id,
                     'file_name' => $media->file_name,
                     'url' => $media->getFullUrl(),
-                    'mime_type' => $media->mime_type,
+                    'mime_type' => $mime,
                     'size' => $media->size,
-                    'is_image' => str_starts_with($media->mime_type ?? '', 'image/'),
+                    'is_image' => str_starts_with($mime, 'image/'),
+                    'is_video' => str_starts_with($mime, 'video/'),
                 ];
             }
 
@@ -592,6 +594,7 @@ class ChatController extends Controller
                 'current_page' => $messages->currentPage(),
                 'last_page' => $messages->lastPage(),
                 'total' => $messages->total(),
+                'media_config' => app(\App\Services\ChatMediaConfigService::class)->getConfig(),
             ]
         ]);
     }
@@ -612,17 +615,20 @@ class ChatController extends Controller
 
         $this->authorizeConversationAccess($request, $conversation);
 
-        $request->validate([
-            'message' => 'nullable|string|max:2000',
-            'product_accurate_id' => 'nullable|integer',
-            'product_id' => 'nullable|integer',
-            'unit_id' => 'nullable|integer',
-            'product_serial_number_id' => 'nullable|integer',
-            'unit_code' => 'nullable|string|max:50',
-            'imei' => 'nullable|string|max:64',
-            'serial_number' => 'nullable|string|max:64',
-            'attachment' => 'nullable|file|mimes:jpeg,png,jpg,webp,pdf|max:5120',
-        ]);
+        $mediaConfigService = app(\App\Services\ChatMediaConfigService::class);
+        $request->validate(
+            array_merge([
+                'message' => 'nullable|string|max:2000',
+                'product_accurate_id' => 'nullable|integer',
+                'product_id' => 'nullable|integer',
+                'unit_id' => 'nullable|integer',
+                'product_serial_number_id' => 'nullable|integer',
+                'unit_code' => 'nullable|string|max:50',
+                'imei' => 'nullable|string|max:64',
+                'serial_number' => 'nullable|string|max:64',
+            ], $mediaConfigService->buildAttachmentValidationRules($request, 'attachment')),
+            $mediaConfigService->buildAttachmentValidationMessages('attachment')
+        );
 
         $selection = $this->chatProductService->resolveSelectionFromInput(
             $request->only(['unit_id', 'product_serial_number_id', 'unit_code', 'imei', 'serial_number', 'product_accurate_id', 'product_id', 'message'])
@@ -703,6 +709,7 @@ class ChatController extends Controller
 
         // Simpan lampiran file terlebih dahulu agar deteksi attachment AI akurat
         if ($request->hasFile('attachment')) {
+            $mediaConfigService->syncSpatieMaxFileSize();
             $message->addMedia($request->file('attachment'))->toMediaCollection('attachments');
             $message->refresh();
         }
@@ -746,11 +753,15 @@ class ChatController extends Controller
         // Kumpulkan URL lampiran
         $attachmentUrls = [];
         foreach ($message->getValidAttachments() as $media) {
+            $mime = (string) ($media->mime_type ?? '');
             $attachmentUrls[] = [
                 'id' => $media->id,
                 'file_name' => $media->file_name,
                 'url' => $media->getFullUrl(),
-                'mime_type' => $media->mime_type,
+                'mime_type' => $mime,
+                'size' => (int) ($media->size ?? 0),
+                'is_image' => str_starts_with($mime, 'image/'),
+                'is_video' => str_starts_with($mime, 'video/'),
             ];
         }
 
@@ -800,7 +811,10 @@ class ChatController extends Controller
                     'fileName' => $att['file_name'] ?? 'Lampiran',
                     'file_name' => $att['file_name'] ?? 'Lampiran',
                     'mime_type' => $mime,
+                    'size' => (int) ($att['size'] ?? 0),
                     'isImage' => str_starts_with($mime, 'image/'),
+                    'isVideo' => str_starts_with($mime, 'video/'),
+                    'is_video' => str_starts_with($mime, 'video/'),
                 ];
             }, $attachmentUrls);
 

@@ -31,7 +31,8 @@ import {
     Send,
     MapPin,
     ChevronDown,
-    ChevronUp
+    ChevronUp,
+    Film
 } from 'lucide-react';
 
 export default function EcommerceSettingsIndex({
@@ -151,6 +152,9 @@ export default function EcommerceSettingsIndex({
         crm_mekari_inbox_url: globalSettings?.crm_mekari_inbox_url || 'https://chat.qontak.com/inbox-v2',
         crm_mekari_followup_template_id: globalSettings?.crm_mekari_followup_template_id || '',
         crm_mekari_channel_integration_id: globalSettings?.crm_mekari_channel_integration_id || '',
+        crm_chat_video_enabled: Boolean(globalSettings?.crm_chat_video_enabled ?? true),
+        crm_chat_video_max_mb: globalSettings?.crm_chat_video_max_mb ?? 20,
+        crm_chat_image_max_mb: globalSettings?.crm_chat_image_max_mb ?? 5,
     });
     const [isSavingGlobal, setIsSavingGlobal] = useState(false);
     const [isTestingDigest, setIsTestingDigest] = useState(false);
@@ -314,6 +318,9 @@ export default function EcommerceSettingsIndex({
                 crm_mekari_inbox_url: globalSettings?.crm_mekari_inbox_url || 'https://chat.qontak.com/inbox-v2',
                 crm_mekari_followup_template_id: globalSettings?.crm_mekari_followup_template_id || '',
                 crm_mekari_channel_integration_id: globalSettings?.crm_mekari_channel_integration_id || '',
+                crm_chat_video_enabled: Boolean(globalSettings?.crm_chat_video_enabled ?? true),
+                crm_chat_video_max_mb: globalSettings?.crm_chat_video_max_mb ?? 20,
+                crm_chat_image_max_mb: globalSettings?.crm_chat_image_max_mb ?? 5,
             });
         }
     }, [globalSettings]);
@@ -2051,6 +2058,128 @@ export default function EcommerceSettingsIndex({
                                         />
                                     </div>
                                 </div>
+                            </div>
+
+                            {/* Pengaturan Lampiran & Upload Video Live Chat */}
+                            <div className="p-4 sm:p-5 rounded-2xl bg-indigo-50/40 border border-indigo-200/70 space-y-4">
+                                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                                    <div className="flex items-start gap-2.5">
+                                        <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                                            <Film className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                            <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                                                Lampiran &amp; Upload Video Live Chat
+                                            </h3>
+                                            <p className="text-[11px] text-slate-600 mt-0.5">
+                                                Atur izin kirim video (MP4, MOV, WebM, M4V) dan batas ukuran maksimal untuk CS maupun aplikasi pelanggan.
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <span
+                                        className={`text-[10.5px] font-bold px-2.5 py-1 rounded-full border self-start sm:self-center shrink-0 ${
+                                            globalForm.crm_chat_video_enabled
+                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                : 'bg-slate-100 text-slate-600 border-slate-200'
+                                        }`}
+                                    >
+                                        {globalForm.crm_chat_video_enabled
+                                            ? `Video Aktif (Maks. ${globalForm.crm_chat_video_max_mb || 20} MB)`
+                                            : 'Video Nonaktif'}
+                                    </span>
+                                </div>
+
+                                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white border border-indigo-200/70 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={Boolean(globalForm.crm_chat_video_enabled)}
+                                        onChange={(e) =>
+                                            setGlobalForm({ ...globalForm, crm_chat_video_enabled: e.target.checked })
+                                        }
+                                        className="mt-0.5 w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
+                                    />
+                                    <div>
+                                        <div className="text-xs font-bold text-slate-900">
+                                            Izinkan Upload Video di Live Chat (MP4, MOV, WebM)
+                                        </div>
+                                        <div className="text-[10.5px] text-slate-500 mt-0.5">
+                                            Disimpan langsung ke Cloudflare R2 custom domain sehingga mendukung streaming &amp; geser durasi di Android, Windows, macOS, dan iPhone.
+                                        </div>
+                                    </div>
+                                </label>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                                            Batas Maksimal Video (MB)
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min="1"
+                                            max="100"
+                                            disabled={!globalForm.crm_chat_video_enabled}
+                                            value={globalForm.crm_chat_video_max_mb}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_chat_video_max_mb: e.target.value,
+                                                })
+                                            }
+                                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                                        />
+                                        <p className="text-[10.5px] text-slate-500 mt-1">
+                                            Rekomendasi: 15–25 MB (video singkat 10–30 detik).
+                                        </p>
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                                            Batas Maksimal Foto / PDF (MB)
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min="1"
+                                            max="25"
+                                            value={globalForm.crm_chat_image_max_mb}
+                                            onChange={(e) =>
+                                                setGlobalForm({
+                                                    ...globalForm,
+                                                    crm_chat_image_max_mb: e.target.value,
+                                                })
+                                            }
+                                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                                        />
+                                        <p className="text-[10.5px] text-slate-500 mt-1">
+                                            Berlaku juga untuk screenshot tempel (Ctrl+V). Default: 5 MB.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {globalSettings?.server_php_upload_max_mb != null && (
+                                    <div
+                                        className={`px-3 py-2 rounded-xl border text-[11px] font-medium ${
+                                            Number(globalForm.crm_chat_video_max_mb) > Number(globalSettings.server_php_upload_max_mb)
+                                                ? 'bg-amber-50 border-amber-300 text-amber-900'
+                                                : 'bg-white border-slate-200 text-slate-600'
+                                        }`}
+                                    >
+                                        {Number(globalForm.crm_chat_video_max_mb) > Number(globalSettings.server_php_upload_max_mb) ? (
+                                            <>
+                                                <strong>Perhatian batas server PHP:</strong> saat ini{' '}
+                                                <code>upload_max_filesize / post_max_size</code> efektif{' '}
+                                                <strong>{globalSettings.server_php_upload_max_mb} MB</strong>, lebih kecil dari batas video{' '}
+                                                <strong>{globalForm.crm_chat_video_max_mb} MB</strong>. Naikkan konfigurasi PHP-FPM dan Nginx{' '}
+                                                <code>client_max_body_size</code> di server agar upload besar tidak ditolak.
+                                            </>
+                                        ) : (
+                                            <>
+                                                Batas upload server PHP aktif:{' '}
+                                                <strong>{globalSettings.server_php_upload_max_mb} MB</strong> (pastikan Nginx{' '}
+                                                <code>client_max_body_size</code> juga ≥ batas video).
+                                            </>
+                                        )}
+                                    </div>
+                                )}
                             </div>
 
                             <div className="pt-4 border-t border-slate-100 flex justify-end">

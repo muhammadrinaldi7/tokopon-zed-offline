@@ -184,6 +184,7 @@ class CsChatController extends Controller
         $canUseAi = (bool) (Auth::user()?->can('use-cs-chat-ai'));
         $aiFullCfg = app(CsChatAiService::class)->getConfig();
         $waFollowUpConfig = app(\App\Services\CrmWaFollowUpService::class)->getConfig();
+        $chatMediaConfig = app(\App\Services\ChatMediaConfigService::class)->getConfig();
 
         return Inertia::render('CsChat/Index', [
             'conversations' => $conversations,
@@ -199,6 +200,7 @@ class CsChatController extends Controller
             'canCreateQuickVoucher' => $canCreateQuickVoucher,
             'canUseAi' => $canUseAi,
             'waFollowUpConfig' => $waFollowUpConfig,
+            'chatMediaConfig' => $chatMediaConfig,
             'quickReplyCategories' => ChatQuickReply::DEFAULT_CATEGORIES,
             'csAgents' => $this->loadCsAgents(),
             'aiCsConfig' => [
@@ -608,7 +610,10 @@ class CsChatController extends Controller
                 'mime' => $mime,
                 'mimeType' => $mime,
                 'mime_type' => $mime,
+                'size' => (int) ($media->size ?? 0),
                 'isImage' => str_starts_with($mime, 'image/'),
+                'isVideo' => str_starts_with($mime, 'video/'),
+                'is_video' => str_starts_with($mime, 'video/'),
             ];
         }
 
@@ -755,13 +760,16 @@ class CsChatController extends Controller
      */
     public function sendMessage(Request $request, int $conversationId): JsonResponse
     {
-        $request->validate([
-            'message' => 'nullable|string',
-            'product_accurate_id' => 'nullable|exists:product_accurates,id',
-            'unit_id' => 'nullable|exists:product_serial_numbers,id',
-            'product_serial_number_id' => 'nullable|exists:product_serial_numbers,id',
-            'attachment' => 'nullable|file|mimes:jpeg,png,jpg,webp,pdf|max:5120',
-        ]);
+        $mediaConfigService = app(\App\Services\ChatMediaConfigService::class);
+        $request->validate(
+            array_merge([
+                'message' => 'nullable|string',
+                'product_accurate_id' => 'nullable|exists:product_accurates,id',
+                'unit_id' => 'nullable|exists:product_serial_numbers,id',
+                'product_serial_number_id' => 'nullable|exists:product_serial_numbers,id',
+            ], $mediaConfigService->buildAttachmentValidationRules($request, 'attachment')),
+            $mediaConfigService->buildAttachmentValidationMessages('attachment')
+        );
 
         $selection = $this->chatProductService->resolveSelectionFromInput(
             $request->only(['unit_id', 'product_serial_number_id', 'product_accurate_id'])
@@ -795,6 +803,7 @@ class CsChatController extends Controller
         ]);
 
         if ($hasAttachment) {
+            $mediaConfigService->syncSpatieMaxFileSize();
             $message->addMediaFromRequest('attachment')
                 ->toMediaCollection('attachments');
             $message->refresh();
