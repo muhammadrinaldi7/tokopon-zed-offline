@@ -122,8 +122,9 @@ class TokoponBridgeWebhookService
         }
 
         $order->loadMissing(['items', 'shipping', 'warehouse']);
+        $isCompleted = strtoupper((string) $order->order_status) === 'COMPLETED';
 
-        $items = $order->items->map(function ($item) {
+        $items = $order->items->map(function ($item) use ($isCompleted) {
             $rawSns = !empty($item->serial_number)
                 ? array_values(array_filter(array_map('trim', explode(',', (string) $item->serial_number))))
                 : [];
@@ -133,7 +134,7 @@ class TokoponBridgeWebhookService
                 'qty' => (int) $item->qty,
                 'imei_hashes' => array_values(array_filter(array_map([TokoponBridgeSigner::class, 'hashImei'], $rawSns))),
                 'imei_last4' => array_values(array_filter(array_map([TokoponBridgeSigner::class, 'extractImeiLast4'], $rawSns))),
-                'serial_numbers' => $rawSns,
+                'serial_numbers' => $isCompleted ? $rawSns : [],
             ];
         })->values()->all();
 

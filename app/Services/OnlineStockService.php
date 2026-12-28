@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\BusinessUnit;
 use App\Models\OnlineStockReservation;
 use App\Models\ProductAccurate;
+use App\Models\ProductSerialNumber;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use Illuminate\Support\Collection;
@@ -334,14 +335,53 @@ class OnlineStockService
     }
 
     /**
-     * Tandai reservasi yang sudah melewati `expires_at` menjadi EXPIRED.
+     * Tandai reservasi yang sudah melewati `expires_at` menjadi EXPIRED,
+     * dan pulihkan SN Second yang sempat berstatus `Reserved` sekaligus menyentuh `updated_at`
+     * agar feed inkremental `updated_since` pada Bridge API ikut mendeteksinya.
      */
     public function releaseExpiredReservations(): int
     {
-        return OnlineStockReservation::where('status', 'ACTIVE')
+        $expired = OnlineStockReservation::query()
+            ->where('status', 'ACTIVE')
             ->whereNotNull('expires_at')
             ->where('expires_at', '<', now())
+            ->get(['id', 'product_serial_number_id']);
+
+        if ($expired->isEmpty()) {
+            return 0;
+        }
+
+        $expiredIds = $expired->pluck('id')->all();
+        $updatedCount = OnlineStockReservation::whereIn('id', $expiredIds)
             ->update(['status' => 'EXPIRED']);
+
+        $snIds = $expired->pluck('product_serial_number_id')
+            ->filter()
+            ->map(fn($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (!empty($snIds)) {
+            $stillReservedSnIds = OnlineStockReservation::active()
+                ->whereIn('product_serial_number_id', $snIds)
+                ->pluck('product_serial_number_id')
+                ->map(fn($id) => (int) $id)
+                ->unique()
+                ->all();
+
+            $snIdsToRelease = array_values(array_diff($snIds, $stillReservedSnIds));
+            if (!empty($snIdsToRelease)) {
+                ProductSerialNumber::whereIn('id', $snIdsToRelease)
+                    ->where('status', 'Reserved')
+                    ->update([
+                        'status' => 'Available',
+                        'updated_at' => now(),
+                    ]);
+            }
+        }
+
+        return $updatedCount;
     }
 
     /**

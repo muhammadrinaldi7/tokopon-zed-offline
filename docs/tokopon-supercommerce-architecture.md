@@ -1,66 +1,140 @@
 # Blueprint Arsitektur & ERD: Tokopon Super-Commerce Ecosystem
 
-**Versi:** 1.0  
-**Status:** Draft Siap Review (Referensi Baku Sprint 1–4)  
-**Model:** *Decoupled Dual-Core Ecosystem* (`Tokopon Core` + `ZEDPOS 1P Bridge`)  
-**Cakupan:** 1P Official Store (Syihab & GSK), 3P Multi-Vendor, dan C2C Classifieds (ala OLX)
+| Atribut | Nilai |
+| :--- | :--- |
+| **Versi** | **1.1** *(sinkronisasi penuh dengan implementasi Sprint 1 & hasil hardening Bridge API)* |
+| **Status** | Siap Eksekusi Sprint 2 — **Sprint 1 Selesai** (`tokopon-zed-offline` / branch `mobileapp-api`) |
+| **Model Arsitektur** | *Decoupled Dual-Core Ecosystem* (`Tokopon Core` + `ZEDPOS 1P Bridge`) |
+| **Pilar Bisnis** | **1P** Official Store (Syihab & GSK) · **3P** Multi-Vendor · **C2C** Classifieds (ala OLX) |
 
 ---
 
-## 1. Arsitektur Ekosistem & Pemisahan Domain
+## Ringkasan Eksekutif (Baca 1 Menit)
 
-### 1.1 Peta Repository (4 Repo Terpisah & Fokus)
+Tokopon dirancang sebagai ekosistem super-commerce **terpisah dari ERP kasir/gudang (`tokopon-zed-offline`)** agar lonjakan trafik marketplace publik tidak pernah mengganggu operasional toko fisik, POS kasir, maupun sinkronisasi Accurate.
 
-| Repository | Stack Utama | Peran & Tanggung Jawab | Database / State |
-| :--- | :--- | :--- | :--- |
-| `tokopon-zed-offline` *(eksisting)* | Laravel + Livewire + MySQL (`zedpos`) | **ERP & Retail Core:** POS Kasir cabang, Gudang, Stock Opname, Inbound PO, QC teknisi 22 titik (`DeviceInspection`), Buyback/Trade-In cabang, Laporan Keuangan, dan Accurate Sync. Bertindak sebagai **Official Anchor Merchant #1 (`OFFICIAL_1P`)**. | MySQL 8 (`zedpos`) |
-| `tokopon-core` *(baru)* | Laravel 12 + Octane (FrankenPHP) + Modular Monolith | **Marketplace Core API, Seller Center & Admin Control Tower:** Auth publik, e-KYC, Katalog dinamis `JSONB`, Listing 1P/3P/C2C, Multi-seller Split Checkout, Escrow Double-Entry Ledger, Chat P2P + Tawar Harga, Dispute, SDUI, Moderasi UGC, dan Bridge Connector ke `ZEDPOS`. | PostgreSQL 16 + PostGIS, Redis 7, Meilisearch |
-| `tokopon-mobile` *(baru)* | React Native (Expo Managed + EAS Update) | **Unified Mobile App (Buyer + C2C Seller):** Belanja Official/Vendor, posting iklan bekas 30 detik, Chat P2P + Offer Card, lokasi terdekat, Janjian QC di cabang, dan Server-Driven UI Beranda. | SecureStore + Query Cache |
-| `tokopon-web` *(baru)* | Next.js (App Router / SSR) | **Web Storefront & SEO Engine:** Halaman produk, listing bekas & toko vendor yang terindeks Google untuk akuisisi trafik organik gratis ke Mobile App. | SSR/ISR Cache |
+- **Tiga Pilar Produk dalam 1 Aplikasi:**
+  1. **1P Official Store (Syihab & GSK):** Barang baru resmi & second lulus QC 22 titik; stok/order tetap dikelola `ZEDPOS` via Bridge API.
+  2. **3P Multi-Vendor:** Mitra toko terverifikasi dengan multi-origin ongkir Biteship, escrow Xendit XenPlatform, dan Web Seller Center.
+  3. **C2C Classifieds (ala OLX):** Iklan barang bekas 30 detik berbasis skema atribut dinamis `JSONB`, pencarian radius geo, chat P2P + tawar harga, dan **O2O Branch QC 22 Titik** di cabang fisik Syihab/GSK.
+- **Prinsip Pembukuan Bersih:** Transaksi 3P & C2C **tidak pernah** masuk sebagai Sales Order/Invoice penuh di Accurate. `ZEDPOS` hanya menerima rekap harian **pendapatan platform** (komisi 3P, biaya layanan, paket sundul iklan, jasa QC O2O).
+- **Status Saat Ini:** Seluruh fondasi **Sprint 1 (Bridge API 1P)** di repo `tokopon-zed-offline` sudah selesai, diperkuat dengan queue retry webhook, pessimistic stock locking, multi-qty SN reservation, paginasi SQL `in_stock_only`, dan deteksi konflik `409` pada rekap fee harian.
 
-### 1.2 Topologi Infrastruktur `Tokopon Core`
+---
 
-```text
- [tokopon-mobile (Expo)]    [tokopon-web (Next.js)]    [Seller Center & Control Tower]
-            \                         |                             /
-             +------------------------+----------------------------+
-                                      | HTTPS / REST + WSS
-                                      v
-                 +-----------------------------------------+
-                 |   tokopon-core (Laravel 12 + Octane)    |
-                 |   FrankenPHP + Horizon Queue Workers    |
-                 +----+---------------+---------------+----+
-                      |               |               |
-         +------------+       +-------+-------+       +--------------------+
-         v                    v               v                            v
- +---------------+   +----------------+  +-------------+   +-----------------------------+
- | PostgreSQL 16 |   | Meilisearch    |  | Redis 7     |   | Cloudflare R2 (2 Buckets)   |
- | + PostGIS     |   | (Typo + _geo   |  | (Cache/Lock |   | - tokopon-public-media      |
- | (JSONB/Ledger)|   |  Search <15ms) |  |  /Queues)   |   | - tokopon-private-kyc       |
- +---------------+   +----------------+  +-------------+   +-----------------------------+
-                      |
-                      | Reverb / Go WS Gateway (opsional saat skala besar)
-                      v
-         +----------------------------------------+
-         | Signed Async Bridge API (HMAC-SHA256)  |
-         +----------------------------------------+
-                      |
-                      v
-         +----------------------------------------+
-         | tokopon-zed-offline (ZEDPOS + Accurate)|
-         +----------------------------------------+
+## Daftar Isi
+
+1. [Arsitektur Ekosistem & Infrastruktur](#1-arsitektur-ekosistem--infrastruktur)
+   - [1.1 Peta Repository & Strategi Bertahap](#11-peta-repository--strategi-bertahap)
+   - [1.2 Topologi Infrastruktur `Tokopon Core` & Budget RAM](#12-topologi-infrastruktur-tokopon-core--budget-ram)
+   - [1.3 Struktur Modular Monolith (`tokopon-core`)](#13-struktur-modular-monolith-tokopon-core)
+2. [Skema Database PostgreSQL 16 + PostGIS](#2-skema-database-postgresql-16--postgis)
+   - [2.0 Diagram Relasi Domain (ERD)](#20-diagram-relasi-domain-erd)
+   - [2.1 Identity, Seller Tiers & Private KYC](#21-identity-seller-tiers--private-kyc)
+   - [2.2 Dynamic Category & `JSONB` Attribute Schema](#22-dynamic-category--jsonb-attribute-schema)
+   - [2.3 Unified Listings (1P, 3P & C2C)](#23-unified-listings-1p-3p--c2c)
+   - [2.4 Multi-Seller Cart, Split Checkout & Logistics](#24-multi-seller-cart-split-checkout--logistics)
+   - [2.5 Immutable Double-Entry Escrow & Wallet Ledger](#25-immutable-double-entry-escrow--wallet-ledger)
+   - [2.6 P2P Chat, Make Offer, O2O Branch QC & Dispute](#26-p2p-chat-make-offer-o2o-branch-qc--dispute)
+   - [2.7 Dynamic Policy Engine, SDUI, Moderation & UGC](#27-dynamic-policy-engine-sdui-moderation--ugc)
+3. [Contoh Payload JSON Standar](#3-contoh-payload-json-standar)
+4. [Kontrak Integrasi `ZEDPOS` ↔ `Tokopon Core` (Bridge API)](#4-kontrak-integrasi-zedpos--tokopon-core-bridge-api)
+   - [4.1 Autentikasi HMAC-SHA256, Header & Kode Error](#41-autentikasi-hmac-sha256-header--kode-error)
+   - [4.2 Daftar Lengkap Endpoint & Webhook](#42-daftar-lengkap-endpoint--webhook)
+   - [4.3 Sequence Diagram Alur Order 1P & O2O Branch QC](#43-sequence-diagram-alur-order-1p--o2o-branch-qc)
+   - [4.4 Contoh Payload `POST /api/v1/bridge/orders/1p`](#44-contoh-payload-post-apiv1bridgeorders1p)
+   - [4.5 Checklist Konfigurasi `.env` Bridge](#45-checklist-konfigurasi-env-bridge)
+5. [Desain Index Meilisearch (`listings_index`)](#5-desain-index-meilisearch-listings_index)
+6. [Checklist Keamanan, Anti-Fraud & Kepatuhan Regulasi](#6-checklist-keamanan-anti-fraud--kepatuhan-regulasi)
+7. [Roadmap Sprint 1–4 & Strategi Eksekusi](#7-roadmap-sprint-14--strategi-eksekusi)
+8. [Catatan Perubahan (Changelog)](#8-catatan-perubahan-changelog)
+
+---
+
+## 1. Arsitektur Ekosistem & Infrastruktur
+
+### 1.1 Peta Repository & Strategi Bertahap
+
+| Repository | Stack Utama | Peran & Tanggung Jawab | Database / State | Fase |
+| :--- | :--- | :--- | :--- | :---: |
+| `tokopon-zed-offline` *(eksisting)* | Laravel + Livewire + MySQL (`zedpos`) | **ERP & Retail Core:** POS Kasir cabang, Gudang, Stock Opname, Inbound PO, QC teknisi 22 titik (`DeviceInspection`), Buyback/Trade-In, Laporan Keuangan, & Accurate Sync. Berperan sebagai **Official Anchor Merchant #1 (`OFFICIAL_1P`)**. | MySQL 8 (`zedpos`) | ✅ Sprint 1 |
+| `tokopon-core` *(baru)* | Laravel 12 + Octane (FrankenPHP) + Modular Monolith | **Marketplace Core API, Seller Center & Admin Control Tower:** Auth publik, e-KYC, Katalog dinamis `JSONB`, Listing 1P/3P/C2C, Multi-seller Split Checkout, Escrow Double-Entry Ledger, Chat P2P + Offer Card, Dispute, SDUI, Moderasi UGC, dan Bridge Connector ke `ZEDPOS`. | PostgreSQL 16 + PostGIS, Redis 7, Meilisearch | 🔜 Fase 1 (Sprint 2) |
+| `tokopon-mobile` *(baru)* | React Native (Expo Managed + EAS Update) | **Unified Mobile App (Buyer + C2C Seller):** Belanja Official/Vendor, posting iklan bekas 30 detik, Chat P2P + Offer Card, lokasi terdekat, Janjian QC di cabang, dan Server-Driven UI Beranda. | SecureStore + Query Cache | 🔜 Fase 1 (Sprint 3) |
+| `tokopon-web` *(baru)* | Next.js (App Router / SSR) | **Web Storefront & SEO Engine:** Halaman produk, listing bekas & toko vendor yang terindeks Google untuk akuisisi trafik organik gratis ke Mobile App. | SSR/ISR Cache | ⏳ Fase 2 (pasca MVP) |
+
+> [!TIP]
+> **Fokus Efisiensi Fase 1:** Selama Sprint 2–3, fokuskan tim pada **`tokopon-core` + `tokopon-mobile`** terlebih dahulu sambil tetap mempertahankan **`syihabstore-web`** eksisting untuk storefront 1P. Pembangunan repo baru `tokopon-web` (Next.js) baru dimulai pada Fase 2 setelah model 1P + C2C + 3P tervalidasi.
+
+### 1.2 Topologi Infrastruktur `Tokopon Core` & Budget RAM
+
+```mermaid
+flowchart TB
+    subgraph Clients["Klien Publik & Operasional"]
+        M["tokopon-mobile (Expo)"]
+        W["tokopon-web (Next.js · Fase 2)"]
+        SC["Seller Center & Control Tower"]
+    end
+
+    subgraph Core["VPS tokopon-core (Docker Compose)"]
+        API["tokopon-core · Laravel 12 + Octane (FrankenPHP)"]
+        HZ["Horizon Queue Workers + Scheduler"]
+        WS["Laravel Reverb (WebSocket)"]
+        PG[("PostgreSQL 16 + PostGIS\n(JSONB / Double-Entry Ledger)")]
+        MS[("Meilisearch\n(Typo + _geo <15ms)")]
+        RD[("Redis 7\n(Cache / Lock / Queues)")]
+    end
+
+    subgraph Storage["Cloudflare R2 (2 Bucket Terpisah)"]
+        R2P["tokopon-public-media\n(WebP Produk, Iklan, Banner)"]
+        R2K["tokopon-private-kyc\n(KTP, Selfie, NPWP, Video Unboxing)"]
+    end
+
+    subgraph External["Integrasi Pihak Ketiga"]
+        XN["Xendit XenPlatform\n(Split Payment & Disbursement)"]
+        BS["Biteship\n(Multi-Origin Ongkir & Resi)"]
+    end
+
+    subgraph ERP["Infrastruktur Eksisting (Terpisah)"]
+        ZP["tokopon-zed-offline (ZEDPOS)\n1P Bridge API (HMAC-SHA256)"]
+        AC["Accurate ERP Online"]
+    end
+
+    M & W & SC -->|"HTTPS REST"| API
+    M & W & SC -->|"WSS"| WS
+    API --> PG & MS & RD
+    API --> R2P & R2K
+    API --> XN & BS
+    HZ --> PG & MS & RD
+    WS --> RD
+    API <-->|"Signed REST + Async Webhook (HMAC-SHA256)"| ZP
+    ZP <--> AC
 ```
 
-**Spesifikasi Awal VPS `tokopon-core`:**
-- 1 VPS terpisah dari `zedpos`: minimal **4 vCPU / 8 GB RAM / 80 GB NVMe**.
-- Dijalankan dengan Docker Compose (`app`, `horizon`, `scheduler`, `reverb`, `postgres-postgis`, `redis`, `meilisearch`).
-- **Cloudflare R2:**
-  - `tokopon-public-media`: foto produk, iklan C2C, banner (format WebP terkompresi via proxy/CDN).
-  - `tokopon-private-kyc`: foto KTP, selfie KYC, NPWP/NIB, bukti video unboxing dispute (**wajib private**, akses hanya lewat *signed URL* sementara untuk Admin KYC/Mediator).
+#### Budget Memori Docker Compose Awal (1 VPS · 4 vCPU / 8 GB RAM / 80 GB NVMe)
 
-### 1.3 Struktur Folder Modular (`tokopon-core`)
+Karena 7 layanan berbagi 1 mesin pada tahap staging/MVP awal, **`mem_limit` wajib dipasang sejak hari pertama** agar tidak terjadi OOM (*Out of Memory*) kill:
 
-Pendekatan **Modular Monolith** menjaga kecepatan *development* sekaligus batas domain tetap bersih sehingga mudah dipecah di masa depan jika skala melonjak:
+| Layanan Kontainer | `mem_limit` | Catatan Konfigurasi |
+| :--- | :---: | :--- |
+| `postgres-postgis` | `2048 MB` | `shared_buffers=512MB`, `work_mem=8MB`, `max_connections=80` |
+| `meilisearch` | `1536 MB` | Set `--max-indexing-memory 512Mb`; aktifkan snapshot berkala ke R2 |
+| `app` (FrankenPHP/Octane) | `1280 MB` | Mulai 4–6 worker Octane; pantau memory leak tiap deploy |
+| `horizon` (Queue Workers) | `768 MB` | Pisahkan queue `critical` (webhook/ledger) vs `default` (media/index) |
+| `redis` | `512 MB` | `maxmemory 384mb`, `maxmemory-policy noeviction` (wajib aman untuk queue!) |
+| `reverb` (WebSocket) | `384 MB` | Opsional migrasi ke Go WS Gateway saat concurrent conn > 5.000 |
+| `scheduler` | `256 MB` | Menjalankan release reservasi expired, auto-complete H+2, rekap fee harian |
+| **Total Limit / Cadangan OS** | **`6.784 MB` / `~1.4 GB`** | Cadangan cukup untuk kernel Linux, Nginx/Caddy, & monitoring |
+
+> [!WARNING]
+> **Pemicu Wajib Pisah Server (sebelum Sprint 4 / Traffic Scale):** Pindahkan `postgres-postgis` dan/atau `meilisearch` ke server/managed service terpisah jika salah satu tercapai: **RAM rata-rata > 75% selama 3 hari**, **CPU sustained > 70%**, atau jumlah listing aktif melewati **50.000 SKU/iklan**.
+
+**Pemisahan Bucket Cloudflare R2:**
+- `tokopon-public-media`: foto produk, iklan C2C, banner (format WebP terkompresi via CDN).
+- `tokopon-private-kyc`: foto KTP, selfie KYC, NPWP/NIB, foto layar `*#06#`, dan bukti video unboxing dispute (**wajib private**, akses hanya lewat *signed URL* sementara khusus Admin KYC/Mediator).
+
+### 1.3 Struktur Modular Monolith (`tokopon-core`)
+
+Pendekatan **Modular Monolith** menjaga kecepatan *development* sekaligus menjaga batas domain tetap bersih agar mudah dipecah jika skala melonjak:
 
 ```text
 app/Modules/
@@ -79,7 +153,7 @@ app/Modules/
 
 ---
 
-## 2. Skema Database PostgreSQL 16 + PostGIS (DDL & ERD)
+## 2. Skema Database PostgreSQL 16 + PostGIS
 
 > **Konvensi Global:**
 > - Primary Key memakai `UUID` (`gen_random_uuid()`) agar aman dari enumerasi ID publik/IDOR.
@@ -91,31 +165,37 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS postgis;
 ```
 
-### 2.0 Diagram Relasi Domain (Ringkasan ERD)
+### 2.0 Diagram Relasi Domain (ERD)
 
-```text
-users 1---0..1 seller_profiles 1---* seller_kyc_verifications
-                     |
-                     +---1 seller_wallets 1---* ledger_entries *---1 ledger_transactions
-                     +---* payout_requests
-                     +---* listings *---1 categories 1---* category_attribute_schemas
-                               |
-                               +---* listing_variants
-                               +---* listing_media
-                               +---* listing_offers
-                               +---0..1 o2o_branch_inspections
-                               +---* chat_rooms 1---* chat_messages
+```mermaid
+erDiagram
+    users ||--o| seller_profiles : "has profile"
+    seller_profiles ||--o{ seller_kyc_verifications : "submits"
+    seller_profiles ||--|| seller_wallets : "owns"
+    seller_wallets ||--o{ ledger_entries : "records"
+    ledger_transactions ||--o{ ledger_entries : "groups"
+    seller_profiles ||--o{ payout_requests : "requests"
 
-checkout_sessions 1---* seller_orders 1---* seller_order_items
-                              |
-                              +---0..1 order_shipments
-                              +---0..1 order_disputes
-                              +---* stock_reservations
+    categories ||--o{ category_attribute_schemas : "defines"
+    categories ||--o{ listings : "classifies"
+    seller_profiles ||--o{ listings : "publishes"
+    listings ||--o{ listing_variants : "has"
+    listings ||--o{ listing_media : "displays"
+    listings ||--o{ listing_offers : "receives"
+    listings ||--o| o2o_branch_inspections : "verified by"
+    listings ||--o{ chat_rooms : "discussed in"
+    chat_rooms ||--o{ chat_messages : "contains"
+
+    checkout_sessions ||--o{ seller_orders : "splits into"
+    seller_orders ||--o{ seller_order_items : "contains"
+    seller_orders ||--o| order_shipments : "ships via"
+    seller_orders ||--o| order_disputes : "disputed by"
+    seller_orders ||--o{ stock_reservations : "locks"
 ```
 
 ---
 
-### 2.1 Domain Identity, Seller Tiers & Private KYC
+### 2.1 Identity, Seller Tiers & Private KYC
 
 ```sql
 CREATE TABLE users (
@@ -196,7 +276,7 @@ CREATE UNIQUE INDEX uq_active_kyc_nik_hash
 
 ---
 
-### 2.2 Dynamic Category & `JSONB` Attribute Schema Engine
+### 2.2 Dynamic Category & `JSONB` Attribute Schema
 
 ```sql
 CREATE TABLE categories (
@@ -261,7 +341,7 @@ CREATE INDEX idx_ref_device_brand_model ON reference_device_models (brand, model
 
 ---
 
-### 2.3 Unified Listings (1P Official, 3P Vendor & C2C OLX)
+### 2.3 Unified Listings (1P, 3P & C2C)
 
 ```sql
 CREATE TABLE listings (
@@ -465,7 +545,9 @@ CREATE TABLE order_shipments (
 
 ### 2.5 Immutable Double-Entry Escrow & Wallet Ledger
 
-> **Aturan Keras Finance:** Saldo di `seller_wallets` **tidak pernah diubah manual** tanpa pasangan debit/kredit di `ledger_entries` dalam satu transaksi DB (`SELECT ... FOR UPDATE`).
+> **Aturan Keras Finance:**
+> 1. Saldo di `seller_wallets` **tidak pernah diubah manual** tanpa pasangan debit/kredit di `ledger_entries` dalam satu transaksi DB (`SELECT ... FOR UPDATE`).
+> 2. **Invarian Wajib:** Untuk setiap `ledger_tx_id`, **`SUM(DEBIT) == SUM(CREDIT)`** (wajib divalidasi di service layer dan diaudit via cron rekonsiliasi harian).
 
 ```sql
 CREATE TABLE seller_wallets (
@@ -481,10 +563,11 @@ CREATE TABLE seller_wallets (
 CREATE TABLE ledger_transactions (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     idempotency_key     VARCHAR(120) NOT NULL UNIQUE,
-    reference_type      VARCHAR(40) NOT NULL, -- CHECKOUT_SESSION | SELLER_ORDER | PAYOUT | AD_BOOST
+    reference_type      VARCHAR(40) NOT NULL, -- CHECKOUT_SESSION | SELLER_ORDER | PAYOUT | AD_BOOST | DISPUTE
     reference_id        UUID NOT NULL,
     tx_type             VARCHAR(40) NOT NULL,
-                        -- ESCROW_HOLD | RELEASE_WITH_FEE | REFUND_BUYER | PAYOUT_LOCK | PAYOUT_SETTLED
+                        -- ESCROW_HOLD | PG_FEE_RECORD | RELEASE_WITH_FEE | PARTIAL_REFUND
+                        -- | REFUND_BUYER | PAYOUT_LOCK | PAYOUT_SETTLED
     description         TEXT,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -494,7 +577,8 @@ CREATE TABLE ledger_entries (
     ledger_tx_id        UUID NOT NULL REFERENCES ledger_transactions(id) ON DELETE RESTRICT,
     account_type        VARCHAR(40) NOT NULL,
                         -- SYSTEM_PG_CLEARING | SELLER_ESCROW | SELLER_AVAILABLE
-                        -- | SELLER_PENDING_PAYOUT | PLATFORM_REVENUE_FEE | SYSTEM_REFUND_CLEARING
+                        -- | SELLER_PENDING_PAYOUT | PLATFORM_REVENUE_FEE
+                        -- | PLATFORM_PG_EXPENSE | PLATFORM_BANK_FEE_EXPENSE | SYSTEM_REFUND_CLEARING
     seller_profile_id   UUID REFERENCES seller_profiles(id) ON DELETE RESTRICT,
     direction           VARCHAR(6) NOT NULL CHECK (direction IN ('DEBIT', 'CREDIT')),
     amount              BIGINT NOT NULL CHECK (amount > 0),
@@ -521,7 +605,7 @@ CREATE TABLE payout_requests (
 );
 ```
 
-#### Contoh Jurnal Double-Entry (Transaksi HP Vendor 3P Harga Rp 5.000.000, Komisi 2% = Rp 100.000)
+#### Skenario A — Transaksi 3P Normal (Harga Rp 5.000.000 · Komisi 2% = Rp 100.000)
 
 | Kejadian | Account | Direction | Nominal |
 | :--- | :--- | :---: | ---: |
@@ -534,6 +618,32 @@ CREATE TABLE payout_requests (
 | | `SELLER_PENDING_PAYOUT` | CREDIT | Rp 4.900.000 |
 | 4. Webhook disbursement sukses | `SELLER_PENDING_PAYOUT` | DEBIT | Rp 4.900.000 |
 | | `SYSTEM_PG_CLEARING` | CREDIT | Rp 4.900.000 |
+
+#### Skenario B — Biaya Payment Gateway (MDR Xendit) & Transfer Bank
+
+Contoh: MDR VA Xendit Rp 4.440 (termasuk PPN) & biaya transfer disbursement Rp 2.500 (ditanggung platform):
+
+| Kejadian | Account | Direction | Nominal |
+| :--- | :--- | :---: | ---: |
+| 1. Potongan MDR dari Xendit settlement | `PLATFORM_PG_EXPENSE` | DEBIT | Rp 4.440 |
+| | `SYSTEM_PG_CLEARING` | CREDIT | Rp 4.440 |
+| 2. Potongan biaya disbursement bank | `PLATFORM_BANK_FEE_EXPENSE` | DEBIT | Rp 2.500 |
+| | `SYSTEM_PG_CLEARING` | CREDIT | Rp 2.500 |
+
+*(Jika biaya transfer dibebankan ke seller via `payout_requests.transfer_fee`, pisahkan debit `SELLER_AVAILABLE` untuk `net_amount` + `transfer_fee`, dan kredit `PLATFORM_REVENUE_FEE` / `SYSTEM_PG_CLEARING` sebesar `transfer_fee`.)*
+
+#### Skenario C — Mediasi Dispute: Partial Refund
+
+Contoh: Order 3P Rp 5.000.000 diputuskan mediator: **Refund ke pembeli Rp 1.500.000**, sisanya **Rp 3.500.000 diteruskan ke seller** dengan komisi proporsional 2% (Rp 70.000):
+
+| Kejadian | Account | Direction | Nominal |
+| :--- | :--- | :---: | ---: |
+| Resolusi `PARTIAL_REFUND` | `SELLER_ESCROW` | DEBIT | Rp 5.000.000 |
+| | `SYSTEM_REFUND_CLEARING` | CREDIT | Rp 1.500.000 |
+| | `PLATFORM_REVENUE_FEE` | CREDIT | Rp 70.000 |
+| | `SELLER_AVAILABLE` | CREDIT | Rp 3.430.000 |
+
+*(Catatan: Ongkos kirim yang sudah hangus karena kurir telah mengantar tetap dicatat terpisah bila tidak termasuk objek refund.)*
 
 ---
 
@@ -589,7 +699,7 @@ CREATE TABLE o2o_branch_inspections (
     booking_code        VARCHAR(24) NOT NULL UNIQUE,
     listing_id          UUID NOT NULL REFERENCES listings(id) ON DELETE RESTRICT,
     seller_order_id     UUID REFERENCES seller_orders(id) ON DELETE SET NULL,
-    branch_code         VARCHAR(32) NOT NULL, -- referensi Branch di ZEDPOS
+    branch_code         VARCHAR(32) NOT NULL, -- referensi Branch/Warehouse di ZEDPOS (contoh: WH-12)
     scheduled_at        TIMESTAMPTZ NOT NULL,
     service_fee         BIGINT NOT NULL DEFAULT 50000,
     fee_status          VARCHAR(16) NOT NULL DEFAULT 'UNPAID', -- UNPAID | PAID
@@ -625,7 +735,7 @@ CREATE TABLE order_disputes (
 
 ---
 
-### 2.7 Dynamic Policy Engine, SDUI, Moderation & Monetization
+### 2.7 Dynamic Policy Engine, SDUI, Moderation & UGC
 
 ```sql
 -- Aturan bisnis dinamis per kategori & tier seller (tanpa hardcode di aplikasi)
@@ -813,36 +923,102 @@ CREATE TABLE user_blocks (
 
 ## 4. Kontrak Integrasi `ZEDPOS` ↔ `Tokopon Core` (Bridge API)
 
-### 4.1 Autentikasi & Keamanan Wajib
+### 4.1 Autentikasi HMAC-SHA256, Header & Kode Error
+
 Setiap request antar-server (`ZEDPOS` ↔ `Tokopon Core`) wajib menyertakan:
-- `X-Tokopon-Key-Id`: identitas secret (memudahkan rotasi key tanpa downtime).
-- `X-Tokopon-Timestamp`: Unix epoch detik (tolak jika selisih `> 300` detik — anti *replay attack*).
-- `X-Tokopon-Idempotency-Key`: UUID unik per mutasi order/jurnal (mencegah duplikasi order & saldo).
-- `X-Tokopon-Signature`: `hex(hmac_sha256(secret, timestamp + "." + UPPER(method) + "." + path_with_query + "." + raw_body))`.
+- `X-Tokopon-Key-Id`: identitas secret (mendukung rotasi `primary` + `secondary` tanpa downtime).
+- `X-Tokopon-Timestamp`: Unix epoch detik (ditolak jika selisih `> 300` detik — anti *replay attack*).
+- `X-Tokopon-Idempotency-Key`: UUID unik per mutasi (`POST/PUT/PATCH/DELETE`, maks 120 karakter).
+- `X-Tokopon-Signature`:
+  ```text
+  hex(hmac_sha256(secret, timestamp + "." + UPPER(method) + "." + path_with_query + "." + raw_body))
+  ```
 
-### 4.2 Daftar Endpoint Kontrak
+| HTTP Status | Kode Error | Arti |
+| :---: | :--- | :--- |
+| `401` | `BRIDGE_TIMESTAMP_EXPIRED` / `BRIDGE_UNKNOWN_KEY_ID` / `BRIDGE_SIGNATURE_MISSING` / `BRIDGE_INVALID_SIGNATURE` | Autentikasi HMAC gagal / replay ditolak |
+| `404` | `BRIDGE_ORDER_NOT_FOUND` | Pesanan 1P bridge tidak ditemukan |
+| `409` | `BRIDGE_FEE_SUMMARY_DATE_CONFLICT` | Tanggal rekap fee sudah tercatat dengan `idempotency_key` berbeda (mencegah *silent ignore* saat revisi) |
+| `422` | `BRIDGE_IDEMPOTENCY_REQUIRED` / `BRIDGE_AMOUNT_MISMATCH` / `BRIDGE_PICKUP_WAREHOUSE_INVALID` / `BRIDGE_DELIVERY_WAREHOUSE_MISSING` / `BRIDGE_ORDER_REJECTED` | Validasi bisnis/stok/aritmetika gagal |
+| `503` | `BRIDGE_DISABLED` / `BRIDGE_UNCONFIGURED` | Bridge dimatikan atau secret belum dikonfigurasi (*fail-closed*) |
 
-| Arah | Method & Path | Sumber di `ZEDPOS` | Tujuan |
-| :--- | :--- | :--- | :--- |
-| `Tokopon → ZEDPOS` | `GET /api/v1/bridge/catalog/products?updated_since=...` | `ProductAccurate` + ATP Online | Sync katalog barang baru 1P, harga, foto WebP, dan stok ATP |
-| `Tokopon → ZEDPOS` | `GET /api/v1/bridge/catalog/second-units?updated_since=...` | `ProductSerialNumber` + `DeviceInspection` | Sync unit second per-IMEI + Digital Device Passport 22 titik |
-| `Tokopon → ZEDPOS` | `GET /api/v1/bridge/buyback/reference-models` | `BuybackDevice` + `BuybackTier` | Sync rentang harga wajar C2C & tombol *"Jual Instan"* |
-| `Tokopon → ZEDPOS` | `POST /api/v1/bridge/orders/1p` | `MobileOrderService` | Push pesanan `OFFICIAL_1P` yang **sudah lunas** untuk fulfillment gudang & Accurate SO |
-| `Tokopon → ZEDPOS` | `POST /api/v1/bridge/finance/daily-fee-summary` | Endpoint Accurate Jurnal Baru | Catat ringkasan harian **pendapatan komisi 3P, biaya layanan & paket sundul iklan** (bukan omzet pokok seller) |
-| `ZEDPOS → Tokopon` | `POST /webhooks/zedpos/inventory` | Observer stok / harga | Push delta stok/harga real-time & update status resi pengiriman 1P |
-| `ZEDPOS → Tokopon` | `POST /webhooks/zedpos/inspection-completed` | `DeviceInspection` | Push hasil cek QC cabang untuk mengaktifkan badge `qc_verified` pada listing C2C O2O |
+### 4.2 Daftar Lengkap Endpoint & Webhook
 
-**Contoh Payload `POST /api/v1/bridge/orders/1p`:**
+**Inbound (`Tokopon Core` → `ZEDPOS` · Throttle `240/menit` · Middleware `tokopon.bridge`):**
+
+| Method & Path | Sumber di `ZEDPOS` | Tujuan | Status |
+| :--- | :--- | :--- | :---: |
+| `GET /api/v1/bridge/health` | `BusinessUnit` + `OnlineStockService` | Healthcheck & daftar Business Unit aktif | ✅ Sprint 1 |
+| `GET /api/v1/bridge/branches` | `BusinessUnit` + `Warehouse` | Daftar cabang/gudang online untuk Pick-Up & O2O QC | ✅ Sprint 1 |
+| `GET /api/v1/bridge/catalog/products?updated_since=...&in_stock_only=...` | `ProductAccurate` + ATP Online | Sync katalog barang baru 1P, harga, foto, & stok ATP (filter SQL `in_stock_only` akurat) | ✅ Sprint 1 |
+| `GET /api/v1/bridge/catalog/second-units?updated_since=...` | `ProductSerialNumber` + `DeviceInspection` | Sync unit second per-IMEI + Digital Device Passport 22 titik (`imei_hash` + `imei_last4` saja) | ✅ Sprint 1 |
+| `GET /api/v1/bridge/buyback/reference-models` | `ProductAccurate` + `BuybackDevice` + `BuybackTier` | Sync rentang harga wajar C2C & tombol *"Jual Instan"* | ✅ Sprint 1 |
+| `POST /api/v1/bridge/orders/1p` | `MarketplaceBridgeOrderController` | Push pesanan `OFFICIAL_1P` **lunas** secara idempotent, lock stok/SN atomik (termasuk multi-qty second), masuk antrian `MOBILE_APP`, auto-SO Accurate | ✅ Sprint 1 |
+| `GET /api/v1/bridge/orders/1p/{identifier}` | `TokoponBridgeOrderLink` | Cek status fulfillment, nomor SO Accurate, resi, & SN (`serial_numbers` hanya terbuka saat `COMPLETED`) | ✅ Sprint 1 |
+| `POST /api/v1/bridge/finance/daily-fee-summary` | `tokopon_bridge_fee_summaries` | Rekap harian pendapatan komisi 3P, biaya layanan, ad boost, & jasa QC O2O (**terpisah** dari tabel `orders`; `409` jika tanggal bentrok beda key) | ✅ Sprint 1 |
+| `POST /api/v1/bridge/inspections/bookings` | Antrian `DeviceInspection` cabang | Terima booking janjian **O2O Branch QC** dari Tokopon Core agar langsung masuk daftar kerja teknisi cabang | 🔜 Sprint 3 |
+
+**Outbound Webhook (`ZEDPOS` → `Tokopon Core` · Async Queue `SendTokoponBridgeWebhookJob`, `5x retry` backoff `[10,30,60,180,300]` dtk):**
+
+| Target Path di `Tokopon Core` | Pemicu di `ZEDPOS` | Payload Utama | Status |
+| :--- | :--- | :--- | :---: |
+| `POST /webhooks/zedpos/inventory` (`inventory.delta`) | `WarehouseStockObserver` (`saved`/`deleted` `ProductAccurate`) | Delta stok per gudang (`external_product_id`, `branch_code`, `stock`, `deleted`) | ✅ Sprint 1 |
+| `POST /webhooks/zedpos/inventory` (`order.1p.fulfilled`) | `MobileOrderService::fulfillOrder()` | Status order, resi pengiriman, `accurate_so_number`, `imei_hashes`, `serial_numbers` (hanya saat `COMPLETED`) | ✅ Sprint 1 |
+| `POST /webhooks/zedpos/inspection-completed` (`inspection.completed`) | `DeviceInspectionObserver` (`saved` dengan IMEI terisi) | `zedpos_inspection_id`, `imei_hash`, `imei_last4`, skor lulus/gagal, catatan inspektor | ✅ Sprint 1 |
+
+### 4.3 Sequence Diagram Alur Order 1P & O2O Branch QC
+
+```mermaid
+sequenceDiagram
+    actor Buyer as Pembeli (tokopon-mobile)
+    participant Core as tokopon-core
+    participant Q as Horizon Queue
+    participant ZP as ZEDPOS (Bridge API)
+    participant Tech as Admin Gudang / Teknisi
+    participant AC as Accurate ERP
+
+    Note over Buyer,AC: Alur 1 — Pesanan 1P Lunas & Fulfillment Async
+    Buyer->>Core: Checkout & Bayar Lunas (Xendit)
+    Core->>ZP: POST /api/v1/bridge/orders/1p (HMAC + Idempotency-Key)
+    ZP->>ZP: Lock stok / SN atomik + simpan TokoponBridgeOrderLink
+    ZP-->>AC: SyncSalesOrderToAccurateJob (Sales Order)
+    ZP-->>Core: 201 Created (zedpos_order_number, masked IMEI)
+    Tech->>ZP: Proses Fulfill + Input Resi & SN Aktual
+    ZP-->>AC: SyncOrderToAccurateJob (SI + SR)
+    ZP->>Q: Dispatch SendTokoponBridgeWebhookJob (5x backoff)
+    Q->>Core: POST /webhooks/zedpos/inventory (order.1p.fulfilled)
+
+    Note over Buyer,AC: Alur 2 — O2O Branch QC 22 Titik (Sprint 3)
+    Buyer->>Core: Booking Janjian QC di Cabang
+    Core->>ZP: POST /api/v1/bridge/inspections/bookings
+    Tech->>ZP: Input Hasil DeviceInspection 22 Titik
+    ZP->>Q: Dispatch SendTokoponBridgeWebhookJob
+    Q->>Core: POST /webhooks/zedpos/inspection-completed
+    Core->>Core: Aktifkan badge qc_verified pada listing C2C
+```
+
+### 4.4 Contoh Payload `POST /api/v1/bridge/orders/1p`
+
 ```json
 {
   "idempotency_key": "tp-order-9b2d3c44",
   "seller_order_id": "9b2d3c44-84b7-4e11-a210-1a2b3c4d5e6f",
-  "order_number": "TP-1P-20261226-0001",
+  "order_number": "TP-1P-20261228-0001",
   "business_unit_ref": "BU-1",
   "fulfillment_type": "DELIVERY",
-  "customer": { "name": "Ahmad", "phone": "0812xxxx", "email": "ahmad@example.com" },
-  "shipping_address": { "address": "Jl. A. Yani Km 33", "city": "Banjarbaru", "postal_code": "70714" },
-  "paid_at": "2026-12-26T09:15:00+08:00",
+  "pickup_warehouse_id": null,
+  "pickup_branch_code": null,
+  "customer": {
+    "name": "Ahmad",
+    "phone": "0812xxxx",
+    "email": "ahmad@example.com"
+  },
+  "shipping_address": {
+    "address": "Jl. A. Yani Km 33",
+    "city": "Banjarbaru",
+    "postal_code": "70714"
+  },
+  "paid_at": "2026-12-28T09:15:00+08:00",
   "payment_ref": "xnd_inv_123456",
   "items": [
     {
@@ -854,9 +1030,30 @@ Setiap request antar-server (`ZEDPOS` ↔ `Tokopon Core`) wajib menyertakan:
     }
   ],
   "shipping_cost": 35000,
-  "grand_total": 12034000
+  "seller_discount": 0,
+  "grand_total": 12034000,
+  "notes": "Packing kayu tambahan"
 }
 ```
+
+> **Catatan `POST /api/v1/bridge/finance/daily-fee-summary`:** Gunakan `idempotency_key` yang sama saat *retry* jaringan (balasan `200 idempotent_replay: true`). Jika mengirim revisi untuk tanggal yang sama dengan `idempotency_key` berbeda, server akan menolak dengan **`409 BRIDGE_FEE_SUMMARY_DATE_CONFLICT`** agar tidak terjadi *silent ignore*.
+
+### 4.5 Checklist Konfigurasi `.env` Bridge
+
+Di server `tokopon-zed-offline`:
+```env
+TOKOPON_BRIDGE_ENABLED=true
+TOKOPON_BRIDGE_KEY_ID=zedpos-primary
+TOKOPON_BRIDGE_SECRET=isi-random-64-hex
+TOKOPON_BRIDGE_SECONDARY_KEY_ID=
+TOKOPON_BRIDGE_SECONDARY_SECRET=
+TOKOPON_BRIDGE_IMEI_PEPPER=isi-random-pepper-berbeda-dari-secret
+TOKOPON_BRIDGE_TIMESTAMP_TOLERANCE=300
+TOKOPON_CORE_WEBHOOK_URL=https://api.tokopon.id
+TOKOPON_BRIDGE_WEBHOOK_TIMEOUT=15
+```
+
+> Pastikan **queue worker** di `tokopon-zed-offline` aktif agar `SendTokoponBridgeWebhookJob`, `SyncSalesOrderToAccurateJob`, dan `SyncOrderToAccurateJob` langsung diproses.
 
 ---
 
@@ -927,15 +1124,27 @@ Sinkronisasi ke Meilisearch dijalankan secara *async* via Redis Queue setiap kal
   - Nonaktifkan metode bayar Kartu Kredit & Paylater untuk tier `INDIVIDUAL_C2C` / `INDIVIDUAL_C2C_KYC`.
   - Deteksi kesamaan `device_fingerprint`, IP, dan `nik_hash` antara buyer dan seller.
   - Wajibkan **video unboxing tanpa jeda** untuk membuka `order_disputes` kerusakan/ketidaksesuaian barang.
-- [ ] **Pemisahan Akuntansi ERP:** Pesanan 3P/C2C **tidak pernah** dikirim sebagai Sales Order/Invoice penuh ke Accurate — hanya rekap pendapatan komisi, biaya layanan, dan pembelian paket *boost* iklan.
+- [ ] **Pemisahan Akuntansi ERP:** Pesanan 3P/C2C **tidak pernah** dikirim sebagai Sales Order/Invoice penuh ke Accurate — hanya rekap pendapatan komisi, biaya layanan, jasa QC O2O, dan pembelian paket *boost* iklan.
 
 ---
 
-## 7. Urutan Eksekusi Sprint 1–4 (Transisi ke Opsi 2 & Opsi 3)
+## 7. Roadmap Sprint 1–4 & Strategi Eksekusi
 
-| Sprint | Target | Output Konkret |
-| :--- | :--- | :--- |
-| **Sprint 1** *(Opsi 2 — Repo `tokopon-zed-offline`)* | Bangun `BridgeApi` 1P | Endpoint `/api/v1/bridge/*` ber-HMAC untuk katalog, unit second + QC Passport, referensi `BuybackDevice`, dan penerima order 1P lunas. |
-| **Sprint 2** *(Opsi 3 — Repo `tokopon-core`)* | Bootstrap Ekosistem Baru | `docker-compose.yml` (Postgres PostGIS + Redis + Meilisearch), migrasi seluruh DDL Bagian 2, Auth OTP/Google/Apple, dan SDUI + Policy Engine. |
-| **Sprint 3** *(App v1: 1P + C2C OLX)* | Akuisisi Trafik & Supply | Tarik katalog 1P Syihab/GSK lewat Bridge, fitur posting iklan C2C dinamis `JSONB`, Meilisearch Geo, Chat P2P + Offer Card, O2O Janjian QC Cabang, & Moderasi UGC. |
-| **Sprint 4** *(3P Vendor + Escrow + Monetisasi)* | Skala Marketplace Penuh | Web Seller Center, Multi-Seller Split Checkout, Biteship multi-asal, Xendit Split/Escrow + Immutable Ledger, 3-Way Dispute, dan Paket Sundul Iklan. |
+| Sprint | Status | Target | Output Konkret |
+| :--- | :---: | :--- | :--- |
+| **Sprint 1** *(`tokopon-zed-offline`)* | ✅ **Selesai** | `BridgeApi` 1P & Hardening | 8 endpoint `/api/v1/bridge/*` ber-HMAC, rotasi key, masking IMEI, lock stok/SN atomik (termasuk multi-qty second), paginasi SQL `in_stock_only`, `SendTokoponBridgeWebhookJob` (5x backoff), trigger observer stok & QC, dan rekap fee harian (`409` conflict guard). |
+| **Sprint 2** *(`tokopon-core`)* | 🔜 **Berikutnya** | Bootstrap Ekosistem Baru + Legal Track | `docker-compose.yml` dengan `mem_limit` (Postgres PostGIS + Redis + Meilisearch), migrasi seluruh DDL Bagian 2, Auth OTP/Google/Apple, SDUI + Policy Engine. **Paralel:** mulai pengajuan **KYB Xendit XenPlatform** (lead time 2–6 minggu) sejak minggu pertama! |
+| **Sprint 3** *(App v1: 1P + C2C OLX)* | ⏳ Terencana | Akuisisi Trafik & Supply | Fokus `tokopon-core` + `tokopon-mobile` (storefront web tetap pakai `syihabstore-web`). Tarik katalog 1P via Bridge, posting iklan C2C dinamis `JSONB`, Meilisearch Geo, Chat P2P + Offer Card, endpoint `POST /api/v1/bridge/inspections/bookings` untuk O2O Branch QC, & Moderasi UGC. |
+| **Sprint 4** *(3P Vendor + Escrow + Monetisasi)* | ⏳ Terencana | Skala Marketplace Penuh | Web Seller Center, Multi-Seller Split Checkout, Biteship multi-asal, Xendit Split/Escrow + Immutable Double-Entry Ledger (termasuk MDR & Partial Refund), 3-Way Dispute, Paket Sundul Iklan, dan evaluasi pisah server DB/Meilisearch. |
+
+---
+
+## 8. Catatan Perubahan (Changelog)
+
+- **v1.1 (2026-12-28):**
+  - Menambahkan **Ringkasan Eksekutif**, **Daftar Isi**, diagram **Mermaid** (`flowchart`, `erDiagram`, `sequenceDiagram`), tabel **Budget RAM Docker Compose**, dan **Checklist `.env` Bridge**.
+  - Menyelaraskan Bagian 4 dengan implementasi aktual Sprint 1 (`GET /health`, `GET /branches`, `GET /orders/1p/{identifier}`, `pickup_warehouse_id`/`pickup_branch_code`/`seller_discount`, `409 BRIDGE_FEE_SUMMARY_DATE_CONFLICT`, dan pengiriman webhook async `SendTokoponBridgeWebhookJob`).
+  - Menambahkan kontrak rencana **`POST /api/v1/bridge/inspections/bookings`** untuk booking antrian O2O Branch QC (Sprint 3).
+  - Melengkapi Bagian 2.5 dengan contoh jurnal **MDR Payment Gateway / Biaya Transfer Bank** serta **Partial Refund Dispute**, dan menambahkan invarian `SUM(DEBIT) == SUM(CREDIT)`.
+  - Memperbarui Roadmap Sprint 1–4 dengan status **Sprint 1 Selesai**, paralel track **KYB Xendit XenPlatform (2–6 minggu)**, dan strategi fokus repo Fase 1.
+- **v1.0:** Draft awal arsitektur dan ERD *Tokopon Super-Commerce Ecosystem*.

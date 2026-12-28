@@ -200,6 +200,32 @@ class MarketplaceBridgeCatalogController extends Controller
             $query->where('updated_at', '>=', $updatedSince);
         }
 
+        if ($inStockOnly) {
+            $allOnlineWhIds = array_values(array_unique(array_merge($deliveryWhIds, $pickupWhIds)));
+            if (empty($allOnlineWhIds)) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $whPlaceholders = implode(',', array_fill(0, count($allOnlineWhIds), '?'));
+                $nowSql = now()->toDateTimeString();
+                $variantTypes = [
+                    ProductAccurate::class,
+                    'App\\Models\\ProductAccurate',
+                    'ProductAccurate',
+                ];
+
+                $query->where(function (Builder $stockQ) use ($allOnlineWhIds, $whPlaceholders, $nowSql, $variantTypes) {
+                    $stockQ->whereRaw(
+                        "COALESCE((SELECT SUM(ws.stock) FROM warehouse_stocks ws WHERE ws.variant_id = product_accurates.id AND ws.variant_type IN (?, ?, ?) AND ws.warehouse_id IN ({$whPlaceholders})), 0) > " .
+                        "COALESCE((SELECT SUM(osr.qty) FROM online_stock_reservations osr WHERE osr.product_accurate_id = product_accurates.id AND osr.status = 'ACTIVE' AND (osr.expires_at IS NULL OR osr.expires_at > ?)), 0)",
+                        array_merge($variantTypes, $allOnlineWhIds, [$nowSql])
+                    )->orWhereRaw(
+                        "EXISTS (SELECT 1 FROM product_serial_numbers psn WHERE psn.product_accurate_id = product_accurates.id AND psn.status = 'Available' AND psn.sell_price IS NOT NULL AND psn.sell_price > 0 AND psn.warehouse_id IN ({$whPlaceholders}) AND NOT EXISTS (SELECT 1 FROM online_stock_reservations osr2 WHERE osr2.product_serial_number_id = psn.id AND osr2.status = 'ACTIVE' AND (osr2.expires_at IS NULL OR osr2.expires_at > ?)))",
+                        array_merge($allOnlineWhIds, [$nowSql])
+                    );
+                });
+            }
+        }
+
         if ($condition === 'second') {
             $secondBuIds = BusinessUnit::whereIn('id', $targetBuIds)
                 ->where(function (Builder $q) {

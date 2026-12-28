@@ -16,6 +16,7 @@ use App\Models\TokoponBridgeOrderLink;
 use App\Models\User;
 use App\Models\UserProfile;
 use App\Models\Warehouse;
+use App\Models\WarehouseStock;
 use App\Services\OnlineStockService;
 use App\Services\SecondUnitShowcaseService;
 use App\Services\SettingService;
@@ -231,11 +232,10 @@ class MarketplaceBridgeOrderController extends Controller
 
                     $product = ProductAccurate::with('businessUnit')->findOrFail($productId);
                     $isSecondSerialized = $this->secondUnitService->isSecondProduct($product) && (bool) $product->has_sn;
-                    $breakdown = $this->onlineStockService->getProductStockBreakdown($product, refreshLiveFromAccurate: false);
 
                     $selectedSnModel = null;
-                    $reservationWarehouseId = null;
                     $cleanSns = [];
+                    $itemReservations = [];
 
                     if ($requestedUnitId) {
                         if ($qty !== 1) {
@@ -277,8 +277,14 @@ class MarketplaceBridgeOrderController extends Controller
                         }
 
                         $selectedSnModel->update(['status' => 'Reserved']);
-                        $reservationWarehouseId = (int) $selectedSnModel->warehouse_id;
                         $cleanSns = [(string) $selectedSnModel->serial_number];
+                        $itemReservations[] = [
+                            'product_accurate_id' => $product->id,
+                            'business_unit_id' => $businessUnitId,
+                            'warehouse_id' => (int) $selectedSnModel->warehouse_id,
+                            'product_serial_number_id' => $selectedSnModel->id,
+                            'qty' => 1,
+                        ];
                     } elseif ($isSecondSerialized) {
                         $targetWhIds = $fulfillmentType === 'PICK_UP'
                             ? ($pickupWarehouse ? [(int) $pickupWarehouse->id] : [])
@@ -314,15 +320,50 @@ class MarketplaceBridgeOrderController extends Controller
                             throw new Exception("Stok unit siap jual '{$product->name}' tidak mencukupi (tersedia: {$eligibleSns->count()}, diminta: {$qty}).");
                         }
 
-                        if ($qty === 1) {
-                            $selectedSnModel = $eligibleSns->first();
-                            $selectedSnModel->update(['status' => 'Reserved']);
-                            $reservationWarehouseId = (int) $selectedSnModel->warehouse_id;
-                            $cleanSns = [(string) $selectedSnModel->serial_number];
-                        } else {
-                            $reservationWarehouseId = $fulfillmentType === 'PICK_UP' ? (int) $pickupWarehouse->id : null;
+                        // Kunci seluruh SN yang dialokasikan (termasuk qty > 1) agar tidak muncul AVAILABLE di feed
+                        $selectedSns = $eligibleSns->take($qty);
+                        foreach ($selectedSns as $snModel) {
+                            $snModel->update(['status' => 'Reserved']);
+                            $cleanSns[] = (string) $snModel->serial_number;
+                            $itemReservations[] = [
+                                'product_accurate_id' => $product->id,
+                                'business_unit_id' => $businessUnitId,
+                                'warehouse_id' => (int) $snModel->warehouse_id,
+                                'product_serial_number_id' => $snModel->id,
+                                'qty' => 1,
+                            ];
                         }
                     } else {
+                        // Kunci baris produk, stok gudang terkait, dan reservasi aktif untuk mencegah oversell saat konkurensi tinggi
+                        ProductAccurate::whereKey($product->id)->lockForUpdate()->first();
+
+                        $lockWhIds = $fulfillmentType === 'PICK_UP'
+                            ? ($pickupWarehouse ? [(int) $pickupWarehouse->id] : [])
+                            : $deliveryOnlineWarehouseIds;
+
+                        if (!empty($lockWhIds)) {
+                            WarehouseStock::query()
+                                ->where('variant_id', $product->id)
+                                ->whereIn('variant_type', [
+                                    ProductAccurate::class,
+                                    'App\\Models\\ProductAccurate',
+                                    'ProductAccurate',
+                                ])
+                                ->whereIn('warehouse_id', $lockWhIds)
+                                ->orderBy('id')
+                                ->lockForUpdate()
+                                ->get();
+                        }
+
+                        OnlineStockReservation::query()
+                            ->active()
+                            ->where('product_accurate_id', $product->id)
+                            ->orderBy('id')
+                            ->lockForUpdate()
+                            ->get();
+
+                        $breakdown = $this->onlineStockService->getProductStockBreakdown($product, refreshLiveFromAccurate: false);
+
                         if ($fulfillmentType === 'PICK_UP') {
                             $whStock = (int) ($breakdown['per_warehouse_map'][$pickupWarehouse->id] ?? 0);
                             if ($whStock < $qty) {
@@ -336,6 +377,14 @@ class MarketplaceBridgeOrderController extends Controller
                             }
                             $reservationWarehouseId = null;
                         }
+
+                        $itemReservations[] = [
+                            'product_accurate_id' => $product->id,
+                            'business_unit_id' => $businessUnitId,
+                            'warehouse_id' => $reservationWarehouseId,
+                            'product_serial_number_id' => null,
+                            'qty' => $qty,
+                        ];
                     }
 
                     $orderItemsToCreate[] = [
@@ -350,13 +399,7 @@ class MarketplaceBridgeOrderController extends Controller
                         'serial_number' => !empty($cleanSns) ? implode(', ', $cleanSns) : null,
                     ];
 
-                    $reservationsToCreate[] = [
-                        'product_accurate_id' => $product->id,
-                        'business_unit_id' => $businessUnitId,
-                        'warehouse_id' => $reservationWarehouseId,
-                        'product_serial_number_id' => $selectedSnModel?->id,
-                        'qty' => $qty,
-                    ];
+                    $reservationsToCreate[] = $itemReservations;
                 }
 
                 $defaultSalesId = $this->settingService->get("ecommerce_sales_{$businessUnitId}", $this->settingService->get('ecommerce_default_sales_id'));
@@ -365,7 +408,7 @@ class MarketplaceBridgeOrderController extends Controller
                 $defaultHandledById = $this->settingService->get("ecommerce_handled_by_{$businessUnitId}", $this->settingService->get('ecommerce_default_handled_by_id'));
 
                 $initialWarehouseId = $pickupWarehouse?->id
-                    ?? ($reservationsToCreate[0]['warehouse_id'] ?? null)
+                    ?? ($reservationsToCreate[0][0]['warehouse_id'] ?? null)
                     ?? $defaultOrderWarehouse?->id;
 
                 $dateNow = now();
@@ -421,18 +464,19 @@ class MarketplaceBridgeOrderController extends Controller
                     $itemData['order_id'] = $order->id;
                     $orderItem = OrderItem::create($itemData);
 
-                    $resPayload = $reservationsToCreate[$idx];
-                    OnlineStockReservation::create([
-                        'order_id' => $order->id,
-                        'order_item_id' => $orderItem->id,
-                        'product_accurate_id' => $resPayload['product_accurate_id'],
-                        'business_unit_id' => $resPayload['business_unit_id'],
-                        'warehouse_id' => $resPayload['warehouse_id'],
-                        'product_serial_number_id' => $resPayload['product_serial_number_id'],
-                        'qty' => $resPayload['qty'],
-                        'status' => 'ACTIVE',
-                        'expires_at' => null,
-                    ]);
+                    foreach ($reservationsToCreate[$idx] as $resPayload) {
+                        OnlineStockReservation::create([
+                            'order_id' => $order->id,
+                            'order_item_id' => $orderItem->id,
+                            'product_accurate_id' => $resPayload['product_accurate_id'],
+                            'business_unit_id' => $resPayload['business_unit_id'],
+                            'warehouse_id' => $resPayload['warehouse_id'],
+                            'product_serial_number_id' => $resPayload['product_serial_number_id'],
+                            'qty' => $resPayload['qty'],
+                            'status' => 'ACTIVE',
+                            'expires_at' => null,
+                        ]);
+                    }
                 }
 
                 OrderPayment::create([
@@ -522,17 +566,29 @@ class MarketplaceBridgeOrderController extends Controller
             'breakdown' => 'nullable|array',
         ]);
 
-        $existing = TokoponBridgeFeeSummary::query()
+        $existingByKey = TokoponBridgeFeeSummary::query()
             ->where('idempotency_key', $idempotencyKey)
-            ->orWhereDate('summary_date', $validated['summary_date'])
             ->first();
 
-        if ($existing) {
+        if ($existingByKey) {
             return response()->json([
                 'success' => true,
                 'idempotent_replay' => true,
-                'data' => $this->formatFeeSummary($existing),
+                'data' => $this->formatFeeSummary($existingByKey),
             ], 200);
+        }
+
+        $existingByDate = TokoponBridgeFeeSummary::query()
+            ->whereDate('summary_date', $validated['summary_date'])
+            ->first();
+
+        if ($existingByDate) {
+            return response()->json([
+                'success' => false,
+                'code' => 'BRIDGE_FEE_SUMMARY_DATE_CONFLICT',
+                'message' => 'Rekap fee untuk tanggal tersebut sudah tercatat dengan idempotency_key berbeda.',
+                'data' => $this->formatFeeSummary($existingByDate),
+            ], 409);
         }
 
         $commission = (int) $validated['merchant_commission_total'];

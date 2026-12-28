@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\SendTokoponBridgeWebhookJob;
 use App\Jobs\SyncOrderToAccurateJob;
 use App\Jobs\SyncSalesOrderToAccurateJob;
 use App\Models\BusinessUnit;
@@ -20,6 +21,8 @@ use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Services\EcommerceCatalogExclusionService;
 use App\Services\MobileOrderService;
+use App\Services\OnlineStockService;
+use App\Services\TokoponBridgeWebhookService;
 use App\Support\TokoponBridgeSigner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -453,6 +456,17 @@ class TokoponMarketplaceBridgeTest extends TestCase
         ]);
 
         Queue::assertPushed(SyncOrderToAccurateJob::class, 1);
+        Queue::assertPushed(SendTokoponBridgeWebhookJob::class, function (SendTokoponBridgeWebhookJob $job) use ($order) {
+            return $job->type === 'order_fulfillment'
+                && (int) ($job->data['order_id'] ?? 0) === (int) $order->id;
+        });
+
+        // Jalankan job webhook yang masuk antrian untuk memverifikasi payload HTTP HMAC
+        $pushedWebhookJob = Queue::pushed(SendTokoponBridgeWebhookJob::class)
+            ->first(fn (SendTokoponBridgeWebhookJob $job) => $job->type === 'order_fulfillment');
+        $this->assertNotNull($pushedWebhookJob);
+        $pushedWebhookJob->handle(app(TokoponBridgeWebhookService::class));
+
         Http::assertSent(function ($request) use ($payload) {
             return str_contains($request->url(), '/webhooks/zedpos/inventory')
                 && $request->hasHeader('X-Tokopon-Signature')
@@ -488,7 +502,172 @@ class TokoponMarketplaceBridgeTest extends TestCase
         $feeReplay = $this->call('POST', '/api/v1/bridge/finance/daily-fee-summary', [], [], [], $this->transformHeadersToServerVars(array_merge($feeHeaders, ['CONTENT_TYPE' => 'application/json'])), $feeBody);
         $feeReplay->assertOk()->assertJsonPath('idempotent_replay', true);
 
+        // Tanggal sama dengan idempotency_key berbeda -> wajib 409 Conflict (cegah silent ignore saat revisi)
+        $conflictHeaders = $this->signedHeaders('POST', '/api/v1/bridge/finance/daily-fee-summary', $feeBody, null, null, null, 'fee-2026-12-28-rev2');
+        $feeConflict = $this->call('POST', '/api/v1/bridge/finance/daily-fee-summary', [], [], [], $this->transformHeadersToServerVars(array_merge($conflictHeaders, ['CONTENT_TYPE' => 'application/json'])), $feeBody);
+        $feeConflict->assertStatus(409)
+            ->assertJsonPath('code', 'BRIDGE_FEE_SUMMARY_DATE_CONFLICT');
+
         $this->assertSame(1, TokoponBridgeFeeSummary::count());
         $this->assertSame(1, Order::count());
+    }
+
+    public function test_in_stock_only_sql_pagination_multi_qty_second_reservation_and_expired_sn_release(): void
+    {
+        Queue::fake();
+
+        // 1. Produk non-SN stok 0 vs stok 3 -> in_stock_only=true wajib mengembalikan meta.total akurat di SQL
+        $zeroStock = ProductAccurate::create([
+            'accurate_id' => 'BRG-ZERO-1',
+            'database_source' => 'syihab',
+            'item_no' => 'SKU-ZERO',
+            'name' => 'HP BARU STOK KOSONG',
+            'brandName' => 'SAMSUNG',
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 3000000,
+            'stock' => 0,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+
+        $inStockNew = ProductAccurate::create([
+            'accurate_id' => 'BRG-INSTOCK-1',
+            'database_source' => 'syihab',
+            'item_no' => 'SKU-READY',
+            'name' => 'HP BARU READY STOK',
+            'brandName' => 'SAMSUNG',
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 4500000,
+            'stock' => 3,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+
+        WarehouseStock::create([
+            'variant_type' => ProductAccurate::class,
+            'variant_id' => $inStockNew->id,
+            'warehouse_id' => $this->syihabWarehouse->id,
+            'stock' => 3,
+        ]);
+
+        $pathInStock = '/api/v1/bridge/catalog/products?in_stock_only=true&per_page=1&business_unit_id=' . $this->syihabBu->id;
+        $inStockRes = $this->getJson($pathInStock, $this->signedHeaders('GET', $pathInStock));
+        $inStockRes->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.external_product_id', (string) $inStockNew->id);
+        $this->assertNotSame((string) $zeroStock->id, $inStockRes->json('data.0.external_product_id'));
+
+        // 2. Order 1P produk second ber-SN qty = 2 tanpa external_unit_id -> kedua SN wajib Reserved
+        $secondSku = ProductAccurate::create([
+            'accurate_id' => 'BRG-MULTI-2ND',
+            'database_source' => 'second',
+            'item_no' => 'IPH13-128-2ND-M',
+            'name' => 'IPHONE 13 128GB HP 2ND',
+            'brandName' => 'APPLE',
+            'categoryName' => 'HP SECOND',
+            'base_price' => 8000000,
+            'has_sn' => true,
+            'business_unit_id' => $this->secondBu->id,
+        ]);
+
+        $sn1 = ProductSerialNumber::create([
+            'product_accurate_id' => $secondSku->id,
+            'item_no' => $secondSku->item_no,
+            'serial_number' => '350000000000101',
+            'warehouse_id' => $this->secondWarehouse->id,
+            'business_unit_id' => $this->secondBu->id,
+            'status' => 'Available',
+            'sell_price' => 7900000,
+        ]);
+        $sn2 = ProductSerialNumber::create([
+            'product_accurate_id' => $secondSku->id,
+            'item_no' => $secondSku->item_no,
+            'serial_number' => '350000000000102',
+            'warehouse_id' => $this->secondWarehouse->id,
+            'business_unit_id' => $this->secondBu->id,
+            'status' => 'Available',
+            'sell_price' => 7900000,
+        ]);
+
+        $payload = [
+            'seller_order_id' => 'multi-qty-2nd-0001',
+            'order_number' => 'TP-1P-20261228-0002',
+            'business_unit_ref' => 'BU-' . $this->secondBu->id,
+            'fulfillment_type' => 'DELIVERY',
+            'customer' => [
+                'name' => 'Siti Aminah',
+                'phone' => '081200001111',
+                'email' => 'siti@example.com',
+            ],
+            'shipping_address' => [
+                'address' => 'Jl. Lambung Mangkurat',
+                'city' => 'Banjarmasin',
+                'postal_code' => '70111',
+            ],
+            'paid_at' => '2026-12-28T11:00:00+08:00',
+            'payment_ref' => 'xnd_inv_multi_002',
+            'items' => [
+                [
+                    'external_product_id' => (string) $secondSku->id,
+                    'external_unit_id' => null,
+                    'qty' => 2,
+                    'unit_price' => 7900000,
+                    'discount' => 0,
+                ],
+            ],
+            'shipping_cost' => 25000,
+            'seller_discount' => 0,
+            'grand_total' => 15825000,
+        ];
+
+        $rawBody = (string) json_encode($payload);
+        $headers = $this->signedHeaders('POST', '/api/v1/bridge/orders/1p', $rawBody, null, null, null, 'idem-multi-qty-2nd-0001');
+        $orderRes = $this->call('POST', '/api/v1/bridge/orders/1p', [], [], [], $this->transformHeadersToServerVars(array_merge($headers, ['CONTENT_TYPE' => 'application/json'])), $rawBody);
+        $orderRes->assertStatus(201);
+
+        $this->assertSame('Reserved', $sn1->fresh()->status);
+        $this->assertSame('Reserved', $sn2->fresh()->status);
+        $this->assertSame(
+            2,
+            OnlineStockReservation::whereIn('product_serial_number_id', [$sn1->id, $sn2->id])
+                ->where('status', 'ACTIVE')
+                ->count()
+        );
+
+        // Kedua SN tidak boleh muncul lagi di feed second-units available
+        $feedPath = '/api/v1/bridge/catalog/second-units?product_accurate_id=' . $secondSku->id;
+        $feedRes = $this->getJson($feedPath, $this->signedHeaders('GET', $feedPath));
+        $feedRes->assertOk()->assertJsonCount(0, 'data');
+
+        // 3. Expired reservation pada SN Reserved -> wajib pulih ke Available & menyentuh updated_at
+        $snExpired = ProductSerialNumber::create([
+            'product_accurate_id' => $secondSku->id,
+            'item_no' => $secondSku->item_no,
+            'serial_number' => '350000000000103',
+            'warehouse_id' => $this->secondWarehouse->id,
+            'business_unit_id' => $this->secondBu->id,
+            'status' => 'Reserved',
+            'sell_price' => 7800000,
+        ]);
+        $oldTimestamp = now()->subHours(2);
+        ProductSerialNumber::whereKey($snExpired->id)->update(['updated_at' => $oldTimestamp]);
+
+        OnlineStockReservation::create([
+            'order_id' => Order::firstOrFail()->id,
+            'product_accurate_id' => $secondSku->id,
+            'business_unit_id' => $this->secondBu->id,
+            'warehouse_id' => $this->secondWarehouse->id,
+            'product_serial_number_id' => $snExpired->id,
+            'qty' => 1,
+            'status' => 'ACTIVE',
+            'expires_at' => now()->subMinutes(5),
+        ]);
+
+        $released = app(OnlineStockService::class)->releaseExpiredReservations();
+        $this->assertSame(1, $released);
+        $snExpiredFresh = $snExpired->fresh();
+        $this->assertSame('Available', $snExpiredFresh->status);
+        $this->assertTrue($snExpiredFresh->updated_at->gt($oldTimestamp));
     }
 }

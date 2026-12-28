@@ -21,6 +21,7 @@ class AppServiceProvider extends ServiceProvider
     {
         \App\Models\ProductErzap::observe(\App\Observers\ProductErzapObserver::class);
         \App\Models\WarehouseStock::observe(\App\Observers\WarehouseStockObserver::class);
+        \App\Models\DeviceInspection::observe(\App\Observers\DeviceInspectionObserver::class);
 
         // Hapus batas waktu 60 detik bawaan Laravel HTTP Client (diperlukan untuk AI lokal VPS yang sangat lambat)
         if (method_exists(\Illuminate\Support\Facades\Http::class, 'globalTimeout')) {

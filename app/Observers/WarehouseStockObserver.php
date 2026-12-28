@@ -2,8 +2,11 @@
 
 namespace App\Observers;
 
+use App\Jobs\SendTokoponBridgeWebhookJob;
 use App\Models\ProductAccurate;
 use App\Models\WarehouseStock;
+use App\Services\TokoponBridgeWebhookService;
+use Illuminate\Support\Facades\Log;
 
 class WarehouseStockObserver
 {
@@ -14,6 +17,7 @@ class WarehouseStockObserver
     public function saved(WarehouseStock $warehouseStock): void
     {
         $this->syncProductAccurateStock($warehouseStock);
+        $this->dispatchBridgeInventoryDelta($warehouseStock, false);
     }
 
     /**
@@ -22,6 +26,7 @@ class WarehouseStockObserver
     public function deleted(WarehouseStock $warehouseStock): void
     {
         $this->syncProductAccurateStock($warehouseStock);
+        $this->dispatchBridgeInventoryDelta($warehouseStock, true);
     }
 
     /**
@@ -46,6 +51,34 @@ class WarehouseStockObserver
                 $productAccurate->stock = $totalStock;
                 $productAccurate->saveQuietly();
             }
+        }
+    }
+
+    /**
+     * Dorong delta stok gudang ke Tokopon Core melalui queue job (no-op bila bridge belum dikonfigurasi).
+     */
+    private function dispatchBridgeInventoryDelta(WarehouseStock $warehouseStock, bool $deleted): void
+    {
+        if (!in_array($warehouseStock->variant_type, [ProductAccurate::class, 'App\\Models\\ProductAccurate', 'ProductAccurate'], true)) {
+            return;
+        }
+
+        try {
+            if (!app(TokoponBridgeWebhookService::class)->isConfigured()) {
+                return;
+            }
+
+            dispatch(SendTokoponBridgeWebhookJob::forInventoryDelta([[
+                'external_product_id' => (string) $warehouseStock->variant_id,
+                'warehouse_id' => (int) $warehouseStock->warehouse_id,
+                'branch_code' => 'WH-' . $warehouseStock->warehouse_id,
+                'stock' => $deleted ? 0 : max(0, (int) ($warehouseStock->stock ?? 0)),
+                'deleted' => $deleted,
+            ]]));
+        } catch (\Throwable $e) {
+            Log::warning(
+                "Gagal menjadwalkan webhook inventory delta Tokopon Bridge untuk SKU #{$warehouseStock->variant_id}: " . $e->getMessage()
+            );
         }
     }
 }
