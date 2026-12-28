@@ -1,0 +1,494 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Jobs\SyncOrderToAccurateJob;
+use App\Jobs\SyncSalesOrderToAccurateJob;
+use App\Models\BusinessUnit;
+use App\Models\BuybackDevice;
+use App\Models\BuybackTier;
+use App\Models\DeviceInspection;
+use App\Models\EcommerceProductExclusion;
+use App\Models\OnlineStockReservation;
+use App\Models\Order;
+use App\Models\ProductAccurate;
+use App\Models\ProductSerialNumber;
+use App\Models\TokoponBridgeFeeSummary;
+use App\Models\TokoponBridgeOrderLink;
+use App\Models\User;
+use App\Models\Warehouse;
+use App\Models\WarehouseStock;
+use App\Services\EcommerceCatalogExclusionService;
+use App\Services\MobileOrderService;
+use App\Support\TokoponBridgeSigner;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Tests\TestCase;
+
+class TokoponMarketplaceBridgeTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private string $primaryKeyId = 'zedpos-primary';
+
+    private string $primarySecret = 'test-primary-secret-key-2026';
+
+    private string $secondaryKeyId = 'zedpos-secondary';
+
+    private string $secondarySecret = 'test-secondary-secret-key-2026';
+
+    private BusinessUnit $syihabBu;
+
+    private BusinessUnit $secondBu;
+
+    private Warehouse $syihabWarehouse;
+
+    private Warehouse $secondWarehouse;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Cache::flush();
+        EcommerceCatalogExclusionService::clearCache();
+
+        config([
+            'services.tokopon_bridge.enabled' => true,
+            'services.tokopon_bridge.key_id' => $this->primaryKeyId,
+            'services.tokopon_bridge.secret' => $this->primarySecret,
+            'services.tokopon_bridge.secondary_key_id' => $this->secondaryKeyId,
+            'services.tokopon_bridge.secondary_secret' => $this->secondarySecret,
+            'services.tokopon_bridge.imei_pepper' => 'test-imei-pepper-2026',
+            'services.tokopon_bridge.timestamp_tolerance_seconds' => 300,
+            'services.tokopon_bridge.core_webhook_url' => '',
+        ]);
+
+        $this->syihabBu = BusinessUnit::updateOrCreate(
+            ['code' => 'syihab'],
+            [
+                'name' => 'Syihab Store',
+                'is_active' => true,
+                'is_visible_mobile' => true,
+                'mobile_category' => 'BARU',
+            ]
+        );
+
+        $this->secondBu = BusinessUnit::updateOrCreate(
+            ['code' => 'second'],
+            [
+                'name' => 'GSK Second',
+                'is_active' => true,
+                'is_visible_mobile' => true,
+                'mobile_category' => 'SECOND',
+            ]
+        );
+
+        $this->syihabWarehouse = Warehouse::create([
+            'warehouse_id' => 9101,
+            'name' => 'Syihab Banjarmasin',
+            'business_unit_id' => $this->syihabBu->id,
+            'is_online_store' => true,
+            'allow_online_delivery' => true,
+            'allow_store_pickup' => true,
+            'city' => 'Banjarmasin',
+            'fulfillment_priority' => 1,
+        ]);
+
+        $this->secondWarehouse = Warehouse::create([
+            'warehouse_id' => 9102,
+            'name' => 'GSK Banjarbaru',
+            'business_unit_id' => $this->secondBu->id,
+            'is_online_store' => true,
+            'allow_online_delivery' => true,
+            'allow_store_pickup' => true,
+            'city' => 'Banjarbaru',
+            'fulfillment_priority' => 1,
+        ]);
+    }
+
+    private function signedHeaders(
+        string $method,
+        string $pathWithQuery,
+        string $rawBody = '',
+        ?string $keyId = null,
+        ?string $secret = null,
+        ?int $timestamp = null,
+        ?string $idempotencyKey = null
+    ): array {
+        $ts = $timestamp ?? time();
+        $kId = $keyId ?? $this->primaryKeyId;
+        $sec = $secret ?? $this->primarySecret;
+
+        $headers = [
+            'X-Tokopon-Key-Id' => $kId,
+            'X-Tokopon-Timestamp' => (string) $ts,
+            'X-Tokopon-Signature' => TokoponBridgeSigner::sign($sec, $ts, $method, $pathWithQuery, $rawBody),
+            'Accept' => 'application/json',
+        ];
+
+        if ($idempotencyKey !== null) {
+            $headers['X-Tokopon-Idempotency-Key'] = $idempotencyKey;
+        }
+
+        return $headers;
+    }
+
+    public function test_bridge_signature_authentication_enforces_fail_closed_anti_replay_and_key_rotation(): void
+    {
+        // 1. Fail-closed 503 bila TOKOPON_BRIDGE_SECRET kosong
+        config([
+            'services.tokopon_bridge.secret' => '',
+            'services.tokopon_bridge.secondary_secret' => '',
+        ]);
+        $this->getJson('/api/v1/bridge/health')
+            ->assertStatus(503)
+            ->assertJsonPath('code', 'BRIDGE_UNCONFIGURED');
+
+        // Pulihkan secret
+        config([
+            'services.tokopon_bridge.secret' => $this->primarySecret,
+            'services.tokopon_bridge.secondary_secret' => $this->secondarySecret,
+        ]);
+
+        // 2. Signature salah -> 401
+        $this->getJson('/api/v1/bridge/health', [
+            'X-Tokopon-Key-Id' => $this->primaryKeyId,
+            'X-Tokopon-Timestamp' => (string) time(),
+            'X-Tokopon-Signature' => 'deadbeef',
+        ])->assertStatus(401)->assertJsonPath('code', 'BRIDGE_INVALID_SIGNATURE');
+
+        // 3. Timestamp kedaluwarsa -> 401
+        $expiredTs = time() - 600;
+        $this->getJson('/api/v1/bridge/health', $this->signedHeaders('GET', '/api/v1/bridge/health', '', null, null, $expiredTs))
+            ->assertStatus(401)
+            ->assertJsonPath('code', 'BRIDGE_TIMESTAMP_EXPIRED');
+
+        // 4. Cross-endpoint signature replay -> 401
+        $healthHeaders = $this->signedHeaders('GET', '/api/v1/bridge/health');
+        $this->getJson('/api/v1/bridge/branches', $healthHeaders)
+            ->assertStatus(401)
+            ->assertJsonPath('code', 'BRIDGE_INVALID_SIGNATURE');
+
+        // 5. Primary key valid -> 200
+        $this->getJson('/api/v1/bridge/health', $healthHeaders)
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('service', 'zedpos-1p-bridge');
+
+        // 6. Rotated secondary key valid -> 200
+        $secondaryHeaders = $this->signedHeaders(
+            'GET',
+            '/api/v1/bridge/branches',
+            '',
+            $this->secondaryKeyId,
+            $this->secondarySecret
+        );
+        $this->getJson('/api/v1/bridge/branches', $secondaryHeaders)
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonCount(2, 'data.warehouses');
+    }
+
+    public function test_catalog_second_units_and_buyback_feeds_mask_imei_and_apply_guards(): void
+    {
+        $inspector = User::factory()->create();
+
+        $newPhone = ProductAccurate::create([
+            'accurate_id' => 'BRG-NEW-1',
+            'database_source' => 'syihab',
+            'item_no' => 'S25FE-256-BLK',
+            'name' => 'SAMSUNG S25 FE 8/256GB BLACK',
+            'brandName' => 'SAMSUNG',
+            'categoryName' => 'HANDPHONE',
+            'os' => 'ANDROID',
+            'base_price' => 11999000,
+            'buy_price' => 8500000,
+            'stock' => 4,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+
+        WarehouseStock::create([
+            'variant_type' => ProductAccurate::class,
+            'variant_id' => $newPhone->id,
+            'warehouse_id' => $this->syihabWarehouse->id,
+            'stock' => 4,
+        ]);
+
+        $demoPhone = ProductAccurate::create([
+            'accurate_id' => 'BRG-LDU-1',
+            'database_source' => 'syihab',
+            'item_no' => 'S25FE-LDU',
+            'name' => 'SAMSUNG S25 FE LDU DEMO UNIT',
+            'brandName' => 'SAMSUNG',
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 5000000,
+            'buy_price' => 3000000,
+            'stock' => 1,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+
+        $excludedPhone = ProductAccurate::create([
+            'accurate_id' => 'BRG-EXCL-1',
+            'database_source' => 'syihab',
+            'item_no' => 'IPH15-BDL',
+            'name' => 'IPHONE 15 128GB BUNDLING',
+            'brandName' => 'APPLE',
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 13000000,
+            'buy_price' => 9000000,
+            'stock' => 2,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+
+        EcommerceProductExclusion::create([
+            'business_unit_id' => null,
+            'rule_type' => EcommerceProductExclusion::TYPE_KEYWORD,
+            'match_field' => 'name',
+            'keyword' => 'BUNDLING',
+            'is_active' => true,
+        ]);
+        EcommerceCatalogExclusionService::clearCache();
+
+        $secondSku = ProductAccurate::create([
+            'accurate_id' => 'BRG-2ND-1',
+            'database_source' => 'second',
+            'item_no' => 'IPH14-128-MID-2ND',
+            'name' => 'IPHONE 14 128GB MIDNIGHT HP 2ND',
+            'brandName' => 'APPLE',
+            'categoryName' => 'HP SECOND',
+            'os' => 'IOS',
+            'base_price' => 9500000,
+            'buy_price' => 7500000,
+            'has_sn' => true,
+            'business_unit_id' => $this->secondBu->id,
+        ]);
+
+        $rawImei = '356789012345678';
+        $sn = ProductSerialNumber::create([
+            'product_accurate_id' => $secondSku->id,
+            'item_no' => $secondSku->item_no,
+            'serial_number' => $rawImei,
+            'warehouse_id' => $this->secondWarehouse->id,
+            'business_unit_id' => $this->secondBu->id,
+            'status' => 'Available',
+            'sell_price' => 9200000,
+        ]);
+
+        DeviceInspection::create([
+            'imei' => $rawImei,
+            'label' => 'QC Etalase',
+            'checklist_results' => [
+                ['name' => 'LCD', 'type' => 'boolean', 'value' => true],
+                ['name' => 'Battery Health', 'type' => 'text', 'value' => '91%'],
+            ],
+            'passed_count' => 2,
+            'failed_count' => 0,
+            'total_items' => 2,
+            'verdict' => 'pass',
+            'inspected_by' => $inspector->id,
+            'inspected_at' => now(),
+        ]);
+
+        $tier = BuybackTier::create([
+            'name' => 'Flagship IOS',
+            'rules' => [
+                'Fisik' => [
+                    ['name' => 'Lecet Halus', 'type' => 'fixed', 'value' => 250000],
+                ],
+            ],
+        ]);
+        BuybackDevice::create([
+            'buyback_tier_id' => $tier->id,
+            'os_name' => 'IOS',
+            'category_name' => 'HP SECOND',
+            'brand_name' => 'APPLE',
+            'is_active' => true,
+        ]);
+
+        // 1. Produk feed: LDU & BUNDLING harus tersaring, ATP produk baru = 4
+        $productsRes = $this->getJson('/api/v1/bridge/catalog/products', $this->signedHeaders('GET', '/api/v1/bridge/catalog/products'));
+        $productsRes->assertOk()->assertJsonPath('success', true);
+        $productIds = array_column($productsRes->json('data'), 'external_product_id');
+        $this->assertContains((string) $newPhone->id, $productIds);
+        $this->assertContains((string) $secondSku->id, $productIds);
+        $this->assertNotContains((string) $demoPhone->id, $productIds);
+        $this->assertNotContains((string) $excludedPhone->id, $productIds);
+
+        $newRow = collect($productsRes->json('data'))->firstWhere('external_product_id', (string) $newPhone->id);
+        $this->assertSame(4, $newRow['stock_atp_delivery']);
+
+        // 2. Second units feed: IMEI asli TIDAK boleh bocor, hanya imei_hash + imei_last4 + qc_verified=true
+        $secondRes = $this->getJson('/api/v1/bridge/catalog/second-units', $this->signedHeaders('GET', '/api/v1/bridge/catalog/second-units'));
+        $secondRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.external_unit_id', (string) $sn->id)
+            ->assertJsonPath('data.0.imei_hash', TokoponBridgeSigner::hashImei($rawImei))
+            ->assertJsonPath('data.0.imei_last4', '5678')
+            ->assertJsonPath('data.0.qc_verified', true);
+        $this->assertStringNotContainsString($rawImei, $secondRes->getContent());
+
+        // 3. Buyback reference models feed
+        $buybackRes = $this->getJson('/api/v1/bridge/buyback/reference-models', $this->signedHeaders('GET', '/api/v1/bridge/buyback/reference-models'));
+        $buybackRes->assertOk()
+            ->assertJsonPath('success', true);
+        $buybackModel = collect($buybackRes->json('data.models'))->firstWhere('external_ref_id', (string) $secondSku->id);
+        $this->assertNotNull($buybackModel);
+        $this->assertSame($tier->id, $buybackModel['buyback_tier_id']);
+        $this->assertSame(7500000, $buybackModel['instant_buyback_price']);
+        $this->assertCount(1, $buybackRes->json('data.tiers'));
+    }
+
+    public function test_1p_order_intake_is_idempotent_reserves_sn_masks_before_fulfill_pushes_webhook_and_records_fee_summary(): void
+    {
+        Queue::fake();
+        Http::fake([
+            'https://core.tokopon.test/*' => Http::response(['ok' => true], 200),
+        ]);
+
+        config([
+            'services.tokopon_bridge.core_webhook_url' => 'https://core.tokopon.test',
+        ]);
+
+        $secondSku = ProductAccurate::create([
+            'accurate_id' => 'BRG-ORD-2ND',
+            'database_source' => 'second',
+            'item_no' => 'IPH15-256-2ND',
+            'name' => 'IPHONE 15 256GB HP 2ND',
+            'brandName' => 'APPLE',
+            'categoryName' => 'HP SECOND',
+            'base_price' => 11000000,
+            'has_sn' => true,
+            'business_unit_id' => $this->secondBu->id,
+        ]);
+
+        $rawImei = '351112223334445';
+        $sn = ProductSerialNumber::create([
+            'product_accurate_id' => $secondSku->id,
+            'item_no' => $secondSku->item_no,
+            'serial_number' => $rawImei,
+            'warehouse_id' => $this->secondWarehouse->id,
+            'business_unit_id' => $this->secondBu->id,
+            'status' => 'Available',
+            'sell_price' => 10800000,
+        ]);
+
+        $payload = [
+            'seller_order_id' => '9b2d3c44-84b7-4e11-a210-1a2b3c4d5e6f',
+            'order_number' => 'TP-1P-20261228-0001',
+            'business_unit_ref' => 'BU-' . $this->secondBu->id,
+            'fulfillment_type' => 'DELIVERY',
+            'customer' => [
+                'name' => 'Budi Santoso',
+                'phone' => '081234567890',
+                'email' => 'budi@example.com',
+            ],
+            'shipping_address' => [
+                'address' => 'Jl. A. Yani Km 33',
+                'city' => 'Banjarbaru',
+                'postal_code' => '70714',
+            ],
+            'paid_at' => '2026-12-28T10:00:00+08:00',
+            'payment_ref' => 'xnd_inv_bridge_001',
+            'items' => [
+                [
+                    'external_product_id' => (string) $secondSku->id,
+                    'external_unit_id' => (string) $sn->id,
+                    'qty' => 1,
+                    'unit_price' => 10800000,
+                    'discount' => 0,
+                ],
+            ],
+            'shipping_cost' => 35000,
+            'seller_discount' => 0,
+            'grand_total' => 10835000,
+        ];
+
+        $rawBody = (string) json_encode($payload);
+        $idemKey = 'idem-order-9b2d3c44';
+        $headers = $this->signedHeaders('POST', '/api/v1/bridge/orders/1p', $rawBody, null, null, null, $idemKey);
+
+        // 1. Order intake pertama -> 201 Created
+        $createRes = $this->call('POST', '/api/v1/bridge/orders/1p', [], [], [], $this->transformHeadersToServerVars(array_merge($headers, ['CONTENT_TYPE' => 'application/json'])), $rawBody);
+        $createRes->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('idempotent_replay', false)
+            ->assertJsonPath('data.order_channel', 'MOBILE_APP')
+            ->assertJsonPath('data.order_status', 'PROCESSING')
+            ->assertJsonPath('data.items.0.imei_last4_list.0', '4445')
+            ->assertJsonPath('data.items.0.serial_numbers', []);
+        $this->assertStringNotContainsString($rawImei, $createRes->getContent());
+
+        // SN terkunci & reservasi aktif tanpa expiry
+        $this->assertSame('Reserved', $sn->fresh()->status);
+        $this->assertSame(1, OnlineStockReservation::where('product_serial_number_id', $sn->id)->where('status', 'ACTIVE')->whereNull('expires_at')->count());
+        Queue::assertPushed(SyncSalesOrderToAccurateJob::class, 1);
+
+        // 2. Retry idempotent -> 200 OK tanpa membuat order duplikat
+        $replayRes = $this->call('POST', '/api/v1/bridge/orders/1p', [], [], [], $this->transformHeadersToServerVars(array_merge($headers, ['CONTENT_TYPE' => 'application/json'])), $rawBody);
+        $replayRes->assertOk()->assertJsonPath('idempotent_replay', true);
+        $this->assertSame(1, TokoponBridgeOrderLink::count());
+        $this->assertSame(1, Order::count());
+
+        // 3. GET sebelum fulfillment: IMEI utuh masih disembunyikan
+        $showPath = '/api/v1/bridge/orders/1p/' . $payload['seller_order_id'];
+        $beforeFulfill = $this->getJson($showPath, $this->signedHeaders('GET', $showPath));
+        $beforeFulfill->assertOk()
+            ->assertJsonPath('data.items.0.serial_numbers', []);
+        $this->assertStringNotContainsString($rawImei, $beforeFulfill->getContent());
+
+        // 4. Jalankan fulfillOrder -> push webhook ke Tokopon Core & buka SN utuh pada status COMPLETED
+        $order = Order::firstOrFail();
+        $actor = User::factory()->create();
+        app(MobileOrderService::class)->fulfillOrder($order, $actor, [
+            'warehouse_id' => $this->secondWarehouse->id,
+            'courier_company' => 'JNE',
+            'courier_type' => 'REG',
+            'tracking_number' => 'JNE123456789',
+        ]);
+
+        Queue::assertPushed(SyncOrderToAccurateJob::class, 1);
+        Http::assertSent(function ($request) use ($payload) {
+            return str_contains($request->url(), '/webhooks/zedpos/inventory')
+                && $request->hasHeader('X-Tokopon-Signature')
+                && ($request->data()['event'] ?? null) === 'order.1p.fulfilled'
+                && ($request->data()['external_seller_order_id'] ?? null) === $payload['seller_order_id']
+                && ($request->data()['shipping']['tracking_number'] ?? null) === 'JNE123456789';
+        });
+
+        $afterFulfill = $this->getJson($showPath, $this->signedHeaders('GET', $showPath));
+        $afterFulfill->assertOk()
+            ->assertJsonPath('data.order_status', 'COMPLETED')
+            ->assertJsonPath('data.items.0.serial_numbers.0', $rawImei);
+
+        // 5. Rekap harian komisi platform (idempotent & TIDAK menambah baris tabel orders)
+        $feePayload = [
+            'summary_date' => '2026-12-28',
+            'currency' => 'IDR',
+            'merchant_commission_total' => 250000,
+            'buyer_service_fee_total' => 40000,
+            'ad_boost_revenue_total' => 100000,
+            'o2o_qc_fee_total' => 50000,
+            'settled_orders_count' => 8,
+            'breakdown' => ['3p_orders' => 5, 'boost_packages' => 3],
+        ];
+        $feeBody = (string) json_encode($feePayload);
+        $feeHeaders = $this->signedHeaders('POST', '/api/v1/bridge/finance/daily-fee-summary', $feeBody, null, null, null, 'fee-2026-12-28');
+
+        $feeRes = $this->call('POST', '/api/v1/bridge/finance/daily-fee-summary', [], [], [], $this->transformHeadersToServerVars(array_merge($feeHeaders, ['CONTENT_TYPE' => 'application/json'])), $feeBody);
+        $feeRes->assertStatus(201)
+            ->assertJsonPath('idempotent_replay', false)
+            ->assertJsonPath('data.gross_platform_revenue', 440000);
+
+        $feeReplay = $this->call('POST', '/api/v1/bridge/finance/daily-fee-summary', [], [], [], $this->transformHeadersToServerVars(array_merge($feeHeaders, ['CONTENT_TYPE' => 'application/json'])), $feeBody);
+        $feeReplay->assertOk()->assertJsonPath('idempotent_replay', true);
+
+        $this->assertSame(1, TokoponBridgeFeeSummary::count());
+        $this->assertSame(1, Order::count());
+    }
+}

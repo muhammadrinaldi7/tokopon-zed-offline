@@ -21,6 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'admin' => \App\Http\Middleware\EnsureIsAdmin::class,
             'customer' => \App\Http\Middleware\EnsureIsCustomer::class,
             'api.client.key' => \App\Http\Middleware\VerifyApiClientKey::class,
+            'tokopon.bridge' => \App\Http\Middleware\VerifyTokoponBridgeSignature::class,
         ]);
 
         $middleware->web(append: [

@@ -98,4 +98,16 @@ return [
         'default_place_ids' => env('GOOGLE_PLACES_IDS', ''),
     ],
 
+    'tokopon_bridge' => [
+        'enabled' => (bool) env('TOKOPON_BRIDGE_ENABLED', true),
+        'key_id' => env('TOKOPON_BRIDGE_KEY_ID', 'zedpos-primary'),
+        'secret' => env('TOKOPON_BRIDGE_SECRET', ''),
+        'secondary_key_id' => env('TOKOPON_BRIDGE_SECONDARY_KEY_ID', ''),
+        'secondary_secret' => env('TOKOPON_BRIDGE_SECONDARY_SECRET', ''),
+        'imei_pepper' => env('TOKOPON_BRIDGE_IMEI_PEPPER', ''),
+        'timestamp_tolerance_seconds' => (int) env('TOKOPON_BRIDGE_TIMESTAMP_TOLERANCE', 300),
+        'core_webhook_url' => env('TOKOPON_CORE_WEBHOOK_URL', ''),
+        'webhook_timeout_seconds' => (int) env('TOKOPON_BRIDGE_WEBHOOK_TIMEOUT', 15),
+    ],
+
 ];

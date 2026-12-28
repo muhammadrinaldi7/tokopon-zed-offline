@@ -378,3 +378,26 @@ Route::prefix('v1/catalog')->middleware(['api.client.key', 'throttle:120,1'])->n
     Route::get('/second-units/{unitId}', [\App\Http\Controllers\Api\Mobile\ProductController::class, 'showSecondUnit'])
         ->name('second-units.show');
 });
+
+// ============================================
+// TOKOPON SUPER-COMMERCE 1P BRIDGE API (HMAC-SHA256)
+// ============================================
+Route::prefix('v1/bridge')->middleware(['tokopon.bridge', 'throttle:240,1'])->name('api.bridge.')->group(function () {
+    Route::get('/health', [\App\Http\Controllers\Api\Bridge\MarketplaceBridgeCatalogController::class, 'health'])
+        ->name('health');
+    Route::get('/branches', [\App\Http\Controllers\Api\Bridge\MarketplaceBridgeCatalogController::class, 'branches'])
+        ->name('branches');
+    Route::get('/catalog/products', [\App\Http\Controllers\Api\Bridge\MarketplaceBridgeCatalogController::class, 'products'])
+        ->name('catalog.products');
+    Route::get('/catalog/second-units', [\App\Http\Controllers\Api\Bridge\MarketplaceBridgeCatalogController::class, 'secondUnits'])
+        ->name('catalog.second-units');
+    Route::get('/buyback/reference-models', [\App\Http\Controllers\Api\Bridge\MarketplaceBridgeCatalogController::class, 'buybackReferenceModels'])
+        ->name('buyback.reference-models');
+
+    Route::post('/orders/1p', [\App\Http\Controllers\Api\Bridge\MarketplaceBridgeOrderController::class, 'store1pOrder'])
+        ->name('orders.1p.store');
+    Route::get('/orders/1p/{identifier}', [\App\Http\Controllers\Api\Bridge\MarketplaceBridgeOrderController::class, 'show1pOrder'])
+        ->name('orders.1p.show');
+    Route::post('/finance/daily-fee-summary', [\App\Http\Controllers\Api\Bridge\MarketplaceBridgeOrderController::class, 'recordDailyFeeSummary'])
+        ->name('finance.daily-fee-summary');
+});

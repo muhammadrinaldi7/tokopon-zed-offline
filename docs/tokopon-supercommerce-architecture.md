@@ -818,7 +818,7 @@ Setiap request antar-server (`ZEDPOS` ↔ `Tokopon Core`) wajib menyertakan:
 - `X-Tokopon-Key-Id`: identitas secret (memudahkan rotasi key tanpa downtime).
 - `X-Tokopon-Timestamp`: Unix epoch detik (tolak jika selisih `> 300` detik — anti *replay attack*).
 - `X-Tokopon-Idempotency-Key`: UUID unik per mutasi order/jurnal (mencegah duplikasi order & saldo).
-- `X-Tokopon-Signature`: `hex(hmac_sha256(secret, timestamp + "." + raw_json_body))`.
+- `X-Tokopon-Signature`: `hex(hmac_sha256(secret, timestamp + "." + UPPER(method) + "." + path_with_query + "." + raw_body))`.
 
 ### 4.2 Daftar Endpoint Kontrak
 

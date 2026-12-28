@@ -806,6 +806,13 @@ class MobileOrderService
         // Terbitkan Sales Invoice (SI link SO + IMEI aktual) & Sales Receipt (SR) ke Accurate di background
         SyncOrderToAccurateJob::dispatch($order->id);
 
+        // Push status fulfillment ke Tokopon Core jika order berasal dari bridge 1P (no-op bila belum dikonfigurasi)
+        try {
+            app(TokoponBridgeWebhookService::class)->pushOrderFulfillmentUpdate($order->refresh());
+        } catch (\Throwable $e) {
+            Log::warning("Gagal mengirim webhook fulfillment Tokopon Bridge untuk order #{$order->order_number}: " . $e->getMessage());
+        }
+
         return $order->refresh()->load(['items', 'warehouse', 'pickupWarehouse', 'shipping']);
     }
 
