@@ -64,6 +64,11 @@ class Reporting extends Component
         return $this->redirectRoute($this->reportingRouteName('laporan-unit-harga'), navigate: true);
     }
 
+    public function navigateToKoreksiMinusUnit()
+    {
+        return $this->redirectRoute($this->reportingRouteName('koreksi-minus-unit'), navigate: true);
+    }
+
     public function navigateToStaff()
     {
         return $this->redirectRoute($this->reportingRouteName('staff'), navigate: true);

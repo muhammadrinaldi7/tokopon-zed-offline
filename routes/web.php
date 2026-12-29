@@ -113,6 +113,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/stock', \App\Livewire\Zoffline\Reporting\StockReport::class)->name('stock');
         Route::get('/laporan-stok', \App\Livewire\Zoffline\Reporting\LaporanStok::class)->name('laporan-stok');
         Route::get('/laporan-unit-harga', \App\Livewire\Zoffline\Reporting\LaporanUnitRentangHarga::class)->name('laporan-unit-harga')->middleware('can:cek-unit-rentang-harga');
+        Route::get('/koreksi-minus-unit', \App\Livewire\Zoffline\Reporting\AvailableUnitMinusCorrection::class)->name('koreksi-minus-unit');
         Route::get('/staff', \App\Livewire\Zoffline\Reporting\StaffReport::class)->name('staff');
         Route::get('/laba-rugi', \App\Livewire\Zoffline\Reporting\IncomeStatement::class)->name('income-statement');
         Route::get('/profit', \App\Livewire\Zoffline\Reporting\ProfitReport::class)->name('profit');
@@ -166,6 +167,7 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
         Route::get('/stock', \App\Livewire\Zoffline\Reporting\StockReport::class)->name('stock');
         Route::get('/laporan-stok', \App\Livewire\Zoffline\Reporting\LaporanStok::class)->name('laporan-stok');
         Route::get('/laporan-unit-harga', \App\Livewire\Zoffline\Reporting\LaporanUnitRentangHarga::class)->name('laporan-unit-harga')->middleware('can:cek-unit-rentang-harga');
+        Route::get('/koreksi-minus-unit', \App\Livewire\Zoffline\Reporting\AvailableUnitMinusCorrection::class)->name('koreksi-minus-unit');
         Route::get('/staff', \App\Livewire\Zoffline\Reporting\StaffReport::class)->name('staff');
         Route::get('/laba-rugi', \App\Livewire\Zoffline\Reporting\IncomeStatement::class)->name('income-statement');
         Route::get('/profit', \App\Livewire\Zoffline\Reporting\ProfitReport::class)->name('profit');

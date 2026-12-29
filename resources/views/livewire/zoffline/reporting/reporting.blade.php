@@ -310,6 +310,28 @@
                     </svg>
                 </div>
             @endcan
+
+            @if (auth()->user()?->hasRole(['admin', 'superadmin']))
+                <div wire:click="navigateToKoreksiMinusUnit"
+                    x-show="match('Koreksi Catatan Minus Unit Available', 'Lihat edit export import minus_desc catatan minus unit SN Available sell phone', 'stock')"
+                    class="group bg-white rounded-2xl border border-slate-200/80 hover:border-[#1c69d4]/50 p-4 flex items-start gap-3.5 cursor-pointer shadow-2xs hover:shadow-md transition-all">
+                    <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                        </svg>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <h3 class="text-sm font-bold text-slate-900 group-hover:text-[#1c69d4] transition-colors truncate">Koreksi Catatan Minus Unit Available</h3>
+                            <span class="px-1.5 py-0.2 rounded-md bg-indigo-50 border border-indigo-200/80 text-indigo-700 text-[9.5px] font-bold">Admin</span>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-0.5 line-clamp-2 leading-relaxed">Lihat, edit, export &amp; import perbaikan catatan minus (minus_desc) unit SN Available.</p>
+                    </div>
+                    <svg class="w-4 h-4 text-slate-300 group-hover:text-[#1c69d4] group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                    </svg>
+                </div>
+            @endif
         </div>
     </section>
 

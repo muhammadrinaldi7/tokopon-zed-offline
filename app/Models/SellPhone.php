@@ -173,4 +173,9 @@ class SellPhone extends Model implements HasMedia
     {
         return $this->hasMany(SellPhoneSalesLog::class)->latest();
     }
+
+    public function minusDescLogs()
+    {
+        return $this->hasMany(SellPhoneMinusDescLog::class)->latest();
+    }
 }
