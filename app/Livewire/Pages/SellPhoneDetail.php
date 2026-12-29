@@ -2,9 +2,12 @@
 
 namespace App\Livewire\Pages;
 
+use App\Models\Employe;
 use App\Models\SellPhone;
+use App\Models\SellPhoneSalesLog;
 use Generator;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -34,12 +37,186 @@ class SellPhoneDetail extends Component
     public $isEmailModalOpen = false;
     public $recipientEmail = '';
 
+    // Edit Salesperson properties
+    public bool $showEditSalesModal = false;
+    public $selectedNewSalesId = null;
+    public string $searchNewSales = '';
+    public string $editSalesNotes = '';
+
     public function mount(SellPhone $sellPhone)
     {
+        $relations = ['buybackDevice', 'user', 'inspections', 'salesBy', 'handledBy', 'businessUnit', 'branch'];
+        if (Schema::hasTable('sell_phone_sales_logs')) {
+            $relations = array_merge($relations, ['salesLogs.previousSales', 'salesLogs.newSales', 'salesLogs.changedBy']);
+        }
 
-        $this->sellPhone = $sellPhone->load('buybackDevice', 'user', 'inspections');
+        $this->sellPhone = $sellPhone->load($relations);
         $this->customerShippingReceipt = $sellPhone->customer_shipping_receipt ?? '';
-        // dd($this->sellPhone);
+    }
+
+    private function loadSellPhoneDetails(): void
+    {
+        $relations = ['buybackDevice', 'user', 'inspections', 'salesBy', 'handledBy', 'businessUnit', 'branch'];
+        if (Schema::hasTable('sell_phone_sales_logs')) {
+            $relations = array_merge($relations, ['salesLogs.previousSales', 'salesLogs.newSales', 'salesLogs.changedBy']);
+        }
+
+        $this->sellPhone->refresh()->load($relations);
+    }
+
+    private function userHasEditSalesPermission(): bool
+    {
+        $user = Auth::user();
+        return (bool) ($user && ($user->can('edit-order-salesman') || $user->hasRole(['admin', 'superadmin'])));
+    }
+
+    #[Computed]
+    public function canEditSales(): bool
+    {
+        return $this->sellPhone->status === 'COMPLETED' && $this->userHasEditSalesPermission();
+    }
+
+    private function eligibleSalesQuery()
+    {
+        $query = Employe::active();
+
+        if ($this->sellPhone->business_unit_id) {
+            $query->where('business_unit_id', $this->sellPhone->business_unit_id);
+        }
+
+        $effectiveBranchId = $this->sellPhone->branch_id ?? $this->sellPhone->handledBy?->branch_id;
+        if ($effectiveBranchId) {
+            $query->where(function ($q) use ($effectiveBranchId) {
+                $q->where('branch_id', $effectiveBranchId)
+                    ->orWhereNull('branch_id');
+            });
+        }
+
+        return $query;
+    }
+
+    #[Computed]
+    public function availableSalesList()
+    {
+        if (!$this->showEditSalesModal) {
+            return collect();
+        }
+
+        $query = $this->eligibleSalesQuery();
+
+        if (strlen(trim($this->searchNewSales)) >= 1) {
+            $keyword = trim($this->searchNewSales);
+            $query->where(function ($q) use ($keyword) {
+                $q->where('name', 'like', '%' . $keyword . '%')
+                    ->orWhere('employee_no', 'like', '%' . $keyword . '%');
+            });
+        }
+
+        return $query->with('branch')->orderBy('name')->take(30)->get();
+    }
+
+    public function openEditSalesModal(): void
+    {
+        if (!$this->userHasEditSalesPermission()) {
+            $this->dispatch('toast', title: 'Akses Ditolak', message: 'Anda tidak memiliki izin untuk mengubah tenaga penjual.', type: 'error');
+            return;
+        }
+
+        $this->sellPhone->refresh();
+        if ($this->sellPhone->status !== 'COMPLETED') {
+            $this->dispatch('toast', title: 'Tidak Diizinkan', message: 'Tenaga penjual hanya dapat diubah pada transaksi yang sudah selesai (COMPLETED).', type: 'error');
+            return;
+        }
+
+        $this->loadSellPhoneDetails();
+        $this->selectedNewSalesId = $this->sellPhone->sales_id;
+        $this->searchNewSales = '';
+        $this->editSalesNotes = '';
+        $this->showEditSalesModal = true;
+    }
+
+    public function closeEditSalesModal(): void
+    {
+        $this->showEditSalesModal = false;
+        $this->selectedNewSalesId = null;
+        $this->searchNewSales = '';
+        $this->editSalesNotes = '';
+        $this->resetValidation(['selectedNewSalesId', 'editSalesNotes']);
+    }
+
+    public function selectNewSales($salesId): void
+    {
+        $this->selectedNewSalesId = $salesId;
+    }
+
+    public function updateSalesperson(): void
+    {
+        if (!$this->userHasEditSalesPermission()) {
+            $this->dispatch('toast', title: 'Akses Ditolak', message: 'Anda tidak memiliki izin untuk mengubah tenaga penjual.', type: 'error');
+            return;
+        }
+
+        $this->sellPhone->refresh();
+        if ($this->sellPhone->status !== 'COMPLETED') {
+            $this->dispatch('toast', title: 'Tidak Diizinkan', message: 'Tenaga penjual hanya dapat diubah pada transaksi yang sudah selesai (COMPLETED).', type: 'error');
+            return;
+        }
+
+        $this->validate([
+            'selectedNewSalesId' => 'required|exists:employes,id',
+            'editSalesNotes' => 'nullable|string|max:500',
+        ], [
+            'selectedNewSalesId.required' => 'Pilih tenaga penjual baru.',
+            'selectedNewSalesId.exists' => 'Tenaga penjual tidak valid.',
+            'editSalesNotes.max' => 'Catatan perubahan maksimal 500 karakter.',
+        ]);
+
+        $newSales = $this->eligibleSalesQuery()->whereKey($this->selectedNewSalesId)->first();
+        if (!$newSales) {
+            $this->dispatch('toast', title: 'Gagal', message: 'Tenaga penjual tidak aktif atau tidak sesuai Unit Bisnis / Cabang transaksi ini.', type: 'error');
+            return;
+        }
+
+        if ($this->sellPhone->sales_id !== null && (int) $this->sellPhone->sales_id === (int) $newSales->id) {
+            $this->dispatch('toast', title: 'Perhatian', message: 'Tenaga penjual yang dipilih sama dengan sales saat ini.', type: 'warning');
+            return;
+        }
+
+        $oldSalesId = $this->sellPhone->sales_id;
+        $oldSalesName = $this->sellPhone->salesBy?->name ?? 'Belum ada sales';
+        $notes = trim($this->editSalesNotes) !== '' ? trim($this->editSalesNotes) : null;
+        $actorName = Auth::user()?->name ?? 'Sistem';
+
+        try {
+            DB::beginTransaction();
+
+            $this->sellPhone->update([
+                'sales_id' => $newSales->id,
+            ]);
+
+            if (Schema::hasTable('sell_phone_sales_logs')) {
+                SellPhoneSalesLog::create([
+                    'sell_phone_id' => $this->sellPhone->id,
+                    'previous_sales_id' => $oldSalesId,
+                    'new_sales_id' => $newSales->id,
+                    'changed_by' => Auth::id(),
+                    'notes' => $notes,
+                ]);
+            }
+
+            Log::channel('sell_phone')->info("Tenaga penjual transaksi SPL-{$this->sellPhone->id} diubah dari '{$oldSalesName}' ke '{$newSales->name}' oleh {$actorName}. Catatan: " . ($notes ?? '-'));
+
+            DB::commit();
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            Log::channel('sell_phone')->error("Gagal mengubah sales SPL-{$this->sellPhone->id}: " . $e->getMessage());
+            $this->dispatch('toast', title: 'Gagal', message: 'Gagal mengubah sales di database: ' . $e->getMessage(), type: 'error');
+            return;
+        }
+
+        $this->loadSellPhoneDetails();
+        $this->closeEditSalesModal();
+        $this->dispatch('toast', title: 'Berhasil', message: "Tenaga penjual berhasil diubah menjadi {$newSales->name}.", type: 'success');
     }
 
     #[Computed]

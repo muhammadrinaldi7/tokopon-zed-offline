@@ -305,8 +305,22 @@
 
                 <p class="text-xs text-neutral-400 font-medium">Customer: <strong
                         class="text-neutral-700">{{ $sellPhone->user->name ?? '-' }}</strong> 
-                    @if($sellPhone->salesBy)
-                        • Sales: <strong class="text-indigo-600">{{ $sellPhone->salesBy->name }} ({{ $sellPhone->salesBy->employee_no ?? '-' }})</strong>
+                    @if($sellPhone->salesBy || $this->canEditSales)
+                        • Sales:
+                        @if($sellPhone->salesBy)
+                            <strong class="text-indigo-600">{{ $sellPhone->salesBy->name }} ({{ $sellPhone->salesBy->employee_no ?? '-' }})</strong>
+                        @else
+                            <strong class="text-neutral-500 italic">Belum ada sales</strong>
+                        @endif
+                        @if($this->canEditSales)
+                            <button type="button" wire:click="openEditSalesModal"
+                                class="ml-1.5 inline-flex items-center gap-1 px-2.5 py-0.5 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 text-[10px] font-bold rounded-lg transition-colors">
+                                <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                </svg>
+                                Ubah Sales
+                            </button>
+                        @endif
                     @endif
                     @php
                         $fallbackBank = $sellPhone->user 
@@ -518,6 +532,173 @@
         </div>
     </div>
 </div>
+@endif
+
+{{-- MODAL UBAH TENAGA PENJUAL (SALES) --}}
+@if ($showEditSalesModal)
+    <div class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-neutral-900/50 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden border border-neutral-100 max-h-[90vh] flex flex-col"
+            @click.outside="$wire.closeEditSalesModal()">
+            {{-- Header --}}
+            <div class="p-5 bg-gradient-to-r from-indigo-50 to-blue-50 border-b border-indigo-100/60 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-600/20">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-neutral-900">Ubah Tenaga Penjual (Sales)</h3>
+                        <p class="text-xs text-neutral-500 font-medium">Transaksi: <span class="font-mono font-bold text-indigo-700">SPL-{{ $sellPhone->id }}</span></p>
+                    </div>
+                </div>
+                <button wire:click="closeEditSalesModal" type="button" class="text-neutral-400 hover:text-neutral-600 transition p-1">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            {{-- Body Content --}}
+            <div class="p-6 space-y-4 overflow-y-auto">
+                {{-- Info Transaksi Singkat --}}
+                <div class="bg-neutral-50 rounded-xl p-3.5 border border-neutral-200/70 text-xs grid grid-cols-2 gap-2">
+                    <div>
+                        <span class="text-neutral-400 block font-medium">Cabang / BU:</span>
+                        <span class="font-bold text-neutral-800">{{ $sellPhone->branch->name ?? ($sellPhone->handledBy?->branch?->name ?? 'Semua Cabang') }} ({{ $sellPhone->businessUnit->code ?? ($sellPhone->businessUnit->name ?? '-') }})</span>
+                    </div>
+                    <div>
+                        <span class="text-neutral-400 block font-medium">Ditangani Oleh:</span>
+                        <span class="font-bold text-neutral-800">{{ $sellPhone->handledBy->name ?? '-' }}</span>
+                    </div>
+                    <div>
+                        <span class="text-neutral-400 block font-medium">Sales Saat Ini:</span>
+                        <span class="font-bold text-indigo-700">{{ $sellPhone->salesBy->name ?? 'Belum ada sales' }}</span>
+                        @if($sellPhone->salesBy?->employee_no)
+                            <span class="text-neutral-400 font-mono text-[10px]">({{ $sellPhone->salesBy->employee_no }})</span>
+                        @endif
+                    </div>
+                    <div>
+                        <span class="text-neutral-400 block font-medium">Status:</span>
+                        <span class="inline-flex items-center gap-1 font-bold text-emerald-600">
+                            Transaksi Lunas (COMPLETED)
+                        </span>
+                    </div>
+                </div>
+
+                {{-- Form Pilih Sales Baru --}}
+                <div>
+                    <label class="block text-xs font-bold text-neutral-700 uppercase tracking-wider mb-2">
+                        Pilih Tenaga Penjual Baru <span class="text-red-500">*</span>
+                    </label>
+
+                    {{-- Search Input --}}
+                    <div class="relative mb-2">
+                        <input type="text" wire:model.live.debounce.250ms="searchNewSales"
+                            class="w-full pl-9 pr-4 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-800 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition"
+                            placeholder="Cari nama atau NIK sales...">
+                        <svg class="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                    </div>
+
+                    {{-- Sales List Box --}}
+                    <div class="max-h-48 overflow-y-auto border border-neutral-200 rounded-xl divide-y divide-neutral-100 bg-white shadow-inner">
+                        @forelse ($this->availableSalesList as $sales)
+                            <button type="button" wire:click="selectNewSales({{ $sales->id }})"
+                                class="w-full text-left px-3.5 py-2.5 flex items-center justify-between text-xs transition {{ $selectedNewSalesId == $sales->id ? 'bg-indigo-50/90 text-indigo-900 font-bold border-l-4 border-indigo-600' : 'hover:bg-neutral-50 text-neutral-700 font-medium' }}">
+                                <div>
+                                    <div class="flex items-center gap-1.5">
+                                        <span>{{ $sales->name }}</span>
+                                        @if ($sellPhone->sales_id == $sales->id)
+                                            <span class="text-[9px] bg-neutral-200 text-neutral-700 px-1.5 py-0.5 rounded font-normal">(Saat Ini)</span>
+                                        @endif
+                                    </div>
+                                    <div class="text-[10px] text-neutral-400 font-mono mt-0.5">
+                                        {{ $sales->employee_no ?? 'No NIK' }} &bull; {{ $sales->branch->name ?? 'Semua Cabang' }}
+                                    </div>
+                                </div>
+                                @if ($selectedNewSalesId == $sales->id)
+                                    <svg class="w-4 h-4 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                                    </svg>
+                                @endif
+                            </button>
+                        @empty
+                            <div class="p-4 text-center text-xs text-neutral-400">
+                                Tidak ada tenaga penjual yang cocok.
+                            </div>
+                        @endforelse
+                    </div>
+                    @error('selectedNewSalesId')
+                        <span class="text-xs text-red-500 font-medium mt-1 block">{{ $message }}</span>
+                    @enderror
+                </div>
+
+                {{-- Catatan Alasan Perubahan (Opsional) --}}
+                <div>
+                    <label class="block text-xs font-bold text-neutral-700 uppercase tracking-wider mb-1.5">
+                        Catatan Perubahan (Opsional)
+                    </label>
+                    <input type="text" wire:model="editSalesNotes"
+                        class="w-full px-3.5 py-2 border border-neutral-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition"
+                        placeholder="Contoh: Koreksi input salah sales oleh kasir">
+                    @error('editSalesNotes')
+                        <span class="text-xs text-red-500 font-medium mt-1 block">{{ $message }}</span>
+                    @enderror
+                </div>
+
+                {{-- Riwayat Perubahan Sales (Audit Trail) --}}
+                @if ($sellPhone->relationLoaded('salesLogs') && $sellPhone->salesLogs->count() > 0)
+                    <div class="border-t border-neutral-200/80 pt-4 mt-2">
+                        <h4 class="text-xs font-bold text-neutral-800 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                            <svg class="w-4 h-4 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                            Riwayat Perubahan Sales ({{ $sellPhone->salesLogs->count() }})
+                        </h4>
+                        <div class="space-y-2 max-h-44 overflow-y-auto pr-1">
+                            @foreach ($sellPhone->salesLogs as $log)
+                                <div class="p-2.5 bg-neutral-50 rounded-xl border border-neutral-200/70 text-xs">
+                                    <div class="flex items-center justify-between gap-2 mb-1">
+                                        <span class="text-neutral-500 font-mono text-[10px]">{{ $log->created_at->format('d/m/Y H:i') }}</span>
+                                        <span class="text-[10px] text-neutral-400">oleh <strong class="text-neutral-700">{{ $log->changedBy->name ?? 'Sistem' }}</strong></span>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 font-medium text-neutral-800 flex-wrap">
+                                        <span class="text-neutral-500 line-through">{{ $log->previousSales->name ?? 'Tanpa Sales' }}</span>
+                                        <span class="text-neutral-400 font-bold">➔</span>
+                                        <span class="font-bold text-indigo-700">{{ $log->newSales->name ?? '-' }}</span>
+                                    </div>
+                                    @if ($log->notes)
+                                        <div class="mt-1 text-[11px] text-neutral-600 italic bg-white p-1.5 rounded border border-neutral-100">
+                                            "{{ $log->notes }}"
+                                        </div>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
+            </div>
+
+            {{-- Footer Actions --}}
+            <div class="p-4 bg-neutral-50 border-t border-neutral-100 flex items-center justify-end gap-2.5 shrink-0">
+                <button wire:click="closeEditSalesModal" type="button"
+                    class="px-4 py-2 text-xs font-bold text-neutral-600 bg-white border border-neutral-200 rounded-xl hover:bg-neutral-100 transition">
+                    Batal
+                </button>
+                <button wire:click="updateSalesperson" wire:loading.attr="disabled" type="button"
+                    class="px-5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed">
+                    <svg wire:loading wire:target="updateSalesperson" class="animate-spin w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span wire:loading.remove wire:target="updateSalesperson">Simpan Perubahan</span>
+                    <span wire:loading wire:target="updateSalesperson">Menyimpan...</span>
+                </button>
+            </div>
+        </div>
+    </div>
 @endif
 
 </div>
