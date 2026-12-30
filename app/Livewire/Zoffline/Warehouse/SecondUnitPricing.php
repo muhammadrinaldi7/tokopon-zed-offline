@@ -37,6 +37,7 @@ class SecondUnitPricing extends Component
     public string $filterWarehouseId = '';
     public string $filterBrand = '';
     public string $filterProyek = '';
+    public string $filterPrintStatus = ''; // '' | unprinted | printed
     public ?int $selectedBuId = null;
 
     // Modal Set / Edit Harga Jual Per-IMEI
@@ -145,6 +146,11 @@ class SecondUnitPricing extends Component
     }
 
     public function updatingFilterProyek(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatingFilterPrintStatus(): void
     {
         $this->resetPage();
     }
@@ -734,12 +740,284 @@ class SecondUnitPricing extends Component
         );
     }
 
+    public function markLabelPrinted(int $snId, array $labelMeta = []): bool
+    {
+        $sn = $this->findScopedSn($snId);
+        if (!$sn) {
+            $this->dispatch('toast', title: 'Unit Tidak Ditemukan', message: 'Data unit tidak ditemukan pada gudang/unit bisnis Anda.', type: 'error');
+            return false;
+        }
+
+        if (!$sn->hasCustomSellPrice()) {
+            $this->dispatch('toast', title: 'Harga Belum Diset', message: "Unit IMEI {$sn->serial_number} belum memiliki harga jual. Set harga terlebih dahulu.", type: 'warning');
+            return false;
+        }
+
+        $hasPendingApproval = ApprovalRequest::where('approvable_type', ProductSerialNumber::class)
+            ->where('approvable_id', $sn->id)
+            ->whereIn('request_type', ['UNIT_BELOW_HPP_PRICE', 'UNIT_SELL_PRICE'])
+            ->where('status', 'PENDING')
+            ->exists();
+
+        if ($hasPendingApproval) {
+            $this->dispatch('toast', title: 'Menunggu Approval', message: "Harga unit IMEI {$sn->serial_number} masih menunggu persetujuan atasan.", type: 'warning');
+            return false;
+        }
+
+        $updates = [
+            'label_printed_at' => now(),
+            'label_printed_by' => Auth::id(),
+            'label_print_count' => ((int) $sn->label_print_count) + 1,
+        ];
+
+        if (!empty($labelMeta)) {
+            $updates['label_meta'] = $this->sanitizeLabelMeta($labelMeta, $sn->label_meta);
+        }
+
+        $sn->update($updates);
+
+        $this->dispatch(
+            'toast',
+            title: 'Label Tercetak',
+            message: "Status cetak label IMEI {$sn->serial_number} diperbarui.",
+            type: 'success'
+        );
+
+        return true;
+    }
+
+    public function saveLabelMeta(int $snId, array $labelMeta): bool
+    {
+        $sn = $this->findScopedSn($snId);
+        if (!$sn) {
+            $this->dispatch('toast', title: 'Unit Tidak Ditemukan', message: 'Data unit tidak ditemukan pada gudang/unit bisnis Anda.', type: 'error');
+            return false;
+        }
+
+        $sn->update([
+            'label_meta' => $this->sanitizeLabelMeta($labelMeta, $sn->label_meta),
+        ]);
+
+        $this->dispatch(
+            'toast',
+            title: 'Info Label Disimpan',
+            message: "Data label IMEI {$sn->serial_number} disimpan.",
+            type: 'success'
+        );
+
+        return true;
+    }
+
+    protected function sanitizeLabelMeta(array $input, ?array $existing = null): array
+    {
+        $meta = is_array($existing) ? $existing : [];
+        $limits = [
+            'device_profile' => 10,
+            'product_name' => 80,
+            'garansi' => 30,
+            'kondisi_fisik' => 30,
+            'bh' => 20,
+            'ram_internal' => 30,
+            'corner_tag' => 20,
+        ];
+
+        foreach ($limits as $key => $maxLen) {
+            if (array_key_exists($key, $input)) {
+                $val = trim((string) ($input[$key] ?? ''));
+                if ($key === 'device_profile') {
+                    $val = strtolower($val) === 'android' ? 'android' : 'ios';
+                }
+                $meta[$key] = mb_substr($val, 0, $maxLen);
+            }
+        }
+
+        return $meta;
+    }
+
+    public function detectDeviceProfile(?string $brand, string $rawName): string
+    {
+        if (strtoupper(trim((string) $brand)) === 'APPLE') {
+            return 'ios';
+        }
+
+        if (preg_match('/\b(IPHONE|IPAD|APPLE|MACBOOK|AIRPODS)\b/i', $rawName)) {
+            return 'ios';
+        }
+
+        return 'android';
+    }
+
+    public function parseRamInternal(string $rawName, ?SellPhone $sell = null): string
+    {
+        if (preg_match('/\b(\d{1,2})\s*\/\s*(\d{2,4})\s*(GB|TB)?\b/i', $rawName, $m)) {
+            $unit = strtoupper($m[3] ?? 'GB');
+            if ($unit === '') {
+                $unit = 'GB';
+            }
+            return "{$m[1]}/{$m[2]}{$unit}";
+        }
+
+        $ram = trim((string) ($sell?->phone_ram ?? ''));
+        $storage = trim((string) ($sell?->phone_storage ?? ''));
+        if ($ram !== '' && $storage !== '') {
+            $ramNum = preg_replace('/\s*GB$/i', '', $ram);
+            $romNorm = preg_match('/(GB|TB)$/i', $storage) ? strtoupper($storage) : ($storage . 'GB');
+            return "{$ramNum}/{$romNorm}";
+        }
+
+        if (preg_match('/\b(\d{2,4})\s*(GB|TB)\b/i', $rawName, $m)) {
+            return $m[1] . strtoupper($m[2]);
+        }
+
+        return '';
+    }
+
+    public function formatCleanLabelProductName(string $rawName, string $profile = 'ios'): string
+    {
+        $clean = trim(preg_replace('/\s+/', ' ', $rawName));
+        if ($clean === '') {
+            return 'Unit Second';
+        }
+
+        // Hapus prefix kategori stok seperti "HP 2ND", "TAB 2ND", "ECO 2ND"
+        $clean = preg_replace('/^(HP|TAB|ECO|LAPTOP|WATCH|ACC)\s+2ND\s+/i', '', $clean);
+
+        $parts = array_values(array_filter(array_map('trim', preg_split('/\s+-\s+/', $clean))));
+        if (empty($parts)) {
+            return $clean;
+        }
+
+        // Buang segmen akhir berupa region/garansi umum
+        while (count($parts) > 1 && preg_match('/^(RESMI|INTER|BEACUKAI|IBOX|TAM|GDN|DIGIMAP|EX[\s-]?IBOX|NEW|SECOND)$/i', end($parts))) {
+            array_pop($parts);
+        }
+
+        $model = $parts[0];
+        $storage = '';
+        if ($profile === 'ios' && isset($parts[1])) {
+            $candidate = $parts[1];
+            if (preg_match('/^(\d+\/\d+|\d+)\s*(GB|TB|MM)$/i', $candidate, $m)) {
+                $unit = strtoupper($m[2]);
+                $storage = $unit === 'GB' ? $m[1] : ($m[1] . $unit);
+            }
+        }
+
+        $result = trim($model . ($storage !== '' ? ' ' . $storage : ''));
+
+        // Rapikan kapitalisasi khusus produk Apple
+        if (preg_match('/\b(IPHONE|IPAD|APPLE\s+WATCH)\b/i', $result)) {
+            $result = ucwords(strtolower($result));
+            $replacements = [
+                '/\bIphone\b/' => 'iPhone',
+                '/\bIpad\b/' => 'iPad',
+                '/\bWifi\b/' => 'WiFi',
+                '/\bSe\b/' => 'SE',
+                '/\bXr\b/' => 'XR',
+                '/\bXs\b/' => 'XS',
+                '/\bGps\b/' => 'GPS',
+                '/(\d+)mm\b/i' => '$1MM',
+                '/(\d+)tb\b/i' => '$1TB',
+            ];
+            foreach ($replacements as $pattern => $rep) {
+                $result = preg_replace($pattern, $rep, $result);
+            }
+        }
+
+        return trim($result);
+    }
+
+    public function parsePhysicalCondition(?string $minusDesc): string
+    {
+        $text = trim((string) ($minusDesc ?? ''));
+        if ($text === '') {
+            return '';
+        }
+
+        if (preg_match('/Fisik(?:\/Body)?\s*:\s*([^|.\r\n]+)/i', $text, $m)) {
+            return trim($m[1]);
+        }
+
+        return '';
+    }
+
+    public function parseBatteryHealth(?array $qc, ?string $minusDesc): string
+    {
+        $qcBh = trim((string) ($qc['battery_health'] ?? ''));
+        if ($qcBh !== '') {
+            return str_ends_with($qcBh, '%') ? $qcBh : ($qcBh . '%');
+        }
+
+        $text = trim((string) ($minusDesc ?? ''));
+        if ($text === '') {
+            return '';
+        }
+
+        // Prioritaskan angka BH spesifik (misal "Bh 83%" atau "BH: 92") dibanding range "<80%"
+        if (preg_match('/\b(?:bh|battery\s*health)\s*[:=]?\s*(\d{2,3})\s*%?/i', $text, $m)) {
+            $val = (int) $m[1];
+            if ($val >= 1 && $val <= 100) {
+                return $val . '%';
+            }
+        }
+
+        if (preg_match('/battery\s*health\s*[:=]?\s*([<>]?\s*\d{2,3}\s*\+?\s*%?)/i', $text, $m)) {
+            $raw = preg_replace('/\s+/', '', $m[1]);
+            return str_ends_with($raw, '%') ? $raw : ($raw . '%');
+        }
+
+        if (preg_match('/\bbh\s*(?:service|servis)\b/i', $text)) {
+            return 'Service';
+        }
+
+        return '';
+    }
+
+    public function resolveLabelGaransi(?string $proyek): string
+    {
+        $p = trim((string) ($proyek ?? ''));
+        if ($p === '' || in_array(strtolower($p), ['non-proyek', 'non', 'accessories'], true)) {
+            return '';
+        }
+        return strtoupper($p);
+    }
+
+    protected function buildUnitLabelPayload(ProductSerialNumber $sn, ?array $qc, ?SellPhone $sell): array
+    {
+        $rawName = (string) ($sn->productAccurate?->name ?? ($sn->product_name ?? $sn->item_no));
+        $meta = is_array($sn->label_meta) ? $sn->label_meta : [];
+        $detectedProfile = $this->detectDeviceProfile($sn->productAccurate?->brandName, $rawName);
+        $profile = in_array($meta['device_profile'] ?? '', ['ios', 'android'], true)
+            ? (string) $meta['device_profile']
+            : $detectedProfile;
+
+        $pick = function (string $key, string $fallback) use ($meta): string {
+            return array_key_exists($key, $meta) ? (string) $meta[$key] : $fallback;
+        };
+
+        return [
+            'sn_id' => (int) $sn->id,
+            'device_profile' => $profile,
+            'raw_product_name' => $rawName,
+            'product_name' => $pick('product_name', $this->formatCleanLabelProductName($rawName, $profile)),
+            'sell_price' => (int) round((float) $sn->sell_price),
+            'imei' => (string) $sn->serial_number,
+            'sku' => (string) ($sn->item_no ?? ''),
+            'proyek' => (string) ($sn->productAccurate?->proyek ?? ''),
+            'warehouse_name' => (string) ($sn->warehouse?->name ?? ''),
+            'garansi' => $pick('garansi', $this->resolveLabelGaransi($sn->productAccurate?->proyek)),
+            'kondisi_fisik' => $pick('kondisi_fisik', $this->parsePhysicalCondition($sell?->minus_desc)),
+            'bh' => $pick('bh', $this->parseBatteryHealth($qc, $sell?->minus_desc)),
+            'ram_internal' => $pick('ram_internal', $this->parseRamInternal($rawName, $sell)),
+            'corner_tag' => $pick('corner_tag', ''),
+        ];
+    }
+
     protected function buildFilteredSnQuery(): Builder
     {
         $agingCutoff = now()->subDays(30)->toDateString();
 
         $query = $this->baseScopedSnQuery()
-            ->with(['warehouse', 'productAccurate', 'sellPriceUpdatedBy']);
+            ->with(['warehouse', 'productAccurate', 'sellPriceUpdatedBy', 'labelPrintedBy']);
 
         switch ($this->filterTab) {
             case 'unpriced':
@@ -773,6 +1051,26 @@ class SecondUnitPricing extends Component
             $query->whereHas('productAccurate', function ($q) use ($proyek) {
                 $q->where('proyek', $proyek);
             });
+        }
+
+        if ($this->filterPrintStatus === 'unprinted') {
+            $query->whereNotNull('product_serial_numbers.sell_price')
+                ->where('product_serial_numbers.sell_price', '>', 0)
+                ->where(function ($q) {
+                    $q->whereNull('product_serial_numbers.label_printed_at')
+                        ->orWhere(function ($outdated) {
+                            $outdated->whereNotNull('product_serial_numbers.sell_price_updated_at')
+                                ->whereColumn('product_serial_numbers.label_printed_at', '<', 'product_serial_numbers.sell_price_updated_at');
+                        });
+                });
+        } elseif ($this->filterPrintStatus === 'printed') {
+            $query->whereNotNull('product_serial_numbers.sell_price')
+                ->where('product_serial_numbers.sell_price', '>', 0)
+                ->whereNotNull('product_serial_numbers.label_printed_at')
+                ->where(function ($q) {
+                    $q->whereNull('product_serial_numbers.sell_price_updated_at')
+                        ->orWhereColumn('product_serial_numbers.label_printed_at', '>=', 'product_serial_numbers.sell_price_updated_at');
+                });
         }
 
         if (trim($this->search) !== '') {
@@ -815,6 +1113,16 @@ class SecondUnitPricing extends Component
                 ->where('product_serial_numbers.sell_price', '>', 0)->count(),
             'aging' => (clone $statsBase)->whereNotNull('product_serial_numbers.receipt_date')
                 ->whereDate('product_serial_numbers.receipt_date', '<=', $agingCutoff)->count(),
+            'need_label_print' => (clone $statsBase)
+                ->whereNotNull('product_serial_numbers.sell_price')
+                ->where('product_serial_numbers.sell_price', '>', 0)
+                ->where(function ($q) {
+                    $q->whereNull('product_serial_numbers.label_printed_at')
+                        ->orWhere(function ($outdated) {
+                            $outdated->whereNotNull('product_serial_numbers.sell_price_updated_at')
+                                ->whereColumn('product_serial_numbers.label_printed_at', '<', 'product_serial_numbers.sell_price_updated_at');
+                        });
+                })->count(),
         ];
 
         $units = $this->buildFilteredSnQuery()->paginate(20);
@@ -897,12 +1205,22 @@ class SecondUnitPricing extends Component
             ? BusinessUnit::where('is_active', true)->whereIn('code', ['second', 'gsk'])->orderBy('id')->get()
             : collect();
 
+        $labelPayloads = [];
+        foreach ($pageItems as $sn) {
+            $labelPayloads[$sn->id] = $this->buildUnitLabelPayload(
+                $sn,
+                $qcMap[$sn->serial_number] ?? null,
+                $sellPhoneMap[$sn->serial_number] ?? null
+            );
+        }
+
         return view('livewire.zoffline.warehouse.second-unit-pricing', [
             'units' => $units,
             'stats' => $stats,
             'qcMap' => $qcMap,
             'sellPhoneMap' => $sellPhoneMap,
             'pendingApprovalMap' => $pendingApprovalMap,
+            'labelPayloads' => $labelPayloads,
             'warehouses' => $warehouses,
             'brands' => $brands,
             'proyeks' => $proyeks,

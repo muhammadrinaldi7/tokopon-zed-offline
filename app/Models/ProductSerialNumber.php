@@ -12,6 +12,9 @@ class ProductSerialNumber extends Model
         'hpp' => 'decimal:2',
         'sell_price' => 'decimal:2',
         'sell_price_updated_at' => 'datetime',
+        'label_printed_at' => 'datetime',
+        'label_print_count' => 'integer',
+        'label_meta' => 'array',
     ];
 
     public function warehouse()
@@ -47,6 +50,27 @@ class ProductSerialNumber extends Model
     public function sellPriceUpdatedBy()
     {
         return $this->belongsTo(User::class, 'sell_price_updated_by');
+    }
+
+    public function labelPrintedBy()
+    {
+        return $this->belongsTo(User::class, 'label_printed_by');
+    }
+
+    /**
+     * Status cetak label unit: unprinted | outdated | printed
+     */
+    public function getLabelPrintState(): string
+    {
+        if ($this->label_printed_at === null) {
+            return 'unprinted';
+        }
+
+        if ($this->sell_price_updated_at !== null && $this->label_printed_at->lt($this->sell_price_updated_at)) {
+            return 'outdated';
+        }
+
+        return 'printed';
     }
 
     public function inspections()

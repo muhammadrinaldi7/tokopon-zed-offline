@@ -1,4 +1,4 @@
-<div class="max-w-7xl mx-auto p-3 md:p-6 min-h-screen space-y-6">
+<div x-data="window.createNiimbotPricingUI($wire)" class="max-w-7xl mx-auto p-3 md:p-6 min-h-screen space-y-6">
     {{-- Header --}}
     <div
         class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white rounded-3xl p-5 md:p-6 shadow-xs border border-gray-100">
@@ -46,6 +46,27 @@
                     @endforeach
                 </select>
             @endif
+            <button type="button" @click="openSettingsModal(status.connected ? 'size' : 'connect')"
+                class="px-3.5 py-2 rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer inline-flex items-center gap-2 border"
+                :class="status.connected
+                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                    : 'bg-white hover:bg-gray-50 text-gray-700 border-gray-200'">
+                <span class="w-2 h-2 rounded-full shrink-0"
+                    :class="status.connected ? 'bg-emerald-500 animate-pulse' : 'bg-gray-400'"></span>
+                <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round"
+                        d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                </svg>
+                <span x-show="!status.connected">Label B1</span>
+                <span x-show="status.connected" x-cloak class="inline-flex items-center gap-1.5">
+                    <span x-text="status.deviceName || 'Niimbot B1'"></span>
+                    <span class="px-1.5 py-0.5 rounded bg-emerald-200/70 text-[10px] uppercase"
+                        x-text="status.transport === 'serial' ? 'USB' : 'BT'"></span>
+                    <template x-if="status.batteryPercent !== null">
+                        <span class="text-[10px] font-semibold" x-text="status.batteryPercent + '%'"></span>
+                    </template>
+                </span>
+            </button>
             <button type="button" wire:click="exportExcel" wire:loading.attr="disabled" wire:target="exportExcel"
                 class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -167,6 +188,24 @@
                         <option value="{{ $wh->id }}">{{ $wh->name }}</option>
                     @endforeach
                 </select>
+            </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="font-bold text-gray-500">Status Label:</span>
+                <select wire:model.live="filterPrintStatus"
+                    class="px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="">Semua Status Label</option>
+                    <option value="unprinted">Belum Print / Cetak Ulang ({{ number_format($stats['need_label_print'] ?? 0) }})</option>
+                    <option value="printed">Sudah Print Label</option>
+                </select>
+            </div>
+            <div class="flex items-center gap-2 text-[11px] text-gray-500">
+                <span>Ukuran aktif: <strong class="text-gray-800" x-text="config.widthMm + '×' + config.heightMm + ' mm'"></strong></span>
+                <button type="button" @click="openSettingsModal('size')"
+                    class="font-bold text-indigo-600 hover:underline cursor-pointer">
+                    Atur Ukuran &amp; Layout
+                </button>
             </div>
         </div>
     </div>
@@ -320,13 +359,81 @@
                                         {{ number_format($pendingApproval->payload['proposed_sell_price'] ?? 0, 0, ',', '.') }}
                                     </div>
                                 @endif
+
+                                @if ($sn->hasCustomSellPrice() && !$pendingApproval)
+                                    @php
+                                        $printState = $sn->getLabelPrintState();
+                                        $printTitle = $sn->label_printed_at
+                                            ? 'Terakhir print: ' . $sn->label_printed_at->format('d/m/Y H:i') . ($sn->labelPrintedBy ? ' oleh ' . $sn->labelPrintedBy->name : '')
+                                            : 'Label belum pernah dicetak';
+                                    @endphp
+                                    <div class="mt-1" title="{{ $printTitle }}">
+                                        @if ($printState === 'printed')
+                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                                Printed &times;{{ max(1, (int) $sn->label_print_count) }}
+                                            </span>
+                                        @elseif ($printState === 'outdated')
+                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-300 text-[10px] font-bold">
+                                                Harga Berubah &middot; Cetak Ulang
+                                            </span>
+                                        @else
+                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200 text-[10px] font-bold">
+                                                Belum Print
+                                            </span>
+                                        @endif
+                                    </div>
+                                @endif
                             </td>
 
                             <td class="px-4 py-3.5 text-center whitespace-nowrap">
-                                <button type="button" wire:click="openPriceModal({{ $sn->id }})"
-                                    class="px-3.5 py-2 {{ $sn->hasCustomSellPrice() ? 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100' : 'bg-indigo-600 text-white hover:bg-indigo-700' }} rounded-xl text-xs font-bold transition cursor-pointer">
-                                    {{ $sn->hasCustomSellPrice() ? 'Ubah Harga' : 'Set Harga' }}
-                                </button>
+                                @php
+                                    $canPrintLabel = $sn->hasCustomSellPrice() && !$pendingApproval;
+                                    $labelPayload = $labelPayloads[$sn->id] ?? [
+                                        'sn_id' => (int) $sn->id,
+                                        'product_name' => (string) ($sn->productAccurate?->name ?? ($sn->product_name ?? $sn->item_no)),
+                                        'sell_price' => (int) round((float) $sn->sell_price),
+                                        'imei' => (string) $sn->serial_number,
+                                        'sku' => (string) ($sn->item_no ?? ''),
+                                        'proyek' => (string) ($sn->productAccurate?->proyek ?? ''),
+                                        'warehouse_name' => (string) ($sn->warehouse?->name ?? ''),
+                                        'garansi' => '',
+                                        'kondisi_fisik' => '',
+                                        'bh' => '',
+                                        'corner_tag' => '',
+                                    ];
+                                    $disabledPrintReason = $pendingApproval
+                                        ? 'Harga masih menunggu persetujuan (Pending ACC)'
+                                        : 'Set harga jual dulu sebelum cetak label';
+                                @endphp
+                                <div class="inline-flex items-center gap-1.5">
+                                    <button type="button" wire:click="openPriceModal({{ $sn->id }})"
+                                        class="px-3.5 py-2 {{ $sn->hasCustomSellPrice() ? 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100' : 'bg-indigo-600 text-white hover:bg-indigo-700' }} rounded-xl text-xs font-bold transition cursor-pointer">
+                                        {{ $sn->hasCustomSellPrice() ? 'Ubah Harga' : 'Set Harga' }}
+                                    </button>
+                                    @if ($canPrintLabel)
+                                        <button type="button"
+                                            data-unit="{{ json_encode($labelPayload) }}"
+                                            @click="openUnitPrintFromButton($el)"
+                                            title="Cetak label Niimbot B1"
+                                            class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer inline-flex items-center gap-1">
+                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                <path stroke-linecap="round" stroke-linejoin="round"
+                                                    d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                                            </svg>
+                                            <span>Print</span>
+                                        </button>
+                                    @else
+                                        <button type="button" disabled
+                                            title="{{ $disabledPrintReason }}"
+                                            class="px-3 py-2 bg-gray-100 text-gray-400 border border-gray-200 rounded-xl text-xs font-bold cursor-not-allowed inline-flex items-center gap-1">
+                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                <path stroke-linecap="round" stroke-linejoin="round"
+                                                    d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                                            </svg>
+                                            <span>Print</span>
+                                        </button>
+                                    @endif
+                                </div>
                             </td>
                         </tr>
                     @empty
@@ -683,4 +790,667 @@
             </div>
         </div>
     @endif
+
+    {{-- Modal 1: Preview & Print Label Unit (Niimbot B1) --}}
+    <div x-show="showPrintModal" x-cloak @keydown.escape.window="if (showPrintModal) closePrintModal()"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 md:p-4">
+        <div @click.outside="closePrintModal()"
+            class="bg-white rounded-3xl shadow-2xl max-w-xl w-full max-h-[92vh] overflow-hidden flex flex-col border border-gray-100">
+            <div class="px-5 py-4 bg-gray-50 border-b border-gray-100 flex justify-between items-center shrink-0">
+                <div>
+                    <h3 class="font-black text-gray-900 text-base">Preview &amp; Cetak Label Unit</h3>
+                    <p class="text-xs text-gray-500 mt-0.5"
+                        x-text="activeUnit ? (activeUnit.imei + ' • Rp. ' + Number(activeUnit.sell_price || 0).toLocaleString('id-ID')) : ''"></p>
+                </div>
+                <button type="button" @click="closePrintModal()"
+                    class="text-gray-400 hover:text-gray-600 cursor-pointer p-1">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            <div class="p-5 overflow-y-auto space-y-4 text-xs flex-1">
+                {{-- Preview Canvas --}}
+                <div class="bg-gray-100 rounded-2xl border border-gray-200 p-4 flex flex-col items-center gap-2">
+                    <div class="bg-white shadow-md rounded border border-gray-300 overflow-hidden max-w-full">
+                        <canvas x-ref="unitPreviewCanvas" class="block max-w-full h-auto" style="image-rendering: pixelated;"></canvas>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-center gap-2 text-[11px] text-gray-500">
+                        <span x-text="config.widthMm + '×' + config.heightMm + ' mm'"></span>
+                        <span>&bull;</span>
+                        <span x-text="pixelInfo.widthPx + '×' + pixelInfo.heightPx + ' px (203 DPI)'"></span>
+                        <span>&bull;</span>
+                        <button type="button" @click="openSettingsFromPrintModal()"
+                            class="font-bold text-indigo-600 hover:underline cursor-pointer">
+                            Edit Tata Letak / Ukuran
+                        </button>
+                    </div>
+                </div>
+
+                {{-- Editable Unit Label Fields --}}
+                <div class="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-black text-gray-800 uppercase tracking-wider text-[11px]">Edit Data Label Unit</span>
+                        <button type="button" @click="saveActiveUnitMeta()" :disabled="actionBusy"
+                            class="text-[11px] font-bold text-indigo-600 hover:underline cursor-pointer disabled:opacity-50">
+                            Simpan Info Label
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div class="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200">
+                            <span class="font-bold text-gray-600">Profil Label</span>
+                            <div class="inline-flex rounded-xl bg-gray-200/80 p-0.5 gap-0.5">
+                                <button type="button" @click="switchUnitProfile('ios')"
+                                    class="px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer"
+                                    :class="editLabel.device_profile === 'ios' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-gray-600 hover:text-gray-900'">
+                                    iOS / Apple (BH)
+                                </button>
+                                <button type="button" @click="switchUnitProfile('android')"
+                                    class="px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer"
+                                    :class="editLabel.device_profile === 'android' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-gray-600 hover:text-gray-900'">
+                                    Android (RAM/Internal)
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="sm:col-span-2">
+                            <label class="block font-bold text-gray-600 mb-1">Nama Produk di Label</label>
+                            <input type="text" maxlength="80" x-model="editLabel.product_name"
+                                @input="schedulePrintPreview()"
+                                placeholder="Contoh: iPhone 13 128"
+                                class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+
+                        <div>
+                            <label class="block font-bold text-gray-600 mb-1">Garansi</label>
+                            <input type="text" maxlength="30" x-model="editLabel.garansi"
+                                @input="schedulePrintPreview()"
+                                placeholder="RESMI / INTER"
+                                class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-indigo-500">
+                            <div class="flex flex-wrap gap-1 mt-1.5">
+                                <template x-for="opt in ['RESMI', 'INTER', 'BEACUKAI', 'TOKO']" :key="opt">
+                                    <button type="button" @click="editLabel.garansi = opt; refreshPrintPreview()"
+                                        class="px-2 py-0.5 rounded-md border text-[10px] font-bold cursor-pointer transition"
+                                        :class="editLabel.garansi === opt ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-100'"
+                                        x-text="opt"></button>
+                                </template>
+                            </div>
+                        </div>
+
+                        <div x-show="editLabel.device_profile === 'ios'">
+                            <label class="block font-bold text-gray-600 mb-1">BH (Battery Health)</label>
+                            <input type="text" maxlength="20" x-model="editLabel.bh"
+                                @input="schedulePrintPreview()"
+                                placeholder="Contoh: 83% atau -"
+                                class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-indigo-500">
+                            <div class="flex flex-wrap gap-1 mt-1.5">
+                                <template x-for="opt in ['100%', '95+%', 'Service', '-']" :key="opt">
+                                    <button type="button" @click="editLabel.bh = opt; refreshPrintPreview()"
+                                        class="px-2 py-0.5 rounded-md border text-[10px] font-bold cursor-pointer transition"
+                                        :class="editLabel.bh === opt ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-100'"
+                                        x-text="opt"></button>
+                                </template>
+                            </div>
+                        </div>
+
+                        <div x-show="editLabel.device_profile === 'android'" x-cloak>
+                            <label class="block font-bold text-gray-600 mb-1">RAM / Internal</label>
+                            <input type="text" maxlength="30" x-model="editLabel.ram_internal"
+                                @input="schedulePrintPreview()"
+                                placeholder="Contoh: 8/256GB"
+                                class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-emerald-500">
+                            <div class="flex flex-wrap gap-1 mt-1.5">
+                                <template x-for="opt in ['4/64GB', '4/128GB', '6/128GB', '8/128GB', '8/256GB', '12/256GB', '12/512GB']" :key="opt">
+                                    <button type="button" @click="editLabel.ram_internal = opt; refreshPrintPreview()"
+                                        class="px-2 py-0.5 rounded-md border text-[10px] font-bold cursor-pointer transition"
+                                        :class="editLabel.ram_internal === opt ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-100'"
+                                        x-text="opt"></button>
+                                </template>
+                            </div>
+                        </div>
+
+                        <div class="sm:col-span-2">
+                            <label class="block font-bold text-gray-600 mb-1">Kondisi Fisik</label>
+                            <input type="text" maxlength="30" x-model="editLabel.kondisi_fisik"
+                                @input="schedulePrintPreview()"
+                                placeholder="Contoh: Normal, Lecet Ringan, 87-90"
+                                class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-indigo-500">
+                            <div class="flex flex-wrap gap-1 mt-1.5">
+                                <template x-for="opt in ['Normal', 'Lecet Ringan', 'Lecet Sedang', '95-99', '91-94', '87-90']" :key="opt">
+                                    <button type="button" @click="editLabel.kondisi_fisik = opt; refreshPrintPreview()"
+                                        class="px-2 py-0.5 rounded-md border text-[10px] font-bold cursor-pointer transition"
+                                        :class="editLabel.kondisi_fisik === opt ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-100'"
+                                        x-text="opt"></button>
+                                </template>
+                            </div>
+                        </div>
+
+                        <div class="sm:col-span-2">
+                            <label class="block font-bold text-gray-600 mb-1">Tag Pojok Kanan Bawah (Opsional)</label>
+                            <input type="text" maxlength="20" x-model="editLabel.corner_tag"
+                                @input="schedulePrintPreview()"
+                                placeholder="Kosongkan jika tidak perlu (contoh: TAM)"
+                                class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                    </div>
+                </div>
+
+                {{-- Connection Bar --}}
+                <div class="p-3 rounded-2xl border flex flex-wrap items-center justify-between gap-2"
+                    :class="status.connected ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full shrink-0"
+                            :class="status.connected ? 'bg-emerald-500' : 'bg-amber-500'"></span>
+                        <div>
+                            <p class="font-bold"
+                                :class="status.connected ? 'text-emerald-900' : 'text-amber-900'"
+                                x-text="status.connected ? ('Terhubung: ' + (status.deviceName || 'Niimbot B1') + ' (' + (status.transport === 'serial' ? 'USB' : 'BT') + ')') : 'Printer Niimbot B1 Belum Terhubung'"></p>
+                            <p class="text-[11px]"
+                                :class="status.connected ? 'text-emerald-700' : 'text-amber-800'"
+                                x-show="!status.connected && capabilities.isIos && !capabilities.supportsBluetooth">
+                                Safari/Chrome iOS tidak mendukung Web Bluetooth. Gunakan <strong>Bluefy</strong> (BT) atau tombol <strong>Share PNG</strong> ke app Niimbot.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5" x-show="!status.connected">
+                        <button type="button" @click="connectBt()" :disabled="status.connecting || actionBusy"
+                            class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold transition cursor-pointer disabled:opacity-50">
+                            <span x-show="!status.connecting">Konek BT</span>
+                            <span x-show="status.connecting">Menghubungkan...</span>
+                        </button>
+                        <button type="button" x-show="capabilities.supportsSerial" @click="connectUsb()"
+                            :disabled="status.connecting || actionBusy"
+                            class="px-3 py-1.5 bg-white hover:bg-gray-50 text-gray-700 border border-gray-300 rounded-lg font-bold transition cursor-pointer disabled:opacity-50">
+                            Kabel USB
+                        </button>
+                    </div>
+                    <button type="button" x-show="status.connected" @click="disconnectPrinter()"
+                        :disabled="status.printing"
+                        class="px-2.5 py-1 bg-white text-gray-700 border border-gray-200 rounded-lg text-[11px] font-bold hover:bg-gray-50 cursor-pointer">
+                        Putus
+                    </button>
+                </div>
+
+                {{-- Feedback --}}
+                <div x-show="feedbackMsg" x-cloak class="p-3 rounded-xl font-semibold border"
+                    :class="feedbackType === 'success'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : (feedbackType === 'error'
+                            ? 'bg-rose-50 border-rose-200 text-rose-700'
+                            : 'bg-sky-50 border-sky-200 text-sky-800')"
+                    x-text="feedbackMsg"></div>
+
+                {{-- Copies --}}
+                <div class="flex items-center justify-between gap-3">
+                    <label class="font-bold text-gray-700">Jumlah Salinan (Copy)</label>
+                    <input type="number" min="1" max="10" x-model.number="printCopies"
+                        class="w-20 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-center outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+
+                <div x-show="exportedPngPendingMark" x-cloak
+                    class="p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-between gap-2">
+                    <span class="text-[11px] text-indigo-900 font-semibold">Sudah selesai cetak lewat aplikasi Niimbot?</span>
+                    <button type="button" @click="markExportedAsPrinted()" :disabled="actionBusy"
+                        class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold cursor-pointer shrink-0">
+                        Tandai Sudah Print
+                    </button>
+                </div>
+            </div>
+
+            {{-- Footer Actions --}}
+            <div class="px-5 py-4 bg-gray-50 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 gap-2 shrink-0 text-xs">
+                <button type="button" @click="printActiveUnit()"
+                    :disabled="!status.connected || status.printing || actionBusy"
+                    class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                    <span x-show="!status.printing">Cetak ke Niimbot B1</span>
+                    <span x-show="status.printing">Mencetak...</span>
+                </button>
+                <button type="button" @click="exportActiveUnitPng(true)" :disabled="actionBusy"
+                    class="w-full py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl font-bold transition cursor-pointer disabled:opacity-50">
+                    Share / Simpan PNG (iOS/App)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    {{-- Modal 2: Pengaturan & Desainer Bebas Label Niimbot B1 --}}
+    <div x-show="showSettingsModal" x-cloak @keydown.escape.window="if (showSettingsModal) closeSettingsModal()"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 md:p-6">
+        <div @click.outside="closeSettingsModal()"
+            class="bg-white rounded-3xl shadow-2xl max-w-6xl w-full max-h-[92vh] overflow-hidden flex flex-col border border-gray-100">
+            {{-- Header --}}
+            <div class="px-5 py-4 bg-gray-50 border-b border-gray-100 flex items-center justify-between shrink-0">
+                <div>
+                    <h3 class="font-black text-gray-900 text-base">Desainer &amp; Pengaturan Label Niimbot B1</h3>
+                    <p class="text-xs text-gray-500 mt-0.5">Geser langsung elemen di preview untuk mengatur posisi bebas, ukuran teks, kapsul, dan kertas.</p>
+                </div>
+                <button type="button" @click="closeSettingsModal()"
+                    class="text-gray-400 hover:text-gray-600 cursor-pointer p-1">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            {{-- Body --}}
+            <div class="flex-1 overflow-y-auto p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
+                {{-- Left Controls --}}
+                <div class="lg:col-span-6 space-y-4 order-2 lg:order-1">
+                    {{-- Tabs --}}
+                    <div class="flex flex-wrap gap-1.5 bg-gray-100 p-1 rounded-2xl">
+                        <button type="button" @click="activeTab = 'layout'"
+                            class="flex-1 py-2 px-3 rounded-xl font-bold transition cursor-pointer"
+                            :class="activeTab === 'layout' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-gray-600 hover:text-gray-900'">
+                            Tata Letak Bebas
+                        </button>
+                        <button type="button" @click="activeTab = 'size'"
+                            class="flex-1 py-2 px-3 rounded-xl font-bold transition cursor-pointer"
+                            :class="activeTab === 'size' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-gray-600 hover:text-gray-900'">
+                            Ukuran &amp; Kalibrasi
+                        </button>
+                        <button type="button" @click="activeTab = 'connect'"
+                            class="flex-1 py-2 px-3 rounded-xl font-bold transition cursor-pointer"
+                            :class="activeTab === 'connect' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-gray-600 hover:text-gray-900'">
+                            Koneksi Printer
+                        </button>
+                    </div>
+
+                    {{-- Tab: Free-Position Layout Designer --}}
+                    <div x-show="activeTab === 'layout'" class="space-y-4">
+                        <div class="grid grid-cols-2 gap-1.5 p-1 bg-indigo-50 border border-indigo-100 rounded-2xl">
+                            <button type="button" @click="switchEditingProfile('ios')"
+                                class="py-2 px-3 rounded-xl font-bold transition cursor-pointer"
+                                :class="editingProfile === 'ios' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-indigo-900 hover:bg-white/70'">
+                                Profil iOS / Apple (BH)
+                            </button>
+                            <button type="button" @click="switchEditingProfile('android')"
+                                class="py-2 px-3 rounded-xl font-bold transition cursor-pointer"
+                                :class="editingProfile === 'android' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-emerald-900 hover:bg-white/70'">
+                                Profil Android (RAM/Internal)
+                            </button>
+                        </div>
+
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-2">Pilih Elemen (centang untuk tampilkan)</label>
+                            <div class="flex flex-wrap gap-1.5">
+                                <template x-for="key in activeElementOrder" :key="editingProfile + '-' + key">
+                                    <div class="inline-flex items-center rounded-xl border overflow-hidden transition"
+                                        :class="selectedElementKey === key
+                                            ? 'bg-indigo-600 text-white border-indigo-600'
+                                            : (activeDraftElements[key]?.visible
+                                                ? 'bg-white text-gray-800 border-gray-200 hover:bg-gray-50'
+                                                : 'bg-gray-100 text-gray-400 border-gray-200')">
+                                        <label class="px-2 py-1.5 flex items-center cursor-pointer border-r"
+                                            :class="selectedElementKey === key ? 'border-indigo-500' : 'border-gray-200'">
+                                            <input type="checkbox" x-model="activeDraftElements[key].visible"
+                                                @change="refreshSettingsPreview()"
+                                                class="rounded border-gray-300 text-indigo-600 w-3.5 h-3.5">
+                                        </label>
+                                        <button type="button" @click="selectElement(key)"
+                                            class="px-2.5 py-1.5 font-bold cursor-pointer"
+                                            x-text="activeDraftElements[key]?.label || key"></button>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+
+                        {{-- Selected Element Inspector --}}
+                        <template x-if="selectedEl">
+                            <div class="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200">
+                                    <span class="font-black text-gray-900" x-text="'Edit: ' + selectedEl.label"></span>
+                                    <div class="flex items-center gap-2">
+                                        <label class="inline-flex items-center gap-1.5 font-bold text-gray-700 cursor-pointer">
+                                            <input type="checkbox" x-model="selectedEl.visible" @change="refreshSettingsPreview()"
+                                                class="rounded border-gray-300 text-indigo-600">
+                                            <span>Tampil</span>
+                                        </label>
+                                        <button type="button" @click="centerSelectedHorizontally()"
+                                            class="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold cursor-pointer">
+                                            Tengah Horizontal
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {{-- Editable static text (header / default corner tag) --}}
+                                <div x-show="selectedEl.text !== undefined">
+                                    <label class="block font-bold text-gray-600 mb-1"
+                                        x-text="selectedElementKey === 'cornerTag' ? 'Teks Default Tag (jika kosong di unit)' : 'Teks Tetap'"></label>
+                                    <input type="text" maxlength="60" x-model="selectedEl.text"
+                                        @input="scheduleSettingsPreview()"
+                                        placeholder="Ketik teks..."
+                                        class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-indigo-500">
+                                </div>
+
+                                {{-- Capsule title --}}
+                                <div x-show="selectedEl.kind === 'capsule'" class="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="block font-bold text-gray-600 mb-1">Judul di Atas Kapsul</label>
+                                        <input type="text" maxlength="30" x-model="selectedEl.title"
+                                            @input="scheduleSettingsPreview()"
+                                            class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none">
+                                    </div>
+                                    <div>
+                                        <label class="block font-bold text-gray-600 mb-1">Ukuran Judul (<span x-text="selectedEl.titleFontSize"></span>px)</label>
+                                        <input type="range" min="9" max="22" x-model.number="selectedEl.titleFontSize"
+                                            @input="scheduleSettingsPreview()" class="w-full accent-indigo-600 mt-2">
+                                    </div>
+                                </div>
+
+                                {{-- Price prefix & format --}}
+                                <div x-show="selectedEl.kind === 'price'" class="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="block font-bold text-gray-600 mb-1">Prefix Harga</label>
+                                        <input type="text" maxlength="12" x-model="selectedEl.prefix"
+                                            @input="scheduleSettingsPreview()"
+                                            placeholder="Rp. "
+                                            class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none">
+                                    </div>
+                                    <div>
+                                        <label class="block font-bold text-gray-600 mb-1">Format Harga</label>
+                                        <select x-model="selectedEl.priceFormat" @change="refreshSettingsPreview()"
+                                            class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none">
+                                            <option value="full">Lengkap (8.199.000)</option>
+                                            <option value="short">Singkat (8,2 Jt)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                {{-- Barcode / QR mode --}}
+                                <div x-show="selectedEl.kind === 'code'">
+                                    <label class="block font-bold text-gray-600 mb-1">Jenis Kode IMEI</label>
+                                    <select x-model="selectedEl.codeType" @change="refreshSettingsPreview()"
+                                        class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none">
+                                        <option value="barcode">Barcode 1D (Code128)</option>
+                                        <option value="qr">QR Code</option>
+                                    </select>
+                                </div>
+
+                                {{-- Position X / Y --}}
+                                <div class="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="block font-bold text-gray-600 mb-1">Posisi X (px)</label>
+                                        <input type="number" min="0" :max="settingsPixelInfo.widthPx"
+                                            x-model.number="selectedEl.x" @input="scheduleSettingsPreview()"
+                                            class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none">
+                                    </div>
+                                    <div>
+                                        <label class="block font-bold text-gray-600 mb-1">Posisi Y (px)</label>
+                                        <input type="number" min="0" :max="settingsPixelInfo.heightPx"
+                                            x-model.number="selectedEl.y" @input="scheduleSettingsPreview()"
+                                            class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none">
+                                    </div>
+                                </div>
+
+                                {{-- Font size, Bold & Align --}}
+                                <div x-show="selectedEl.fontSize !== undefined" class="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
+                                    <div>
+                                        <label class="block font-bold text-gray-600 mb-1">Font (<span x-text="selectedEl.fontSize"></span>px)</label>
+                                        <input type="range" min="10" max="56" x-model.number="selectedEl.fontSize"
+                                            @input="scheduleSettingsPreview()" class="w-full accent-indigo-600">
+                                    </div>
+                                    <div x-show="selectedEl.align !== undefined">
+                                        <label class="block font-bold text-gray-600 mb-1">Rata Teks</label>
+                                        <select x-model="selectedEl.align" @change="refreshSettingsPreview()"
+                                            class="w-full px-2.5 py-1.5 bg-white border border-gray-200 rounded-xl font-bold outline-none">
+                                            <option value="left">Kiri</option>
+                                            <option value="center">Tengah</option>
+                                            <option value="right">Kanan</option>
+                                        </select>
+                                    </div>
+                                    <label class="inline-flex items-center gap-2 py-2 px-3 bg-white border border-gray-200 rounded-xl cursor-pointer font-bold">
+                                        <input type="checkbox" x-model="selectedEl.bold" @change="refreshSettingsPreview()"
+                                            class="rounded border-gray-300 text-indigo-600">
+                                        <span>Tebal (Bold)</span>
+                                    </label>
+                                </div>
+
+                                {{-- Box Width & Height for capsules and barcode/QR --}}
+                                <div x-show="selectedEl.boxW !== undefined" class="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="block font-bold text-gray-600 mb-1">Lebar Kotak (<span x-text="selectedEl.boxW"></span>px)</label>
+                                        <input type="range" min="40" max="380" x-model.number="selectedEl.boxW"
+                                            @input="scheduleSettingsPreview()" class="w-full accent-indigo-600">
+                                    </div>
+                                    <div>
+                                        <label class="block font-bold text-gray-600 mb-1">Tinggi Kotak (<span x-text="selectedEl.boxH"></span>px)</label>
+                                        <input type="range" min="20" max="160" x-model.number="selectedEl.boxH"
+                                            @input="scheduleSettingsPreview()" class="w-full accent-indigo-600">
+                                    </div>
+                                </div>
+
+                                {{-- Max width for text/price --}}
+                                <div x-show="selectedEl.maxWidth !== undefined && selectedEl.kind !== 'capsule'">
+                                    <label class="block font-bold text-gray-600 mb-1">Lebar Maks Teks (<span x-text="selectedEl.maxWidth"></span>px)</label>
+                                    <input type="range" min="60" max="384" x-model.number="selectedEl.maxWidth"
+                                        @input="scheduleSettingsPreview()" class="w-full accent-indigo-600">
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+
+                    {{-- Tab: Size & Calibration --}}
+                    <div x-show="activeTab === 'size'" class="space-y-4">
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-2">Preset Ukuran Kertas</label>
+                            <div class="flex flex-wrap gap-1.5">
+                                <template x-for="(preset, key) in presets" :key="key">
+                                    <button type="button" @click="selectSizePreset(key)"
+                                        class="px-3 py-1.5 rounded-xl border font-bold transition cursor-pointer"
+                                        :class="draftConfig.sizePreset === key
+                                            ? 'bg-indigo-600 text-white border-indigo-600'
+                                            : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'"
+                                        x-text="preset.label">
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-gray-50 border border-gray-200">
+                            <div>
+                                <label class="block font-bold text-gray-600 mb-1">Lebar Label (mm, maks 50)</label>
+                                <input type="number" min="20" max="50" step="1"
+                                    x-model.number="draftConfig.widthMm" @input="onCustomSizeInput()"
+                                    class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-gray-600 mb-1">Tinggi Label (mm, 15–100)</label>
+                                <input type="number" min="15" max="100" step="1"
+                                    x-model.number="draftConfig.heightMm" @input="onCustomSizeInput()"
+                                    class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <p class="col-span-2 text-[11px] text-gray-500">
+                                Resolusi render aktual: <strong class="text-gray-800" x-text="settingsPixelInfo.widthPx + ' × ' + settingsPixelInfo.heightPx + ' px'"></strong> (203 DPI, lebar cetak Niimbot B1 maks 384 px).
+                            </p>
+                        </div>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label class="block font-bold text-gray-600 mb-1">Kegelapan (1–5)</label>
+                                <select x-model.number="draftConfig.density"
+                                    class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl font-bold outline-none">
+                                    <option value="1">1 (Terang)</option>
+                                    <option value="2">2</option>
+                                    <option value="3">3 (Standar)</option>
+                                    <option value="4">4</option>
+                                    <option value="5">5 (Pekat)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block font-bold text-gray-600 mb-1">Jenis Kertas</label>
+                                <select x-model.number="draftConfig.labelType"
+                                    class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl font-bold outline-none">
+                                    <template x-for="opt in labelTypes" :key="opt.value">
+                                        <option :value="opt.value" x-text="opt.label"></option>
+                                    </template>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block font-bold text-gray-600 mb-1">Copy Default</label>
+                                <input type="number" min="1" max="10" x-model.number="draftConfig.copies"
+                                    class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl font-bold outline-none">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-gray-600 mb-1">Offset Cetak X (px)</label>
+                                <input type="number" min="-40" max="40" x-model.number="draftConfig.offsetX"
+                                    class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl font-bold outline-none">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-gray-600 mb-1">Offset Cetak Y (px)</label>
+                                <input type="number" min="-40" max="40" x-model.number="draftConfig.offsetY"
+                                    class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl font-bold outline-none">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-gray-600 mb-1">Threshold Tinta</label>
+                                <input type="number" min="80" max="230" x-model.number="draftConfig.threshold"
+                                    @input="scheduleSettingsPreview()"
+                                    class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl font-bold outline-none">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <label class="flex items-center gap-2.5 p-3 rounded-2xl bg-gray-50 border border-gray-200 cursor-pointer">
+                                <input type="checkbox" x-model="draftConfig.rotate180"
+                                    class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                                <span class="font-bold text-gray-700">Putar 180&deg; saat cetak</span>
+                            </label>
+                            <label class="flex items-center gap-2.5 p-3 rounded-2xl bg-gray-50 border border-gray-200 cursor-pointer">
+                                <input type="checkbox" x-model="draftConfig.showBorder" @change="refreshSettingsPreview()"
+                                    class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                                <span class="font-bold text-gray-700">Tampilkan Bingkai Luar</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    {{-- Tab: Connection --}}
+                    <div x-show="activeTab === 'connect'" class="space-y-3">
+                        <div class="p-4 rounded-2xl border space-y-3"
+                            :class="status.connected ? 'bg-emerald-50 border-emerald-200' : 'bg-gray-50 border-gray-200'">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2.5">
+                                    <span class="w-3 h-3 rounded-full"
+                                        :class="status.connected ? 'bg-emerald-500' : 'bg-gray-400'"></span>
+                                    <div>
+                                        <p class="font-black text-gray-900"
+                                            x-text="status.connected ? (status.deviceName || 'Niimbot B1') : 'Belum Terhubung'"></p>
+                                        <p class="text-[11px] text-gray-600"
+                                            x-text="status.connected ? ('Model: ' + (status.printerModel || 'B1') + ' • Jalur: ' + (status.transport === 'serial' ? 'Kabel USB' : 'Bluetooth') + (status.batteryPercent !== null ? ' • Baterai: ' + status.batteryPercent + '%' : '') + (status.rfidLabelSize ? ' • Stiker: ' + status.rfidLabelSize : '')) : 'Pilih koneksi Bluetooth atau Kabel USB di bawah.'"></p>
+                                    </div>
+                                </div>
+                                <button type="button" x-show="status.connected" @click="disconnectPrinter()"
+                                    class="px-3 py-1.5 bg-white text-rose-700 border border-rose-200 rounded-xl font-bold hover:bg-rose-50 cursor-pointer">
+                                    Putus
+                                </button>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <button type="button" @click="connectBt()" :disabled="status.connecting || actionBusy"
+                                    class="py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition cursor-pointer disabled:opacity-50">
+                                    <span x-show="!status.connecting">Hubungkan Bluetooth (B1)</span>
+                                    <span x-show="status.connecting">Menghubungkan...</span>
+                                </button>
+                                <button type="button" @click="connectUsb()"
+                                    :disabled="!capabilities.supportsSerial || status.connecting || actionBusy"
+                                    class="py-2.5 px-4 bg-white hover:bg-gray-100 text-gray-800 border border-gray-300 rounded-xl font-bold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                                    Hubungkan Kabel USB (PC)
+                                </button>
+                            </div>
+                        </div>
+
+                        <div x-show="capabilities.isIos && !capabilities.supportsBluetooth" x-cloak
+                            class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1">
+                            <p class="font-black">Catatan Khusus iPhone / iPad (iOS)</p>
+                            <p class="text-[11px] leading-relaxed">
+                                Browser bawaan iOS (Safari &amp; Chrome iOS) membatasi Web Bluetooth. Anda punya 2 opsi:
+                            </p>
+                            <ul class="list-disc list-inside text-[11px] space-y-0.5">
+                                <li>Buka halaman ini di browser <strong>Bluefy</strong> (App Store) untuk print langsung via Bluetooth.</li>
+                                <li>Atau di Safari/Chrome tekan tombol <strong>Share / Simpan PNG</strong> lalu cetak lewat aplikasi resmi <strong>Niimbot</strong>.</li>
+                            </ul>
+                        </div>
+
+                        <div x-show="!capabilities.isSecureContext" x-cloak
+                            class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold">
+                            Web Bluetooth/USB hanya aktif di halaman <strong>HTTPS</strong> atau <strong>localhost</strong>.
+                        </div>
+                    </div>
+
+                    {{-- Feedback Banner --}}
+                    <div x-show="feedbackMsg" x-cloak class="p-3 rounded-xl font-semibold border"
+                        :class="feedbackType === 'success'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : (feedbackType === 'error'
+                                ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                : 'bg-sky-50 border-sky-200 text-sky-800')"
+                        x-text="feedbackMsg"></div>
+                </div>
+
+                {{-- Right Sticky Interactive Drag-and-Drop Canvas --}}
+                <div class="lg:col-span-6 order-1 lg:order-2">
+                    <div class="lg:sticky lg:top-0 bg-gray-100 rounded-2xl border border-gray-200 p-4 space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="font-black text-gray-800 uppercase tracking-wider text-[11px]">Canvas Interaktif</span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                                    :class="editingProfile === 'android' ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-100 text-indigo-800'"
+                                    x-text="editingProfile === 'android' ? 'ANDROID' : 'iOS / APPLE'"></span>
+                            </div>
+                            <span class="text-[11px] font-mono font-bold text-gray-500"
+                                x-text="draftConfig.widthMm + '×' + draftConfig.heightMm + 'mm (' + settingsPixelInfo.widthPx + '×' + settingsPixelInfo.heightPx + 'px)'"></span>
+                        </div>
+
+                        <div class="bg-white rounded-xl border border-dashed border-gray-300 p-3 flex items-center justify-center min-h-[220px]">
+                            <canvas x-ref="settingsPreviewCanvas"
+                                @pointerdown="onEditorPointerDown($event)"
+                                @pointermove="onEditorPointerMove($event)"
+                                @pointerup="onEditorPointerUp($event)"
+                                @pointercancel="onEditorPointerUp($event)"
+                                class="block max-w-full h-auto shadow-md border border-gray-300 select-none"
+                                :class="draggingKey ? 'cursor-grabbing' : 'cursor-grab'"
+                                style="touch-action: none; image-rendering: pixelated; width: 100%; max-width: 460px;"></canvas>
+                        </div>
+
+                        <p class="text-[11px] text-gray-600 text-center font-medium">
+                            Klik &amp; geser elemen langsung di preview untuk memindahkan posisi. Kotak biru putus-putus <strong>tidak ikut tercetak</strong>.
+                        </p>
+
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button" @click="testPrintFromSettings()"
+                                :disabled="!status.connected || status.printing || actionBusy"
+                                class="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                                <span x-show="!status.printing">Test Print B1</span>
+                                <span x-show="status.printing">Mencetak...</span>
+                            </button>
+                            <button type="button" @click="exportSettingsPng()" :disabled="actionBusy"
+                                class="py-2.5 bg-white hover:bg-gray-50 text-gray-800 border border-gray-300 rounded-xl font-bold transition cursor-pointer disabled:opacity-50">
+                                Download PNG
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {{-- Footer --}}
+            <div class="px-5 py-4 bg-gray-50 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs">
+                <button type="button" @click="resetActiveProfile()"
+                    class="px-3.5 py-2 text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl font-bold transition cursor-pointer"
+                    x-text="editingProfile === 'android' ? 'Reset Layout Android' : 'Reset Layout iOS'">
+                </button>
+                <div class="flex items-center gap-2">
+                    <button type="button" @click="closeSettingsModal()"
+                        class="px-4 py-2 bg-gray-200/80 hover:bg-gray-300/80 text-gray-700 rounded-xl font-bold transition cursor-pointer">
+                        Tutup
+                    </button>
+                    <button type="button" @click="saveSettings()"
+                        class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition shadow-xs cursor-pointer">
+                        Simpan Pengaturan
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
