@@ -46,7 +46,7 @@
                     @endforeach
                 </select>
             @endif
-            <button type="button" @click="openSettingsModal(status.connected ? 'size' : 'connect')"
+            <button type="button" wire:ignore @click="openSettingsModal(status.connected ? 'layout' : 'connect')"
                 class="px-3.5 py-2 rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer inline-flex items-center gap-2 border"
                 :class="status.connected
                     ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
@@ -200,9 +200,9 @@
                     <option value="printed">Sudah Print Label</option>
                 </select>
             </div>
-            <div class="flex items-center gap-2 text-[11px] text-gray-500">
+            <div wire:ignore class="flex items-center gap-2 text-[11px] text-gray-500">
                 <span>Ukuran aktif: <strong class="text-gray-800" x-text="config.widthMm + '×' + config.heightMm + ' mm'"></strong></span>
-                <button type="button" @click="openSettingsModal('size')"
+                <button type="button" @click="openSettingsModal('layout')"
                     class="font-bold text-indigo-600 hover:underline cursor-pointer">
                     Atur Ukuran &amp; Layout
                 </button>
@@ -791,8 +791,9 @@
         </div>
     @endif
 
+    <div wire:ignore>
     {{-- Modal 1: Preview & Print Label Unit (Niimbot B1) --}}
-    <div x-show="showPrintModal" x-cloak @keydown.escape.window="if (showPrintModal) closePrintModal()"
+    <div x-show="showPrintModal" x-cloak style="display: none;" @keydown.escape.window="if (showPrintModal) closePrintModal()"
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 md:p-4">
         <div @click.outside="closePrintModal()"
             class="bg-white rounded-3xl shadow-2xl max-w-xl w-full max-h-[92vh] overflow-hidden flex flex-col border border-gray-100">
@@ -1017,7 +1018,7 @@
     </div>
 
     {{-- Modal 2: Pengaturan & Desainer Bebas Label Niimbot B1 --}}
-    <div x-show="showSettingsModal" x-cloak @keydown.escape.window="if (showSettingsModal) closeSettingsModal()"
+    <div x-show="showSettingsModal" x-cloak style="display: none;" @keydown.escape.window="if (showSettingsModal) closeSettingsModal()"
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 md:p-6">
         <div @click.outside="closeSettingsModal()"
             class="bg-white rounded-3xl shadow-2xl max-w-6xl w-full max-h-[92vh] overflow-hidden flex flex-col border border-gray-100">
@@ -1452,5 +1453,6 @@
                 </div>
             </div>
         </div>
+    </div>
     </div>
 </div>
