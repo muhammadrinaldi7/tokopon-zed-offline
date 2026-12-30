@@ -298,6 +298,7 @@
         }
     </script>
     @include('partials.escpos-print-script')
+    @include('partials.niimbot-pricing-ui-script')
 </body>
 
 </html>
