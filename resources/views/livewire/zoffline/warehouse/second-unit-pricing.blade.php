@@ -399,6 +399,7 @@
                                         'garansi' => '',
                                         'kondisi_fisik' => '',
                                         'bh' => '',
+                                        'warranty_until' => '',
                                         'corner_tag' => '',
                                     ];
                                     $disabledPrintReason = $pendingApproval
@@ -929,12 +930,44 @@
                             </div>
                         </div>
 
-                        <div class="sm:col-span-2">
+                        <div>
+                            <label class="block font-bold text-gray-600 mb-1">Garansi s/d (Opsional)</label>
+                            <input type="text" maxlength="40" x-model="editLabel.warranty_until"
+                                @input="schedulePrintPreview()"
+                                placeholder="Contoh: 30 Hari, Mei 2027"
+                                class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-indigo-500">
+                            <div class="flex flex-wrap gap-1 mt-1.5">
+                                <template x-for="opt in ['7 Hari', '14 Hari', '30 Hari', '3 Bulan', '6 Bulan', '1 Tahun']" :key="opt">
+                                    <button type="button" @click="editLabel.warranty_until = opt; refreshPrintPreview()"
+                                        class="px-2 py-0.5 rounded-md border text-[10px] font-bold cursor-pointer transition"
+                                        :class="editLabel.warranty_until === opt ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-100'"
+                                        x-text="opt"></button>
+                                </template>
+                                <button type="button" @click="editLabel.warranty_until = ''; refreshPrintPreview()"
+                                    class="px-2 py-0.5 rounded-md border text-[10px] font-bold cursor-pointer transition bg-white text-rose-600 border-rose-200 hover:bg-rose-50">
+                                    Kosong
+                                </button>
+                            </div>
+                        </div>
+
+                        <div>
                             <label class="block font-bold text-gray-600 mb-1">Tag Pojok Kanan Bawah (Opsional)</label>
                             <input type="text" maxlength="20" x-model="editLabel.corner_tag"
                                 @input="schedulePrintPreview()"
                                 placeholder="Kosongkan jika tidak perlu (contoh: TAM)"
                                 class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-indigo-500">
+                            <div class="flex flex-wrap gap-1 mt-1.5">
+                                <template x-for="opt in ['TAM', 'BLIBLI', 'IBOX', 'GDN', 'DIGIMAP']" :key="opt">
+                                    <button type="button" @click="editLabel.corner_tag = opt; refreshPrintPreview()"
+                                        class="px-2 py-0.5 rounded-md border text-[10px] font-bold cursor-pointer transition"
+                                        :class="editLabel.corner_tag === opt ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-100'"
+                                        x-text="opt"></button>
+                                </template>
+                                <button type="button" @click="editLabel.corner_tag = ''; refreshPrintPreview()"
+                                    class="px-2 py-0.5 rounded-md border text-[10px] font-bold cursor-pointer transition bg-white text-rose-600 border-rose-200 hover:bg-rose-50">
+                                    Kosong
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1117,10 +1150,18 @@
                                     </div>
                                 </div>
 
-                                {{-- Editable static text (header / default corner tag) --}}
+                                {{-- Editable static text (header / default corner tag / default warranty) --}}
+                                <div x-show="selectedEl.kind === 'warranty'">
+                                    <label class="block font-bold text-gray-600 mb-1">Prefix Teks Garansi</label>
+                                    <input type="text" maxlength="24" x-model="selectedEl.prefix"
+                                        @input="scheduleSettingsPreview()"
+                                        placeholder="Garansi s/d "
+                                        class="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl font-bold outline-none focus:ring-2 focus:ring-indigo-500">
+                                </div>
+
                                 <div x-show="selectedEl.text !== undefined">
                                     <label class="block font-bold text-gray-600 mb-1"
-                                        x-text="selectedElementKey === 'cornerTag' ? 'Teks Default Tag (jika kosong di unit)' : 'Teks Tetap'"></label>
+                                        x-text="selectedElementKey === 'cornerTag' ? 'Teks Default Tag (jika kosong di unit)' : (selectedElementKey === 'warrantyUntil' ? 'Isi Default (jika kosong di unit)' : 'Teks Tetap')"></label>
                                     <input type="text" maxlength="60" x-model="selectedEl.text"
                                         @input="scheduleSettingsPreview()"
                                         placeholder="Ketik teks..."

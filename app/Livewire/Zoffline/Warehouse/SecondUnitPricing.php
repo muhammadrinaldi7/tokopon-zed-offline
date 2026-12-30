@@ -818,6 +818,7 @@ class SecondUnitPricing extends Component
             'kondisi_fisik' => 30,
             'bh' => 20,
             'ram_internal' => 30,
+            'warranty_until' => 40,
             'corner_tag' => 20,
         ];
 
@@ -1008,6 +1009,7 @@ class SecondUnitPricing extends Component
             'kondisi_fisik' => $pick('kondisi_fisik', $this->parsePhysicalCondition($sell?->minus_desc)),
             'bh' => $pick('bh', $this->parseBatteryHealth($qc, $sell?->minus_desc)),
             'ram_internal' => $pick('ram_internal', $this->parseRamInternal($rawName, $sell)),
+            'warranty_until' => $pick('warranty_until', ''),
             'corner_tag' => $pick('corner_tag', ''),
         ];
     }

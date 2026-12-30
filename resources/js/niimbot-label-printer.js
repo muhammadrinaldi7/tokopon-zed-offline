@@ -103,6 +103,19 @@ const COMMON_BASE_ELEMENTS = {
         prefix: 'Rp. ',
         priceFormat: 'full',
     },
+    warrantyUntil: {
+        label: 'Garansi s/d',
+        kind: 'warranty',
+        visible: true,
+        x: 12,
+        y: 204,
+        fontSize: 16,
+        bold: true,
+        align: 'left',
+        maxWidth: 235,
+        prefix: 'Garansi s/d ',
+        text: '',
+    },
     cornerTag: {
         label: 'Tag Kanan Bawah',
         kind: 'text',
@@ -190,6 +203,7 @@ export const ELEMENT_ORDER_BY_PROFILE = {
         'pillFisik',
         'pillBh',
         'price',
+        'warrantyUntil',
         'cornerTag',
         'barcode',
         'imeiText',
@@ -202,6 +216,7 @@ export const ELEMENT_ORDER_BY_PROFILE = {
         'pillFisik',
         'pillRamInternal',
         'price',
+        'warrantyUntil',
         'cornerTag',
         'barcode',
         'imeiText',
@@ -251,6 +266,7 @@ export const SAMPLE_UNIT_IOS = {
     kondisi_fisik: '87-90',
     bh: '83%',
     ram_internal: '',
+    warranty_until: '30 Hari',
     corner_tag: 'TAM',
 };
 
@@ -268,6 +284,7 @@ export const SAMPLE_UNIT_ANDROID = {
     kondisi_fisik: 'Normal',
     bh: '',
     ram_internal: '8/256GB',
+    warranty_until: '30 Hari',
     corner_tag: 'TAM',
 };
 
@@ -358,7 +375,7 @@ function sanitizeElements(rawElements, profile) {
             el.boxH = Math.round(clamp(inc.boxH, 18, 220, def.boxH));
         }
         if (def.prefix !== undefined) {
-            el.prefix = String(inc.prefix ?? def.prefix).slice(0, 12);
+            el.prefix = String(inc.prefix ?? def.prefix).slice(0, 24);
         }
         if (def.priceFormat !== undefined) {
             el.priceFormat = inc.priceFormat === 'short' ? 'short' : 'full';
@@ -764,6 +781,14 @@ class NiimbotLabelPrinterManager {
                 return String(unitData?.ram_internal || '').trim();
             case 'price':
                 return formatPriceValue(unitData?.sell_price || 0, el.prefix ?? 'Rp. ', el.priceFormat || 'full');
+            case 'warrantyUntil': {
+                const u = String(unitData?.warranty_until || '').trim();
+                const val = u !== '' ? u : String(el.text || '').trim();
+                if (!val) return '';
+                const prefix = String(el.prefix ?? 'Garansi s/d ');
+                if (prefix && /^garansi\b/i.test(val)) return val;
+                return prefix + val;
+            }
             case 'cornerTag': {
                 const u = String(unitData?.corner_tag || '').trim();
                 return u !== '' ? u : String(el.text || '').trim();
@@ -913,8 +938,8 @@ class NiimbotLabelPrinterManager {
 
             const text = this.getElementDisplayValue(key, el, unitData);
             if (!text) {
-                if (editorMode && key === 'cornerTag') {
-                    const pw = 56;
+                if (editorMode && (key === 'cornerTag' || key === 'warrantyUntil')) {
+                    const pw = key === 'warrantyUntil' ? 130 : 56;
                     const ph = 22;
                     const px = el.align === 'right' ? el.x - pw : el.align === 'center' ? el.x - pw / 2 : el.x;
                     boxes[key] = { x: px, y: el.y, w: pw, h: ph };
@@ -954,21 +979,26 @@ class NiimbotLabelPrinterManager {
         }
 
         if (editorMode) {
-            const cornerBox = boxes.cornerTag;
-            const cornerVal = this.getElementDisplayValue('cornerTag', elements.cornerTag, unitData);
-            if (elements.cornerTag?.visible && cornerBox && !cornerVal) {
-                ctx.save();
-                ctx.strokeStyle = '#94a3b8';
-                ctx.lineWidth = 1;
-                ctx.setLineDash([3, 3]);
-                ctx.strokeRect(cornerBox.x, cornerBox.y, cornerBox.w, cornerBox.h);
-                ctx.font = `600 11px ${fontFamily}`;
-                ctx.fillStyle = '#64748b';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText('[Tag]', cornerBox.x + cornerBox.w / 2, cornerBox.y + cornerBox.h / 2);
-                ctx.restore();
-            }
+            const drawPlaceholder = (elKey, labelText) => {
+                const box = boxes[elKey];
+                const elObj = elements[elKey];
+                const val = this.getElementDisplayValue(elKey, elObj, unitData);
+                if (elObj?.visible && box && !val) {
+                    ctx.save();
+                    ctx.strokeStyle = '#94a3b8';
+                    ctx.lineWidth = 1;
+                    ctx.setLineDash([3, 3]);
+                    ctx.strokeRect(box.x, box.y, box.w, box.h);
+                    ctx.font = `600 11px ${fontFamily}`;
+                    ctx.fillStyle = '#64748b';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(labelText, box.x + box.w / 2, box.y + box.h / 2);
+                    ctx.restore();
+                }
+            };
+            drawPlaceholder('warrantyUntil', '[Garansi s/d ...]');
+            drawPlaceholder('cornerTag', '[Tag]');
 
             if (selectedKey && boxes[selectedKey]) {
                 const b = boxes[selectedKey];

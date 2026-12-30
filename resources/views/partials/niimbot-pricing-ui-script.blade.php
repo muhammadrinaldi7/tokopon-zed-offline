@@ -24,8 +24,8 @@
         ];
 
         const FALLBACK_ORDER = {
-            ios: ['headerLeft', 'headerRight', 'productName', 'pillGaransi', 'pillFisik', 'pillBh', 'price', 'cornerTag', 'barcode', 'imeiText'],
-            android: ['headerLeft', 'headerRight', 'productName', 'pillGaransi', 'pillFisik', 'pillRamInternal', 'price', 'cornerTag', 'barcode', 'imeiText'],
+            ios: ['headerLeft', 'headerRight', 'productName', 'pillGaransi', 'pillFisik', 'pillBh', 'price', 'warrantyUntil', 'cornerTag', 'barcode', 'imeiText'],
+            android: ['headerLeft', 'headerRight', 'productName', 'pillGaransi', 'pillFisik', 'pillRamInternal', 'price', 'warrantyUntil', 'cornerTag', 'barcode', 'imeiText'],
         };
 
         const FALLBACK_COMMON = {
@@ -35,6 +35,7 @@
             pillGaransi: { label: 'Kapsul Garansi', kind: 'capsule', visible: true, x: 68, y: 78, title: 'Garansi', titleFontSize: 13, fontSize: 21, bold: true, boxW: 114, boxH: 38 },
             pillFisik: { label: 'Kapsul Fisik', kind: 'capsule', visible: true, x: 192, y: 78, title: 'Kondisi Fisik', titleFontSize: 13, fontSize: 19, bold: true, boxW: 118, boxH: 38 },
             price: { label: 'Harga Jual', kind: 'price', visible: true, x: 184, y: 156, fontSize: 38, bold: true, align: 'center', maxWidth: 340, prefix: 'Rp. ', priceFormat: 'full' },
+            warrantyUntil: { label: 'Garansi s/d', kind: 'warranty', visible: true, x: 12, y: 204, fontSize: 16, bold: true, align: 'left', maxWidth: 235, prefix: 'Garansi s/d ', text: '' },
             cornerTag: { label: 'Tag Kanan Bawah', kind: 'text', visible: true, x: 372, y: 200, fontSize: 22, bold: true, align: 'right', maxWidth: 140, text: '' },
             barcode: { label: 'Barcode / QR', kind: 'code', visible: false, x: 192, y: 192, codeType: 'barcode', boxW: 240, boxH: 36 },
             imeiText: { label: 'Teks IMEI', kind: 'text', visible: false, x: 192, y: 222, fontSize: 13, bold: true, align: 'center', maxWidth: 340 },
@@ -140,6 +141,7 @@
                     kondisi_fisik: '',
                     bh: '',
                     ram_internal: '',
+                    warranty_until: '',
                     corner_tag: '',
                 },
 
@@ -253,6 +255,7 @@
                         kondisi_fisik: this.editLabel.kondisi_fisik,
                         bh: this.editLabel.bh,
                         ram_internal: this.editLabel.ram_internal,
+                        warranty_until: this.editLabel.warranty_until,
                         corner_tag: this.editLabel.corner_tag,
                     });
                 },
@@ -323,7 +326,7 @@
                     const el = this.selectedEl;
                     if (!el) return;
                     el.x = Math.round(this.settingsPixelInfo.widthPx / 2);
-                    if (el.kind === 'text' || el.kind === 'price') {
+                    if (el.kind === 'text' || el.kind === 'price' || el.kind === 'warranty') {
                         el.align = 'center';
                     }
                     this.refreshSettingsPreview();
@@ -563,6 +566,7 @@
                         kondisi_fisik: payload.kondisi_fisik || '',
                         bh: payload.bh || '',
                         ram_internal: payload.ram_internal || '',
+                        warranty_until: payload.warranty_until || '',
                         corner_tag: payload.corner_tag || '',
                     };
                     this.printCopies = this.config.copies || 1;

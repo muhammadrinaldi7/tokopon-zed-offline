@@ -1,2 +1,2 @@
-import './bootstrap';
 import './niimbot-label-printer';
+import './bootstrap';
