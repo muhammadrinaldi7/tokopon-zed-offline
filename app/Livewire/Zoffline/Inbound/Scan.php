@@ -44,6 +44,17 @@ class Scan extends Component
     public bool $syncAccurateOnCorrection = true;
     public string $correctionErrorMessage = '';
 
+    // Swap IMEI Modal State
+    public bool $showSwapModal = false;
+    public ?int $swapInspectionAId = null;
+    public ?int $swapInspectionBId = null;
+    public string $swapSearchImeiB = '';
+    public string $swapReason = '';
+    public bool $swapSyncAccurate = true;
+    public bool $swapAllowSoldOrderResync = false;
+    public string $swapErrorMessage = '';
+    public ?array $swapPreview = null;
+
     // Direct Quantity Received Correction Modal State
     public bool $showEditQtyModal = false;
     public ?int $editingQtyItemId = null;
@@ -467,6 +478,189 @@ class Scan extends Component
         } catch (\Throwable $e) {
             $this->correctionErrorMessage = $e->getMessage();
             $this->dispatch('toast', title: 'Gagal Koreksi', message: $e->getMessage(), type: 'error');
+        }
+    }
+
+    /**
+     * Cek izin otorisasi untuk menukar (swap) 2 IMEI antar item PO
+     */
+    public function canSwapImei(): bool
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return false;
+        }
+
+        return $user->can('correct-inbound-imei')
+            || $user->hasRole(['admin', 'superadmin', 'Admin', 'Super Admin']);
+    }
+
+    public function openSwapImeiModal(?int $preselectedInspectionId = null): void
+    {
+        if (!$this->canSwapImei()) {
+            $this->dispatch('toast', title: 'Akses Ditolak', message: 'Anda tidak memiliki hak akses untuk menukar (swap) IMEI.', type: 'error');
+            return;
+        }
+
+        $this->swapInspectionAId = $preselectedInspectionId;
+        $this->swapInspectionBId = null;
+        $this->swapSearchImeiB = '';
+        $this->swapReason = '';
+        $this->swapSyncAccurate = true;
+        $this->swapAllowSoldOrderResync = false;
+        $this->swapErrorMessage = '';
+        $this->swapPreview = null;
+        $this->showSwapModal = true;
+    }
+
+    public function closeSwapImeiModal(): void
+    {
+        $this->showSwapModal = false;
+        $this->swapInspectionAId = null;
+        $this->swapInspectionBId = null;
+        $this->swapSearchImeiB = '';
+        $this->swapReason = '';
+        $this->swapSyncAccurate = true;
+        $this->swapAllowSoldOrderResync = false;
+        $this->swapErrorMessage = '';
+        $this->swapPreview = null;
+    }
+
+    public function updatedSwapInspectionAId(): void
+    {
+        $this->swapAllowSoldOrderResync = false;
+        $this->swapErrorMessage = '';
+        $this->refreshSwapPreview();
+    }
+
+    public function updatedSwapInspectionBId(): void
+    {
+        $this->swapAllowSoldOrderResync = false;
+        $this->swapErrorMessage = '';
+        $this->refreshSwapPreview();
+    }
+
+    /**
+     * Cari IMEI pasangan (Unit B) dari PO lain dalam Unit Bisnis yang sama
+     */
+    public function findCrossPoInspectionB(): void
+    {
+        $this->swapErrorMessage = '';
+        $targetImei = strtoupper(trim($this->swapSearchImeiB));
+
+        if ($targetImei === '') {
+            $this->swapErrorMessage = 'Masukkan nomor IMEI pasangan yang ingin dicari.';
+            return;
+        }
+
+        $dbSource = strtolower(trim((string) ($this->po->database_source ?? 'syihab')));
+
+        $found = DeviceInspection::query()
+            ->where('imei', $targetImei)
+            ->where('inspectable_type', PurchaseOrderItem::class)
+            ->whereHasMorph('inspectable', [PurchaseOrderItem::class], function ($q) use ($dbSource) {
+                $q->whereHas('purchaseOrder', function ($poQ) use ($dbSource) {
+                    $poQ->whereRaw('LOWER(TRIM(database_source)) = ?', [$dbSource]);
+                });
+            })
+            ->latest('id')
+            ->first();
+
+        if (!$found) {
+            $this->swapErrorMessage = "IMEI {$targetImei} tidak ditemukan pada QC Inbound PO Unit Bisnis '{$dbSource}'.";
+            return;
+        }
+
+        if ($this->swapInspectionAId && (int) $found->id === (int) $this->swapInspectionAId) {
+            $this->swapErrorMessage = 'IMEI pasangan tidak boleh sama dengan Unit A.';
+            return;
+        }
+
+        $this->swapInspectionBId = (int) $found->id;
+        $this->swapAllowSoldOrderResync = false;
+        $this->refreshSwapPreview();
+    }
+
+    public function refreshSwapPreview(): void
+    {
+        $this->swapPreview = null;
+
+        if (!$this->swapInspectionAId || !$this->swapInspectionBId) {
+            return;
+        }
+
+        $insA = DeviceInspection::find($this->swapInspectionAId);
+        $insB = DeviceInspection::find($this->swapInspectionBId);
+
+        if (!$insA || !$insB) {
+            return;
+        }
+
+        $this->swapPreview = app(\App\Services\InboundImeiCorrectionService::class)->previewSwap($insA, $insB);
+    }
+
+    public function executeSwapImei(): void
+    {
+        if (!$this->canSwapImei()) {
+            $this->dispatch('toast', title: 'Akses Ditolak', message: 'Anda tidak memiliki hak akses untuk menukar (swap) IMEI.', type: 'error');
+            return;
+        }
+
+        $this->swapErrorMessage = '';
+
+        if (!$this->swapInspectionAId || !$this->swapInspectionBId) {
+            $this->swapErrorMessage = 'Pilih Unit A dan Unit B terlebih dahulu.';
+            return;
+        }
+
+        if (strlen(trim($this->swapReason)) < 5) {
+            $this->swapErrorMessage = 'Alasan tukar IMEI wajib diisi (minimal 5 karakter).';
+            return;
+        }
+
+        $insA = DeviceInspection::find($this->swapInspectionAId);
+        $insB = DeviceInspection::find($this->swapInspectionBId);
+
+        if (!$insA || !$insB) {
+            $this->swapErrorMessage = 'Salah satu data inspeksi unit tidak ditemukan.';
+            return;
+        }
+
+        try {
+            $service = app(\App\Services\InboundImeiCorrectionService::class);
+            $preview = $service->previewSwap($insA, $insB);
+            $this->swapPreview = $preview;
+
+            if (!$preview['valid']) {
+                $this->swapErrorMessage = implode(' ', $preview['blockers']);
+                return;
+            }
+
+            if ($preview['has_sold_unit'] && !$this->swapAllowSoldOrderResync) {
+                $this->swapErrorMessage = 'Harap centang konfirmasi Rollback & Terbitkan Ulang faktur penjualan terlebih dahulu.';
+                return;
+            }
+
+            $res = $service->swapInboundImeis(
+                $insA,
+                $insB,
+                $this->swapReason,
+                (int) Auth::id(),
+                $this->swapSyncAccurate,
+                $this->swapAllowSoldOrderResync
+            );
+
+            $this->closeSwapImeiModal();
+            $this->po->refresh()->load('items.inspections');
+            $this->dispatch(
+                'toast',
+                title: !empty($res['partial']) ? 'Swap Berhasil (Perlu Re-sync Faktur)' : 'Swap IMEI Berhasil',
+                message: $res['message'],
+                type: !empty($res['partial']) ? 'warning' : 'success'
+            );
+        } catch (\Throwable $e) {
+            $this->swapErrorMessage = $e->getMessage();
+            $this->dispatch('toast', title: 'Gagal Swap IMEI', message: $e->getMessage(), type: 'error');
         }
     }
 
@@ -1001,10 +1195,24 @@ class Scan extends Component
             ? PurchaseOrder::with(['items.inspections', 'items.productAccurate'])->where('id', $this->sourcePoId)->first() 
             : null;
 
+        $poInspections = $this->po->items->flatMap(function ($item) {
+            return $item->inspections->map(function ($ins) use ($item) {
+                return [
+                    'id' => (int) $ins->id,
+                    'imei' => (string) $ins->imei,
+                    'is_pushed' => (bool) $ins->is_pushed,
+                    'po_item_id' => (int) $item->id,
+                    'item_no' => (string) $item->item_no,
+                    'item_name' => (string) $item->item_name,
+                ];
+            });
+        })->values();
+
         return view('livewire.zoffline.inbound.scan', [
             'availableWarehouses' => $availableWarehouses,
             'availableSourcePos'  => $availableSourcePos,
             'sourcePoObj'         => $sourcePoObj,
+            'poInspections'       => $poInspections,
             'po'                  => $this->po
         ]);
     }

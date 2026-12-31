@@ -50,6 +50,21 @@
                 $canSync = $unpushed > 0;
             @endphp
 
+            @php
+                $canSwapImei = $this->canSwapImei();
+                $totalScannedInPo = $po->items->sum(fn ($i) => $i->inspections->count());
+            @endphp
+            @if ($canSwapImei && $totalScannedInPo > 0)
+                <button type="button" wire:click="openSwapImeiModal"
+                    class="px-4 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-300 font-bold rounded-xl shadow-sm transition-all flex items-center gap-2 text-sm hover:shadow-md cursor-pointer">
+                    <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                    </svg>
+                    <span>Tukar IMEI (Swap)</span>
+                </button>
+            @endif
+
             @can('salin-imei-po')
                 <button wire:click="openMigrateModal"
                     class="px-4 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold rounded-xl shadow-sm transition-all flex items-center gap-2 text-sm hover:shadow-md">
@@ -485,6 +500,17 @@
                                                         </svg>
                                                     </button>
                                                 @endcan
+                                            @endif
+                                            @if ($this->canSwapImei())
+                                                <button type="button"
+                                                    wire:click="openSwapImeiModal({{ $ins->id }})"
+                                                    class="px-2 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white transition-colors border-l border-indigo-200 group-hover:border-transparent cursor-pointer"
+                                                    title="Tukar IMEI ini dengan unit lain (Swap)">
+                                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                            d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                                                    </svg>
+                                                </button>
                                             @endif
                                         </div>
                                     @endif
@@ -1676,6 +1702,232 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
                             </svg>
                             <span>Simpan Perubahan</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- MODAL TUKAR IMEI ANTAR-ITEM (SWAP INBOUND IMEI) --}}
+    @if ($showSwapModal)
+        <div class="fixed inset-0 z-[110] overflow-y-auto" role="dialog" aria-modal="true">
+            <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity" wire:click="closeSwapImeiModal"></div>
+
+            <div class="flex min-h-full items-center justify-center p-4">
+                <div class="relative z-10 w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+                    <!-- Header -->
+                    <div class="px-6 py-4 bg-gradient-to-r from-indigo-600 to-blue-600 text-white flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                                </svg>
+                            </div>
+                            <div>
+                                <h3 class="text-base font-black tracking-tight">Tukar IMEI Antar-Item (Swap)</h3>
+                                <p class="text-[11px] text-indigo-100">Mendukung swap antar baris PO maupun PO lain — termasuk unit yang sudah terjual di POS</p>
+                            </div>
+                        </div>
+                        <button type="button" wire:click="closeSwapImeiModal" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
+
+                    <div class="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+                        @if ($swapErrorMessage)
+                            <div class="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-start gap-2.5">
+                                <svg class="w-4 h-4 text-rose-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                                <span class="font-semibold">{{ $swapErrorMessage }}</span>
+                            </div>
+                        @endif
+
+                        <!-- Selectors Unit A & Unit B -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div class="space-y-1.5">
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">Unit A (Dalam PO Ini)</label>
+                                <select wire:model.live="swapInspectionAId"
+                                    class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                                    <option value="">— Pilih Unit A —</option>
+                                    @foreach ($poInspections as $opt)
+                                        <option value="{{ $opt['id'] }}">
+                                            {{ $opt['imei'] }} — {{ $opt['item_name'] }} {{ $opt['is_pushed'] ? '[Accurate✓]' : '[Lokal]' }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div class="space-y-1.5">
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">Unit B (Pasangan Tukar)</label>
+                                <select wire:model.live="swapInspectionBId"
+                                    class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                                    <option value="">— Pilih Unit B dari PO Ini —</option>
+                                    @foreach ($poInspections as $opt)
+                                        @if ((int) $opt['id'] !== (int) $swapInspectionAId)
+                                            <option value="{{ $opt['id'] }}">
+                                                {{ $opt['imei'] }} — {{ $opt['item_name'] }} {{ $opt['is_pushed'] ? '[Accurate✓]' : '[Lokal]' }}
+                                            </option>
+                                        @endif
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Cross-PO Search for Unit B -->
+                        <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                            <div class="text-[11px] font-bold text-slate-600">Atau Cari IMEI Unit B dari PO Lain (Unit Bisnis yang sama):</div>
+                            <div class="flex gap-2">
+                                <input type="text" wire:model="swapSearchImeiB" wire:keydown.enter="findCrossPoInspectionB"
+                                    placeholder="Ketik/scan IMEI Unit B lintas PO..."
+                                    class="flex-1 px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold uppercase text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none" />
+                                <button type="button" wire:click="findCrossPoInspectionB"
+                                    class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer">
+                                    Cari IMEI
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Live Preview Sebelum -> Sesudah -->
+                        @if ($swapPreview)
+                            <div class="space-y-3">
+                                @if (!empty($swapPreview['blockers']))
+                                    <div class="p-3.5 bg-rose-50 border border-rose-300 rounded-xl text-xs text-rose-800 space-y-1">
+                                        <div class="font-black uppercase tracking-wider text-[11px] text-rose-700">Swap Diblokir:</div>
+                                        <ul class="list-disc pl-4 space-y-0.5">
+                                            @foreach ($swapPreview['blockers'] as $b)
+                                                <li>{{ $b }}</li>
+                                            @endforeach
+                                        </ul>
+                                    </div>
+                                @endif
+
+                                @if (!empty($swapPreview['warnings']))
+                                    <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 space-y-1">
+                                        @foreach ($swapPreview['warnings'] as $w)
+                                            <div>⚠️ {{ $w }}</div>
+                                        @endforeach
+                                    </div>
+                                @endif
+
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                                    <div class="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-1.5">
+                                        <div class="flex items-center justify-between">
+                                            <span class="font-black text-indigo-800 text-[11px] uppercase">Slot SKU A ({{ $swapPreview['a']['po_number'] }})</span>
+                                            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold {{ $swapPreview['a']['is_pushed'] ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-600' }}">
+                                                {{ $swapPreview['a']['is_pushed'] ? 'Accurate✓' : 'Lokal' }}
+                                            </span>
+                                        </div>
+                                        <div class="font-bold text-slate-800">{{ $swapPreview['a']['item_name'] }}</div>
+                                        <div class="text-[11px] font-mono text-slate-500">SKU: {{ $swapPreview['a']['item_no'] }} · HPP: Rp {{ number_format($swapPreview['a']['unit_price'], 0, ',', '.') }}</div>
+                                        <div class="pt-1.5 border-t border-indigo-100 flex items-center gap-1.5 font-mono text-[11px]">
+                                            <span class="line-through text-rose-600">{{ $swapPreview['a']['imei'] }}</span>
+                                            <span class="text-slate-400">→</span>
+                                            <span class="font-black text-emerald-700">{{ $swapPreview['b']['imei'] }}</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-1.5">
+                                        <div class="flex items-center justify-between">
+                                            <span class="font-black text-indigo-800 text-[11px] uppercase">Slot SKU B ({{ $swapPreview['b']['po_number'] }})</span>
+                                            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold {{ $swapPreview['b']['is_pushed'] ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-600' }}">
+                                                {{ $swapPreview['b']['is_pushed'] ? 'Accurate✓' : 'Lokal' }}
+                                            </span>
+                                        </div>
+                                        <div class="font-bold text-slate-800">{{ $swapPreview['b']['item_name'] }}</div>
+                                        <div class="text-[11px] font-mono text-slate-500">SKU: {{ $swapPreview['b']['item_no'] }} · HPP: Rp {{ number_format($swapPreview['b']['unit_price'], 0, ',', '.') }}</div>
+                                        <div class="pt-1.5 border-t border-indigo-100 flex items-center gap-1.5 font-mono text-[11px]">
+                                            <span class="line-through text-rose-600">{{ $swapPreview['b']['imei'] }}</span>
+                                            <span class="text-slate-400">→</span>
+                                            <span class="font-black text-emerald-700">{{ $swapPreview['a']['imei'] }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Sold Unit Warning & Confirmation -->
+                                @if ($swapPreview['has_sold_unit'])
+                                    <div class="p-4 bg-amber-50 border-2 border-amber-300 rounded-xl space-y-2.5 text-xs text-amber-900">
+                                        <div class="font-black text-amber-800 flex items-center gap-1.5">
+                                            <span>⚠️ Terdeteksi Unit Sudah Terjual di POS</span>
+                                        </div>
+                                        <div class="space-y-1.5">
+                                            @foreach (['A' => $swapPreview['a'], 'B' => $swapPreview['b']] as $lbl => $unit)
+                                                @if ($unit['is_sold'])
+                                                    <div class="p-2.5 bg-white/80 rounded-lg border border-amber-200 text-[11px]">
+                                                        <b>Unit {{ $lbl }} ({{ $unit['imei'] }})</b> terjual di Nota <b>{{ $unit['sold_order_number'] }}</b>
+                                                        ({{ $unit['sold_order_date'] ?? '-' }}) · Harga jual tetap <b>Rp {{ number_format((float) $unit['sold_price'], 0, ',', '.') }}</b>
+                                                        @if ($unit['accurate_invoice_no'])
+                                                            · SI Accurate: <b>{{ $unit['accurate_invoice_no'] }}</b>
+                                                        @endif
+                                                        @if ($unit['accurate_receipt_no'])
+                                                            · SR: <b>{{ $unit['accurate_receipt_no'] }}</b>
+                                                        @endif
+                                                    </div>
+                                                @endif
+                                            @endforeach
+                                        </div>
+                                        <label class="flex items-start gap-2 pt-1 cursor-pointer">
+                                            <input type="checkbox" wire:model.live="swapAllowSoldOrderResync"
+                                                class="mt-0.5 rounded border-amber-400 text-amber-600 focus:ring-amber-500">
+                                            <span class="font-bold leading-snug">
+                                                Saya menyetujui sistem melakukan rollback sementara SR &amp; SI di Accurate, menukar IMEI di RI, mengubah SKU/HPP nota ke unit fisik sebenarnya (harga jual tetap utuh), lalu menerbitkan ulang SI &amp; SR.
+                                            </span>
+                                        </label>
+                                    </div>
+                                @endif
+
+                                <!-- Steps Summary -->
+                                <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600 space-y-1">
+                                    <div class="font-bold text-slate-700 uppercase tracking-wider text-[10px]">Rencana Eksekusi Otomatis:</div>
+                                    <ol class="list-decimal pl-4 space-y-0.5">
+                                        @foreach ($swapPreview['steps_summary'] as $step)
+                                            <li>{{ $step }}</li>
+                                        @endforeach
+                                    </ol>
+                                </div>
+                            </div>
+                        @endif
+
+                        <!-- Reason & Sync Accurate Toggle -->
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                                Alasan Tukar IMEI <span class="text-rose-500">*</span>
+                            </label>
+                            <textarea wire:model="swapReason" rows="2"
+                                placeholder="Contoh: Salah scan IMEI tertukar antara iPhone 13 128GB dan 256GB saat QC Inbound..."
+                                class="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none resize-none"></textarea>
+                        </div>
+
+                        <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+                            <input type="checkbox" wire:model="swapSyncAccurate"
+                                class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                            <div class="text-xs">
+                                <span class="font-bold text-slate-700">Selaraskan langsung ke Accurate Online</span>
+                                <p class="text-[11px] text-slate-500 mt-0.5">Jika dicentang, sistem otomatis memperbarui dokumen RI (dan melakukan rollback + re-sync SI/SR bila ada unit terjual).</p>
+                            </div>
+                        </label>
+                    </div>
+
+                    <!-- Footer -->
+                    <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
+                        <button type="button" wire:click="closeSwapImeiModal"
+                            class="px-5 py-2.5 bg-white border border-slate-300 text-slate-700 text-xs font-bold rounded-xl hover:bg-slate-100 cursor-pointer">
+                            Batal
+                        </button>
+                        <button type="button" wire:click="executeSwapImei" wire:loading.attr="disabled"
+                            @disabled(!$swapPreview || !$swapPreview['valid'] || ($swapPreview['has_sold_unit'] && !$swapAllowSoldOrderResync))
+                            class="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer">
+                            <svg wire:loading wire:target="executeSwapImei" class="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                            </svg>
+                            <span wire:loading.remove wire:target="executeSwapImei">Eksekusi Tukar IMEI</span>
+                            <span wire:loading wire:target="executeSwapImei">Memproses Swap...</span>
                         </button>
                     </div>
                 </div>
