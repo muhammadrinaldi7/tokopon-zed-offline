@@ -108,6 +108,26 @@ class TokoponBridgeWebhookService
     }
 
     /**
+     * Dorong perubahan kurasi tampil/sembunyi 1 SKU dari CRM ke Tokopon Core.
+     */
+    public function pushProductCurationChange(
+        int $productAccurateId,
+        bool $excluded,
+        int $stock = 0,
+        ?string $branchCode = null,
+        ?string $idempotencyKey = null
+    ): array {
+        $action = $excluded ? 'hide' : 'show';
+
+        return $this->pushInventoryDelta([[
+            'external_product_id' => (string) $productAccurateId,
+            'branch_code' => $branchCode,
+            'stock' => $excluded ? 0 : max(0, $stock),
+            'deleted' => $excluded,
+        ]], $idempotencyKey ?: "curation-prod-{$productAccurateId}-{$action}-" . time());
+    }
+
+    /**
      * Dorong status fulfillment, resi pengiriman, dan SN aktual khusus untuk order 1P yang berasal dari Tokopon Core.
      */
     public function pushOrderFulfillmentUpdate(Order $order, ?string $idempotencyKey = null): array

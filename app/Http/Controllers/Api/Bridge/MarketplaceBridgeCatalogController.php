@@ -11,9 +11,11 @@ use App\Models\ProductAccurate;
 use App\Models\ProductSerialNumber;
 use App\Models\SellPhone;
 use App\Models\TradeIn;
+use App\Services\EcommerceCatalogCurationService;
 use App\Services\EcommerceCatalogExclusionService;
 use App\Services\OnlineStockService;
 use App\Services\SecondUnitShowcaseService;
+use App\Support\CatalogMerchandisingHelper;
 use App\Support\TokoponBridgeSigner;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -50,11 +52,16 @@ class MarketplaceBridgeCatalogController extends Controller
         'CASE',
     ];
 
+    protected EcommerceCatalogCurationService $curationService;
+
     public function __construct(
         protected OnlineStockService $onlineStockService,
         protected SecondUnitShowcaseService $secondUnitService,
-        protected EcommerceCatalogExclusionService $catalogExclusionService
-    ) {}
+        protected EcommerceCatalogExclusionService $catalogExclusionService,
+        ?EcommerceCatalogCurationService $curationService = null
+    ) {
+        $this->curationService = $curationService ?? app(EcommerceCatalogCurationService::class);
+    }
 
     /**
      * Healthcheck ringan & info Business Unit aktif untuk Tokopon Core.
@@ -82,6 +89,9 @@ class MarketplaceBridgeCatalogController extends Controller
             'server_time' => now()->toIso8601String(),
             'business_units' => $businessUnits,
             'online_warehouses_count' => $warehousesCount,
+            'catalog_curation' => [
+                'second_display_mode' => $this->curationService->getSecondDisplayMode(),
+            ],
         ]);
     }
 
@@ -91,6 +101,7 @@ class MarketplaceBridgeCatalogController extends Controller
     public function branches(): JsonResponse
     {
         $businessUnits = BusinessUnit::where('is_active', true)
+            ->where('is_visible_mobile', true)
             ->orderBy('id')
             ->get()
             ->map(fn (BusinessUnit $bu) => [
@@ -140,13 +151,18 @@ class MarketplaceBridgeCatalogController extends Controller
         $condition = strtolower(trim((string) $request->query('condition', 'all')));
         $includeAddons = filter_var($request->query('include_addons', false), FILTER_VALIDATE_BOOLEAN);
         $inStockOnly = filter_var($request->query('in_stock_only', false), FILTER_VALIDATE_BOOLEAN);
+        $respectCuration = filter_var($request->query('respect_curation', true), FILTER_VALIDATE_BOOLEAN);
         $updatedSince = $this->parseUpdatedSince($request->query('updated_since'));
 
-        $activeBuIds = BusinessUnit::where('is_active', true)->pluck('id')->map(fn ($id) => (int) $id)->all();
-        if ($buId !== null) {
-            $targetBuIds = in_array($buId, $activeBuIds, true) ? [$buId] : [];
+        if ($respectCuration) {
+            $targetBuIds = $this->curationService->getVisibleBusinessUnitIds($buId !== null ? [$buId] : null);
         } else {
-            $targetBuIds = $activeBuIds;
+            $activeBuIds = BusinessUnit::where('is_active', true)->pluck('id')->map(fn ($id) => (int) $id)->all();
+            if ($buId !== null) {
+                $targetBuIds = in_array($buId, $activeBuIds, true) ? [$buId] : [];
+            } else {
+                $targetBuIds = $activeBuIds;
+            }
         }
 
         if (empty($targetBuIds)) {
@@ -158,6 +174,9 @@ class MarketplaceBridgeCatalogController extends Controller
                     'last_page' => 1,
                     'per_page' => $perPage,
                     'total' => 0,
+                    'respect_curation' => $respectCuration,
+                    'second_display_mode' => $this->curationService->getSecondDisplayMode(),
+                    'brand_priority' => CatalogMerchandisingHelper::getBrandPriorityForBu($buId),
                     'server_time' => now()->toIso8601String(),
                 ],
             ]);
@@ -175,6 +194,8 @@ class MarketplaceBridgeCatalogController extends Controller
             ->map(fn ($id) => (int) $id)
             ->all();
 
+        $allOnlineWhIds = array_values(array_unique(array_merge($deliveryWhIds, $pickupWhIds)));
+
         $query = ProductAccurate::query()
             ->whereIn('business_unit_id', $targetBuIds)
             ->with([
@@ -188,20 +209,28 @@ class MarketplaceBridgeCatalogController extends Controller
             ]);
 
         $this->catalogExclusionService->applyToProductQuery($query, 'product_accurates');
-        $this->applyDemoUnitGuard($query, 'product_accurates');
+        $this->curationService->applyDemoUnitGuard($query, 'product_accurates');
 
         if (!$includeAddons) {
-            $query->where(function (Builder $q) {
-                $q->whereNull('is_addon')->orWhere('is_addon', false);
-            });
+            $this->curationService->applyNonAddonFilter($query, 'product_accurates');
+        }
+
+        if ($respectCuration) {
+            $this->curationService->applyBusinessUnitCurationFilters($query, $targetBuIds, 'product_accurates');
+            $this->curationService->applyPriceAndStockEligibilityFilter(
+                $query,
+                $allOnlineWhIds,
+                $inStockOnly,
+                'any',
+                'product_accurates'
+            );
         }
 
         if ($updatedSince !== null) {
             $query->where('updated_at', '>=', $updatedSince);
         }
 
-        if ($inStockOnly) {
-            $allOnlineWhIds = array_values(array_unique(array_merge($deliveryWhIds, $pickupWhIds)));
+        if (!$respectCuration && $inStockOnly) {
             if (empty($allOnlineWhIds)) {
                 $query->whereRaw('1 = 0');
             } else {
@@ -345,13 +374,13 @@ class MarketplaceBridgeCatalogController extends Controller
                 'per_warehouse_stock' => $perWarehouseStock,
                 'cover_url' => $product->getEffectiveCoverUrl(),
                 'image_urls' => $product->getEffectiveImageUrls(),
-                'description' => $product->description,
-                'specifications' => $product->specifications ?? [],
+                'description' => $product->getEffectiveDescription(),
+                'specifications' => $product->getEffectiveSpecifications(),
                 'updated_at' => $product->updated_at?->toIso8601String(),
             ];
         });
 
-        if ($inStockOnly) {
+        if (!$respectCuration && $inStockOnly) {
             $formatted = $formatted->filter(
                 fn (array $row) => $row['stock_atp_delivery'] > 0 || $row['stock_atp_pickup'] > 0
             )->values();
@@ -367,6 +396,9 @@ class MarketplaceBridgeCatalogController extends Controller
                 'last_page' => $paginated->lastPage(),
                 'per_page' => $paginated->perPage(),
                 'total' => $paginated->total(),
+                'respect_curation' => $respectCuration,
+                'second_display_mode' => $this->curationService->getSecondDisplayMode(),
+                'brand_priority' => CatalogMerchandisingHelper::getBrandPriorityForBu($buId),
                 'server_time' => now()->toIso8601String(),
             ],
         ]);
@@ -386,7 +418,27 @@ class MarketplaceBridgeCatalogController extends Controller
         $warehouseId = is_numeric($request->query('warehouse_id')) ? (int) $request->query('warehouse_id') : null;
         $productAccurateId = is_numeric($request->query('product_accurate_id')) ? (int) $request->query('product_accurate_id') : null;
         $includeUnavailable = filter_var($request->query('include_unavailable', false), FILTER_VALIDATE_BOOLEAN);
+        $respectCuration = filter_var($request->query('respect_curation', true), FILTER_VALIDATE_BOOLEAN);
         $updatedSince = $this->parseUpdatedSince($request->query('updated_since'));
+
+        $visibleBuIds = $respectCuration
+            ? $this->curationService->getVisibleBusinessUnitIds($buId !== null ? [$buId] : null)
+            : BusinessUnit::where('is_active', true)->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        if ($respectCuration && empty($visibleBuIds)) {
+            return response()->json([
+                'success' => true,
+                'data' => [],
+                'meta' => [
+                    'current_page' => 1,
+                    'last_page' => 1,
+                    'per_page' => $perPage,
+                    'total' => 0,
+                    'respect_curation' => $respectCuration,
+                    'server_time' => now()->toIso8601String(),
+                ],
+            ]);
+        }
 
         $onlineWhIds = $this->onlineStockService
             ->getOnlineWarehouses($buId, 'any')
@@ -407,6 +459,7 @@ class MarketplaceBridgeCatalogController extends Controller
                     'last_page' => 1,
                     'per_page' => $perPage,
                     'total' => 0,
+                    'respect_curation' => $respectCuration,
                     'server_time' => now()->toIso8601String(),
                 ],
             ]);
@@ -427,6 +480,9 @@ class MarketplaceBridgeCatalogController extends Controller
                 'productAccurate.businessUnit',
                 'productAccurate.media',
                 'productAccurate.mediaSource.media',
+                'productAccurate.product.media',
+                'productAccurate.productVariants.media',
+                'productAccurate.secondProductVariants.media',
             ]);
 
         if ($buId !== null) {
@@ -435,6 +491,19 @@ class MarketplaceBridgeCatalogController extends Controller
 
         if ($productAccurateId !== null) {
             $snQuery->where('product_accurate_id', $productAccurateId);
+        }
+
+        if ($respectCuration) {
+            $snQuery->where(function (Builder $q) use ($visibleBuIds) {
+                $q->whereNull('product_accurate_id')
+                    ->orWhereHas('productAccurate', function (Builder $paQ) use ($visibleBuIds) {
+                        $paQ->whereIn('business_unit_id', $visibleBuIds);
+                        $this->catalogExclusionService->applyToProductQuery($paQ, 'product_accurates');
+                        $this->curationService->applyDemoUnitGuard($paQ, 'product_accurates');
+                        $this->curationService->applyNonAddonFilter($paQ, 'product_accurates');
+                        $this->curationService->applyBusinessUnitCurationFilters($paQ, $visibleBuIds, 'product_accurates');
+                    });
+            });
         }
 
         if (!$includeUnavailable) {
@@ -462,6 +531,7 @@ class MarketplaceBridgeCatalogController extends Controller
                     'last_page' => $paginated->lastPage(),
                     'per_page' => $paginated->perPage(),
                     'total' => $paginated->total(),
+                    'respect_curation' => $respectCuration,
                     'server_time' => now()->toIso8601String(),
                 ],
             ]);
@@ -479,7 +549,11 @@ class MarketplaceBridgeCatalogController extends Controller
         if (!empty($paIds)) {
             $allowedPaQuery = ProductAccurate::query()->whereIn('id', $paIds);
             $this->catalogExclusionService->applyToProductQuery($allowedPaQuery, 'product_accurates');
-            $this->applyDemoUnitGuard($allowedPaQuery, 'product_accurates');
+            $this->curationService->applyDemoUnitGuard($allowedPaQuery, 'product_accurates');
+            if ($respectCuration) {
+                $this->curationService->applyNonAddonFilter($allowedPaQuery, 'product_accurates');
+                $this->curationService->applyBusinessUnitCurationFilters($allowedPaQuery, $visibleBuIds, 'product_accurates');
+            }
             $allowedPaLookup = array_fill_keys(
                 $allowedPaQuery->pluck('id')->map(fn ($id) => (int) $id)->all(),
                 true
@@ -588,7 +662,12 @@ class MarketplaceBridgeCatalogController extends Controller
                     'qc_score_passed' => (int) ($qcProfile['passed_count'] ?? 0),
                     'qc_score_total' => (int) ($qcProfile['total_items'] ?? 0),
                     'qc_passport' => $qcProfile,
+                    'is_featured' => (bool) ($pa?->is_featured ?? false),
+                    'featured_order' => (int) ($pa?->featured_order ?? 0),
+                    'description' => $pa?->getEffectiveDescription(),
+                    'specifications' => $pa?->getEffectiveSpecifications() ?? [],
                     'cover_url' => $pa?->getEffectiveCoverUrl(),
+                    'image_urls' => $pa?->getEffectiveImageUrls() ?? [],
                     'updated_at' => $sn->updated_at?->toIso8601String(),
                 ];
             })
@@ -602,6 +681,7 @@ class MarketplaceBridgeCatalogController extends Controller
                 'last_page' => $paginated->lastPage(),
                 'per_page' => $paginated->perPage(),
                 'total' => $paginated->total(),
+                'respect_curation' => $respectCuration,
                 'server_time' => now()->toIso8601String(),
             ],
         ]);
@@ -774,30 +854,11 @@ class MarketplaceBridgeCatalogController extends Controller
 
     protected function applyDemoUnitGuard(Builder $query, string $table = 'product_accurates'): void
     {
-        foreach (self::DEMO_NAME_KEYWORDS as $kw) {
-            $query->whereRaw("UPPER(COALESCE({$table}.name, '')) NOT LIKE ?", ['%' . $kw . '%']);
-        }
-        foreach (self::DEMO_CATEGORY_KEYWORDS as $kw) {
-            $query->whereRaw("UPPER(COALESCE({$table}.categoryName, '')) NOT LIKE ?", ['%' . $kw . '%']);
-        }
+        $this->curationService->applyDemoUnitGuard($query, $table);
     }
 
     protected function isDemoProduct(ProductAccurate $product): bool
     {
-        $nameUpper = strtoupper((string) ($product->name ?? ''));
-        foreach (self::DEMO_NAME_KEYWORDS as $kw) {
-            if (str_contains($nameUpper, $kw)) {
-                return true;
-            }
-        }
-
-        $catUpper = strtoupper((string) ($product->categoryName ?? ''));
-        foreach (self::DEMO_CATEGORY_KEYWORDS as $kw) {
-            if (str_contains($catUpper, $kw)) {
-                return true;
-            }
-        }
-
-        return false;
+        return $this->curationService->isDemoProduct($product);
     }
 }

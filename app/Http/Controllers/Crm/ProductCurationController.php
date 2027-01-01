@@ -9,8 +9,10 @@ use App\Models\EcommerceProductExclusion;
 use App\Models\ProductAccurate;
 use App\Models\Warehouse;
 use App\Services\BannerImageService;
+use App\Services\EcommerceCatalogCurationService;
 use App\Services\EcommerceCatalogExclusionService;
 use App\Services\SettingService;
+use App\Services\TokoponBridgeWebhookService;
 use App\Support\ProductMediaHelper;
 use App\Support\ProductSpecificationHelper;
 use Illuminate\Database\Eloquent\Builder;
@@ -593,6 +595,10 @@ class ProductCurationController extends Controller
 
         EcommerceCatalogExclusionService::clearCache();
 
+        if ($validated['rule_type'] === EcommerceProductExclusion::TYPE_PRODUCT) {
+            $this->notifyBridgeProductCuration((int) $validated['product_accurate_id'], true);
+        }
+
         if ($request->wantsJson() && !$request->header('X-Inertia')) {
             return response()->json([
                 'success' => true,
@@ -659,6 +665,7 @@ class ProductCurationController extends Controller
         }
 
         EcommerceCatalogExclusionService::clearCache();
+        $this->notifyBridgeProductCuration((int) $product->id, $isExcluded);
 
         if ($request->wantsJson() && !$request->header('X-Inertia')) {
             return response()->json([
@@ -678,6 +685,10 @@ class ProductCurationController extends Controller
     {
         $exclusion->update(['is_active' => !$exclusion->is_active]);
         EcommerceCatalogExclusionService::clearCache();
+
+        if ($exclusion->rule_type === EcommerceProductExclusion::TYPE_PRODUCT && $exclusion->product_accurate_id) {
+            $this->notifyBridgeProductCuration((int) $exclusion->product_accurate_id, (bool) $exclusion->is_active);
+        }
 
         $msg = $exclusion->is_active
             ? 'Aturan pengecualian diaktifkan.'
@@ -699,8 +710,15 @@ class ProductCurationController extends Controller
      */
     public function destroyExclusion(Request $request, EcommerceProductExclusion $exclusion): RedirectResponse|JsonResponse
     {
+        $ruleType = $exclusion->rule_type;
+        $productAccurateId = $exclusion->product_accurate_id ? (int) $exclusion->product_accurate_id : null;
+
         $exclusion->delete();
         EcommerceCatalogExclusionService::clearCache();
+
+        if ($ruleType === EcommerceProductExclusion::TYPE_PRODUCT && $productAccurateId !== null) {
+            $this->notifyBridgeProductCuration($productAccurateId, false);
+        }
 
         $msg = 'Aturan pengecualian berhasil dihapus.';
 
@@ -999,54 +1017,50 @@ class ProductCurationController extends Controller
      */
     protected function applyStorefrontCurationRules(Builder $query, mixed $selectedBu = null): void
     {
-        $query->where(function ($q) {
-            $q->whereNull('product_accurates.is_addon')
-                ->orWhere('product_accurates.is_addon', false)
-                ->orWhere('product_accurates.is_addon', 0);
-        });
+        $curationService = app(EcommerceCatalogCurationService::class);
+        $curationService->applyNonAddonFilter($query, 'product_accurates');
 
-        $targetBus = !empty($selectedBu)
-            ? BusinessUnit::where('id', (int) $selectedBu)->get()
-            : BusinessUnit::where('is_active', true)->where('is_visible_mobile', true)->get();
+        $requestedBuIds = !empty($selectedBu) ? [(int) $selectedBu] : null;
+        $targetBuIds = $curationService->getVisibleBusinessUnitIds($requestedBuIds);
 
-        if ($targetBus->isEmpty()) {
-            return;
+        if (empty($targetBuIds)) {
+            if (!empty($selectedBu)) {
+                $targetBuIds = [(int) $selectedBu];
+            } else {
+                return;
+            }
         }
 
-        $query->where(function ($rootQ) use ($targetBus) {
-            foreach ($targetBus as $bu) {
-                $cats = $this->getActiveSettingListForBu(
-                    (int) $bu->id,
-                    'ecommerce_active_categories',
-                    'ecommerce_categories'
-                );
-                $brands = $this->getActiveSettingListForBu(
-                    (int) $bu->id,
-                    'ecommerce_active_brands',
-                    'ecommerce_brands'
-                );
+        $curationService->applyBusinessUnitCurationFilters($query, $targetBuIds, 'product_accurates');
+    }
 
-                $rootQ->orWhere(function ($buQ) use ($bu, $cats, $brands) {
-                    $buQ->where('product_accurates.business_unit_id', $bu->id);
-
-                    if ($cats !== null) {
-                        $this->applyCaseInsensitiveIn($buQ, 'product_accurates.categoryName', $cats);
-                    } else {
-                        $buQ->where(function ($q) {
-                            $q->whereNull('product_accurates.categoryName')
-                                ->orWhere(function ($sub) {
-                                    $sub->where('product_accurates.categoryName', 'not like', '%LDU%')
-                                        ->where('product_accurates.categoryName', 'not like', '%DEMO%');
-                                });
-                        });
-                    }
-
-                    if ($brands !== null) {
-                        $this->applyCaseInsensitiveIn($buQ, 'product_accurates.brandName', $brands);
-                    }
-                });
+    /**
+     * Kirim sinyal perubahan kurasi ke Tokopon Core tanpa memblokir simpanan CRM jika webhook gagal.
+     */
+    protected function notifyBridgeProductCuration(int $productAccurateId, bool $excluded): void
+    {
+        try {
+            $stock = 0;
+            if (!$excluded) {
+                $onlineWhIds = Warehouse::where('is_online_store', true)->pluck('id')->all();
+                if (!empty($onlineWhIds)) {
+                    $stock = (int) DB::table('warehouse_stocks')
+                        ->where('variant_id', $productAccurateId)
+                        ->whereIn('variant_type', EcommerceCatalogCurationService::VARIANT_TYPES)
+                        ->whereIn('warehouse_id', $onlineWhIds)
+                        ->where('stock', '>', 0)
+                        ->sum('stock');
+                }
             }
-        });
+
+            app(TokoponBridgeWebhookService::class)->pushProductCurationChange(
+                $productAccurateId,
+                $excluded,
+                max(0, $stock)
+            );
+        } catch (\Throwable) {
+            // Jangan gagalkan perubahan kurasi CRM bila server webhook Tokopon Core sedang tidak terjangkau.
+        }
     }
 
     /**

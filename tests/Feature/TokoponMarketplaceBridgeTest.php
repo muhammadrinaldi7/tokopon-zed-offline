@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Crm\ProductCurationController;
 use App\Jobs\SendTokoponBridgeWebhookJob;
 use App\Jobs\SyncOrderToAccurateJob;
 use App\Jobs\SyncSalesOrderToAccurateJob;
@@ -22,9 +23,11 @@ use App\Models\WarehouseStock;
 use App\Services\EcommerceCatalogExclusionService;
 use App\Services\MobileOrderService;
 use App\Services\OnlineStockService;
+use App\Services\SettingService;
 use App\Services\TokoponBridgeWebhookService;
 use App\Support\TokoponBridgeSigner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -669,5 +672,248 @@ class TokoponMarketplaceBridgeTest extends TestCase
         $snExpiredFresh = $snExpired->fresh();
         $this->assertSame('Available', $snExpiredFresh->status);
         $this->assertTrue($snExpiredFresh->updated_at->gt($oldTimestamp));
+    }
+
+    public function test_bridge_catalog_respects_crm_curation_sql_in_stock_pagination_and_pushes_exclusion_webhook(): void
+    {
+        Http::fake([
+            'https://core.tokopon.test/*' => Http::response(['success' => true], 200),
+        ]);
+        config([
+            'services.tokopon_bridge.core_webhook_url' => 'https://core.tokopon.test',
+        ]);
+
+        $hiddenBu = BusinessUnit::updateOrCreate(
+            ['code' => 'internal_only'],
+            [
+                'name' => 'Internal Gudang',
+                'is_active' => true,
+                'is_visible_mobile' => false,
+                'mobile_category' => 'BARU',
+            ]
+        );
+
+        Warehouse::create([
+            'warehouse_id' => 9199,
+            'name' => 'Gudang Hidden',
+            'business_unit_id' => $hiddenBu->id,
+            'is_online_store' => true,
+            'allow_online_delivery' => true,
+            'allow_store_pickup' => true,
+            'city' => 'Banjarmasin',
+            'fulfillment_priority' => 9,
+        ]);
+
+        $hiddenBuProduct = ProductAccurate::create([
+            'accurate_id' => 'BRG-HIDDEN-BU',
+            'database_source' => 'internal',
+            'item_no' => 'HIDDEN-01',
+            'name' => 'IPHONE 15 INTERNAL ONLY',
+            'brandName' => 'APPLE',
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 12000000,
+            'stock' => 2,
+            'has_sn' => false,
+            'business_unit_id' => $hiddenBu->id,
+        ]);
+
+        $allowedProduct = ProductAccurate::create([
+            'accurate_id' => 'BRG-CURATED-OK',
+            'database_source' => 'syihab',
+            'item_no' => 'AP-16-128',
+            'name' => 'IPHONE 16 128GB',
+            'brandName' => 'APPLE',
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 14999000,
+            'stock' => 3,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+        WarehouseStock::create([
+            'variant_type' => ProductAccurate::class,
+            'variant_id' => $allowedProduct->id,
+            'warehouse_id' => $this->syihabWarehouse->id,
+            'stock' => 3,
+        ]);
+
+        $zeroPriceProduct = ProductAccurate::create([
+            'accurate_id' => 'BRG-ZERO-PRICE',
+            'database_source' => 'syihab',
+            'item_no' => 'AP-ZERO-01',
+            'name' => 'IPHONE 16 TANPA HARGA',
+            'brandName' => 'APPLE',
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 0,
+            'stock' => 2,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+        WarehouseStock::create([
+            'variant_type' => ProductAccurate::class,
+            'variant_id' => $zeroPriceProduct->id,
+            'warehouse_id' => $this->syihabWarehouse->id,
+            'stock' => 2,
+        ]);
+
+        $outOfStockProduct = ProductAccurate::create([
+            'accurate_id' => 'BRG-OOS',
+            'database_source' => 'syihab',
+            'item_no' => 'AP-OOS-01',
+            'name' => 'IPHONE 15 PRO HABIS',
+            'brandName' => 'APPLE',
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 18000000,
+            'stock' => 0,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+
+        $blockedBrandProduct = ProductAccurate::create([
+            'accurate_id' => 'BRG-BRAND-OFF',
+            'database_source' => 'syihab',
+            'item_no' => 'XM-14-256',
+            'name' => 'XIAOMI 14 256GB',
+            'brandName' => 'XIAOMI',
+            'categoryName' => 'HANDPHONE',
+            'base_price' => 9999000,
+            'stock' => 4,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+        WarehouseStock::create([
+            'variant_type' => ProductAccurate::class,
+            'variant_id' => $blockedBrandProduct->id,
+            'warehouse_id' => $this->syihabWarehouse->id,
+            'stock' => 4,
+        ]);
+
+        $blockedCatProduct = ProductAccurate::create([
+            'accurate_id' => 'BRG-CAT-OFF',
+            'database_source' => 'syihab',
+            'item_no' => 'AP-ACC-01',
+            'name' => 'APPLE CHARGER 20W',
+            'brandName' => 'APPLE',
+            'categoryName' => 'ACCESSORIES',
+            'base_price' => 450000,
+            'stock' => 5,
+            'has_sn' => false,
+            'business_unit_id' => $this->syihabBu->id,
+        ]);
+        WarehouseStock::create([
+            'variant_type' => ProductAccurate::class,
+            'variant_id' => $blockedCatProduct->id,
+            'warehouse_id' => $this->syihabWarehouse->id,
+            'stock' => 5,
+        ]);
+
+        $settings = app(SettingService::class);
+        $settings->set("ecommerce_active_categories_{$this->syihabBu->id}", ['HANDPHONE'], 'json');
+        $settings->set("ecommerce_active_brands_{$this->syihabBu->id}", ['APPLE'], 'json');
+        $settings->set("ecommerce_active_categories_{$this->secondBu->id}", ['HP SECOND'], 'json');
+        $settings->set("ecommerce_active_brands_{$this->secondBu->id}", ['APPLE'], 'json');
+
+        $allowedSecond = ProductAccurate::create([
+            'accurate_id' => 'BRG-2ND-OK',
+            'database_source' => 'second',
+            'item_no' => 'AP-2ND-OK',
+            'name' => 'IPHONE 14 HP 2ND',
+            'brandName' => 'APPLE',
+            'categoryName' => 'HP SECOND',
+            'base_price' => 8500000,
+            'has_sn' => true,
+            'business_unit_id' => $this->secondBu->id,
+        ]);
+        ProductSerialNumber::create([
+            'product_accurate_id' => $allowedSecond->id,
+            'item_no' => $allowedSecond->item_no,
+            'serial_number' => '356700000000001',
+            'warehouse_id' => $this->secondWarehouse->id,
+            'business_unit_id' => $this->secondBu->id,
+            'status' => 'Available',
+            'sell_price' => 8500000,
+        ]);
+
+        $blockedSecond = ProductAccurate::create([
+            'accurate_id' => 'BRG-2ND-OFF',
+            'database_source' => 'second',
+            'item_no' => 'SS-2ND-OFF',
+            'name' => 'SAMSUNG S23 HP 2ND',
+            'brandName' => 'SAMSUNG',
+            'categoryName' => 'HP SECOND',
+            'base_price' => 7500000,
+            'has_sn' => true,
+            'business_unit_id' => $this->secondBu->id,
+        ]);
+        ProductSerialNumber::create([
+            'product_accurate_id' => $blockedSecond->id,
+            'item_no' => $blockedSecond->item_no,
+            'serial_number' => '356700000000002',
+            'warehouse_id' => $this->secondWarehouse->id,
+            'business_unit_id' => $this->secondBu->id,
+            'status' => 'Available',
+            'sell_price' => 7500000,
+        ]);
+
+        // 1. /branches hanya mengembalikan BU dengan is_visible_mobile = true
+        $branchesRes = $this->getJson('/api/v1/bridge/branches', $this->signedHeaders('GET', '/api/v1/bridge/branches'));
+        $branchesRes->assertOk();
+        $branchBuIds = array_column($branchesRes->json('data.business_units'), 'id');
+        $this->assertContains($this->syihabBu->id, $branchBuIds);
+        $this->assertNotContains($hiddenBu->id, $branchBuIds);
+
+        // 2. /catalog/products menghormati kurasi CRM + base_price > 0 + in_stock_only di level SQL
+        $inStockPath = '/api/v1/bridge/catalog/products?in_stock_only=1&per_page=1';
+        $curatedRes = $this->getJson($inStockPath, $this->signedHeaders('GET', $inStockPath));
+        $curatedRes->assertOk()
+            ->assertJsonPath('meta.respect_curation', true)
+            ->assertJsonPath('meta.total', 2);
+
+        $allCuratedPath = '/api/v1/bridge/catalog/products?in_stock_only=1&per_page=50';
+        $allCuratedRes = $this->getJson($allCuratedPath, $this->signedHeaders('GET', $allCuratedPath));
+        $allCuratedRes->assertOk();
+        $ids = array_column($allCuratedRes->json('data'), 'external_product_id');
+        $this->assertContains((string) $allowedProduct->id, $ids);
+        $this->assertContains((string) $allowedSecond->id, $ids);
+        $this->assertNotContains((string) $hiddenBuProduct->id, $ids);
+        $this->assertNotContains((string) $zeroPriceProduct->id, $ids);
+        $this->assertNotContains((string) $outOfStockProduct->id, $ids);
+        $this->assertNotContains((string) $blockedBrandProduct->id, $ids);
+        $this->assertNotContains((string) $blockedCatProduct->id, $ids);
+
+        // 3. /catalog/second-units menghormati kurasi CRM
+        $secondRes = $this->getJson('/api/v1/bridge/catalog/second-units', $this->signedHeaders('GET', '/api/v1/bridge/catalog/second-units'));
+        $secondRes->assertOk()
+            ->assertJsonPath('meta.respect_curation', true)
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.external_product_id', (string) $allowedSecond->id);
+
+        // 4. respect_curation=0 melewati filter BU/kategori/merek/harga
+        $bypassPath = '/api/v1/bridge/catalog/products?respect_curation=0&per_page=50';
+        $bypassRes = $this->getJson($bypassPath, $this->signedHeaders('GET', $bypassPath));
+        $bypassRes->assertOk()->assertJsonPath('meta.respect_curation', false);
+        $bypassIds = array_column($bypassRes->json('data'), 'external_product_id');
+        $this->assertContains((string) $hiddenBuProduct->id, $bypassIds);
+        $this->assertContains((string) $blockedBrandProduct->id, $bypassIds);
+        $this->assertContains((string) $blockedCatProduct->id, $bypassIds);
+        $this->assertContains((string) $zeroPriceProduct->id, $bypassIds);
+
+        // 5. Toggle exclusion di ProductCurationController mengirim webhook inventory.delta bertanda tangan
+        $admin = User::factory()->create();
+        $this->actingAs($admin);
+        $req = Request::create("/crm/products/{$allowedProduct->id}/toggle-exclusion", 'POST', [], [], [], [
+            'HTTP_ACCEPT' => 'application/json',
+        ]);
+        $toggleRes = app(ProductCurationController::class)->toggleProductExclusion($req, $allowedProduct);
+        $this->assertSame(200, $toggleRes->getStatusCode());
+
+        Http::assertSent(function ($request) use ($allowedProduct) {
+            $body = $request->data();
+
+            return str_contains($request->url(), '/webhooks/zedpos/inventory')
+                && $request->hasHeader('X-Tokopon-Signature')
+                && ($body['event'] ?? null) === 'inventory.delta'
+                && ($body['changes'][0]['external_product_id'] ?? null) === (string) $allowedProduct->id
+                && ($body['changes'][0]['deleted'] ?? null) === true;
+        });
     }
 }
