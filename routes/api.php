@@ -33,6 +33,11 @@ Route::get('/v1/public/about', [\App\Http\Controllers\Api\PublicAboutProfileCont
     ->middleware(['api.client.key', 'throttle:60,1'])
     ->name('api.public.about');
 
+// Undian Hadiah & Doorprize Stage API (Publik via Nginx Proxy — tanpa throttle ketat agar bebas 429)
+Route::match(['get', 'post'], '/v1/public/undian', [\App\Http\Controllers\Api\PublicUndianController::class, 'handle'])
+    ->middleware(['api.client.key'])
+    ->name('api.public.undian');
+
 // Dynamic Sitemap XML (Publik bebas X-Client-Key — untuk Search Engine Crawler & Nginx Proxy)
 Route::get('/v1/public/sitemap.xml', [\App\Http\Controllers\Api\PublicSitemapController::class, 'index'])
     ->middleware('throttle:60,1')
