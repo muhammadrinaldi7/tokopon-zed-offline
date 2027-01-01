@@ -243,13 +243,70 @@ class PublicUndianController extends Controller
         $body = $this->readJsonBody($request);
         $extra = is_array($body['participants'] ?? null) ? $body['participants'] : [];
         $startOrder = (int) ($body['startOrder'] ?? 0);
+        $autoNumber = (bool) ($body['autoNumber'] ?? false);
 
-        $versions = DB::transaction(function () use ($extra, $startOrder): array {
-            $this->upsertParticipantsBatch($extra, $startOrder);
-            return $this->bumpVersions(false, true, false);
+        $result = DB::transaction(function () use ($extra, $startOrder, $autoNumber): array {
+            $this->ensureMainConfigRow();
+            // Serialize concurrent registrations across multiple laptops
+            DB::table('undian_config')->where('id', self::CONFIG_ID)->lockForUpdate()->first();
+
+            $existingRows = DB::table('undian_participants')
+                ->select('nokedatangan', 'sort_order')
+                ->get();
+
+            $maxNumber = 0;
+            $maxOrder = -1;
+            foreach ($existingRows as $row) {
+                $trimmedNo = trim((string) ($row->nokedatangan ?? ''));
+                if ($trimmedNo !== '' && preg_match('/^\d+$/', $trimmedNo)) {
+                    $num = (int) $trimmedNo;
+                    if ($num > $maxNumber) {
+                        $maxNumber = $num;
+                    }
+                }
+                $order = (int) ($row->sort_order ?? 0);
+                if ($order > $maxOrder) {
+                    $maxOrder = $order;
+                }
+            }
+
+            $normalized = [];
+            $assigned = [];
+            foreach ($extra as $p) {
+                if (!is_array($p) || empty($p['id'])) {
+                    continue;
+                }
+
+                $rawNo = trim((string) ($p['nokedatangan'] ?? ''));
+                if ($autoNumber || $rawNo === '') {
+                    $maxNumber++;
+                    $p['nokedatangan'] = str_pad((string) $maxNumber, 3, '0', STR_PAD_LEFT);
+                } elseif (preg_match('/^\d+$/', $rawNo)) {
+                    $p['nokedatangan'] = $rawNo;
+                    $maxNumber = max($maxNumber, (int) $rawNo);
+                } else {
+                    $p['nokedatangan'] = $rawNo;
+                }
+
+                if (trim((string) ($p['nama'] ?? '')) === '') {
+                    $p['nama'] = 'Peserta ' . $p['nokedatangan'];
+                }
+
+                $normalized[] = $p;
+                $assigned[] = [
+                    'id' => (string) $p['id'],
+                    'nokedatangan' => (string) $p['nokedatangan'],
+                ];
+            }
+
+            $effectiveStartOrder = max($startOrder, $maxOrder + 1);
+            $this->upsertParticipantsBatch($normalized, $effectiveStartOrder);
+            $versions = $this->bumpVersions(false, true, false);
+
+            return array_merge(['ok' => true, 'assigned' => $assigned], $versions);
         });
 
-        return $this->respond(array_merge(['ok' => true], $versions));
+        return $this->respond($result);
     }
 
     private function handleReplaceParticipants(Request $request): JsonResponse
