@@ -211,9 +211,34 @@
                         @endforeach
                     </div>
 
+                    @if (count($selectedPmStr) > 0)
+                        <div class="mt-3 p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/50">
+                            <label class="relative inline-flex items-start cursor-pointer">
+                                <input type="checkbox" wire:model.live="allow_split_payment" class="sr-only peer">
+                                <div
+                                    class="mt-0.5 w-11 h-6 shrink-0 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600">
+                                </div>
+                                <div class="ml-3">
+                                    <span class="text-sm font-bold text-gray-800">Berlaku untuk Split Payment</span>
+                                    @if ($allow_split_payment)
+                                        <p class="text-xs text-emerald-700 mt-0.5">
+                                            Promo tetap berlaku saat pelanggan melakukan split payment bersama metode lain,
+                                            selama minimal salah satu metode terpilih di atas digunakan (nominal &gt; 0).
+                                        </p>
+                                    @else
+                                        <p class="text-xs text-amber-700 mt-0.5">
+                                            Promo HANYA berlaku jika seluruh pembayaran menggunakan metode yang dipilih di
+                                            atas (tidak boleh digabung/split dengan metode lain).
+                                        </p>
+                                    @endif
+                                </div>
+                            </label>
+                        </div>
+                    @endif
+
                     <p class="text-xs text-gray-500 mt-2">Kosongkan jika promo berlaku untuk semua metode pembayaran.
-                        Jika dipilih, promo HANYA berlaku jika kasir memilih salah satu dari metode pembayaran di atas
-                        pada saat Checkout.</p>
+                        Jika dipilih, atur apakah promo wajib digunakan penuh (non-split) atau boleh digabung dengan
+                        metode pembayaran lain (split payment).</p>
                     @error('selected_payment_methods')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                     @enderror

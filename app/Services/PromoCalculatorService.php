@@ -12,7 +12,7 @@ class PromoCalculatorService
      */
     public function getEligiblePromos(array $cart, int $branchId, ?int $businessUnitId = null)
     {
-        $promos = Promo::with(['skus', 'bundleSkus.variant.product', 'branches'])
+        $promos = Promo::with(['skus', 'bundleSkus.variant.product', 'branches', 'paymentMethods'])
             ->where('is_active', true)
             ->where(function ($q) use ($businessUnitId) {
                 $q->whereNull('business_unit_id');

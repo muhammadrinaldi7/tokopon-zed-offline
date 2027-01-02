@@ -51,6 +51,7 @@ class Index extends Component
                     'is_active'              => false, // Langsung non-aktif untuk template
                     'is_multiply'            => $promo->is_multiply,
                     'is_combinable'          => $promo->is_combinable,
+                    'allow_split_payment'    => (bool) $promo->allow_split_payment,
                     'quota'                  => $promo->quota,
                     'min_transaction_amount' => $promo->min_transaction_amount,
                     'min_qty'                => $promo->min_qty,

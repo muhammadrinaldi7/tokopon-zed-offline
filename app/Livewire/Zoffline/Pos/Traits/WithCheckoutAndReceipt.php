@@ -255,18 +255,21 @@ trait WithCheckoutAndReceipt
                 }
 
                 $promos = \App\Models\Promo::with('paymentMethods')->whereIn('id', $this->selectedPromos)->get();
-                $usedPaymentMethodIds = collect($this->payments)->pluck('payment_method_id')->filter()->unique()->toArray();
+                $usedPaymentMethodIds = collect($this->payments)
+                    ->filter(function ($p) {
+                        $amount = (float) preg_replace('/[^0-9]/', '', (string) ($p['amount'] ?? 0));
+                        return !empty($p['payment_method_id']) && $amount > 0;
+                    })
+                    ->pluck('payment_method_id')
+                    ->map(fn($id) => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->toArray();
 
                 foreach ($promos as $promo) {
-                    if ($promo->paymentMethods->count() > 0) {
-                        $requiredPmIds = $promo->paymentMethods->pluck('id')->toArray();
-                        $unsupportedUsedIds = array_diff($usedPaymentMethodIds, $requiredPmIds);
-                        $hasValidPm = count($unsupportedUsedIds) === 0;
-                        if (!$hasValidPm) {
-                            $pmNames = $promo->paymentMethods->map(fn($pm) => $pm->full_label)->implode(', ');
-                            $this->dispatch('toast', title: 'Promo Tidak Berlaku', message: "Promo {$promo->name} hanya berlaku untuk pembayaran menggunakan: {$pmNames}.", type: 'error');
-                            return;
-                        }
+                    if (!$promo->isCompatibleWithPaymentMethods($usedPaymentMethodIds)) {
+                        $this->dispatch('toast', title: 'Promo Tidak Berlaku', message: $promo->getPaymentMethodRestrictionMessage(), type: 'error');
+                        return;
                     }
                 }
             }

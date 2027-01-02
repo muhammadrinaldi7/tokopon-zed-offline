@@ -540,27 +540,36 @@ trait WithPaymentAndPromo
     public function checkPromoPaymentMethodCompatibility()
     {
         if (empty($this->selectedPromos)) return;
-        
+
         $promos = \App\Models\Promo::with('paymentMethods')->whereIn('id', $this->selectedPromos)->get();
-        $usedPaymentMethodIds = collect($this->payments)->pluck('payment_method_id')->filter()->unique()->toArray();
-        
-        if (empty($usedPaymentMethodIds)) return; 
-        
+        $usedPaymentMethodIds = collect($this->payments)
+            ->pluck('payment_method_id')
+            ->filter()
+            ->map(fn($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->toArray();
+
+        if (empty($usedPaymentMethodIds)) return;
+
         $invalidPromos = [];
         foreach ($promos as $promo) {
-            if ($promo->paymentMethods->count() > 0) {
-                $requiredPmIds = $promo->paymentMethods->pluck('id')->toArray();
-                $unsupportedUsedIds = array_diff($usedPaymentMethodIds, $requiredPmIds);
-                $hasValidPm = count($unsupportedUsedIds) === 0;
-                
-                if (!$hasValidPm) {
-                    $invalidPromos[] = $promo->id;
-                    $pmNames = $promo->paymentMethods->map(fn($pm) => $pm->full_label)->implode(', ');
-                    $this->dispatch('toast', title: 'Promo Dilepas', message: "Promo {$promo->name} dilepas karena hanya berlaku untuk pembayaran menggunakan: {$pmNames}.", type: 'warning');
-                }
+            if ($promo->paymentMethods->isEmpty()) {
+                continue;
+            }
+
+            // Pada mode split dengan allow_split_payment aktif, jangan lepas promo di tengah input baris pembayaran.
+            // Validasi akhir dilakukan saat tombol Checkout ditekan.
+            if ($this->paymentMode === 'split' && $promo->allow_split_payment) {
+                continue;
+            }
+
+            if (!$promo->isCompatibleWithPaymentMethods($usedPaymentMethodIds)) {
+                $invalidPromos[] = $promo->id;
+                $this->dispatch('toast', title: 'Promo Dilepas', message: $promo->getPaymentMethodRestrictionMessage(), type: 'warning');
             }
         }
-        
+
         if (!empty($invalidPromos)) {
             $this->selectedPromos = array_values(array_diff($this->selectedPromos, $invalidPromos));
             $this->applyPromosToCart();

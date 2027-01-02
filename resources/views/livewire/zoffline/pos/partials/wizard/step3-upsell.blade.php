@@ -302,6 +302,25 @@
                                 {{ $promo->name }}</h4>
                             <p class="text-[10px] text-gray-500 mt-1 line-clamp-2">
                                 {{ $promo->description ?? 'Nikmati potongan harga spesial.' }}</p>
+                            @if ($promo->paymentMethods->isNotEmpty())
+                                @php
+                                    $pmLabels = $promo->paymentMethods->map(fn($pm) => $pm->full_label)->implode(', ');
+                                @endphp
+                                <div class="mt-1.5 flex flex-wrap items-center gap-1" title="Metode pembayaran: {{ $pmLabels }}">
+                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 text-[10px] font-medium">
+                                        Bayar: {{ \Illuminate\Support\Str::limit($pmLabels, 40) }}
+                                    </span>
+                                    @if ($promo->allow_split_payment)
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                            Bisa Split
+                                        </span>
+                                    @else
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">
+                                            Non-Split
+                                        </span>
+                                    @endif
+                                </div>
+                            @endif
                         </div>
                         <div class="text-right shrink-0 pr-6">
                             @if ($promo->discount_type === 'fixed')

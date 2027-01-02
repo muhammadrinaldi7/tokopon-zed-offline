@@ -31,6 +31,7 @@ class Form extends Component
     public $quota;
     public $selected_branches = [];
     public $selected_payment_methods = [];
+    public $allow_split_payment = false;
 
     // Conditions
     public $min_transaction_amount;
@@ -77,6 +78,7 @@ class Form extends Component
             $this->quota = $promo->quota;
             $this->selected_branches = $promo->branches->pluck('id')->toArray();
             $this->selected_payment_methods = $promo->paymentMethods->pluck('id')->map(fn($id) => (string) $id)->toArray();
+            $this->allow_split_payment = (bool) $promo->allow_split_payment;
 
             $this->min_transaction_amount = $promo->min_transaction_amount !== null ? (int) $promo->min_transaction_amount : null;
             $this->min_qty = $promo->min_qty;
@@ -264,6 +266,7 @@ class Form extends Component
             'quota' => 'nullable|integer|min:1',
             'selected_branches' => 'array',
             'selected_payment_methods' => 'array',
+            'allow_split_payment' => 'boolean',
             'min_transaction_amount' => 'nullable|numeric|min:0',
             'min_qty' => 'nullable|integer|min:1',
             'max_qty' => 'nullable|integer|min:1',
@@ -312,6 +315,7 @@ class Form extends Component
             'is_active' => $this->is_active,
             'is_multiply' => $this->is_multiply,
             'is_combinable' => $this->is_combinable,
+            'allow_split_payment' => !empty($this->selected_payment_methods) ? (bool) $this->allow_split_payment : false,
             'quota' => $this->quota ?: null,
             'min_transaction_amount' => $this->min_transaction_amount ?: null,
             'min_qty' => $this->min_qty ?: null,
@@ -364,6 +368,13 @@ class Form extends Component
         return $this->redirectRoute('admin.promos.index', navigate: true);
     }
 
+    public function updatedSelectedPaymentMethods(): void
+    {
+        if (empty($this->selected_payment_methods)) {
+            $this->allow_split_payment = false;
+        }
+    }
+
     public function togglePaymentGroup(array $ids): void
     {
         $ids = array_map('strval', $ids);
@@ -376,11 +387,16 @@ class Form extends Component
         } else {
             $this->selected_payment_methods = array_values(array_unique(array_merge($current, $ids)));
         }
+
+        if (empty($this->selected_payment_methods)) {
+            $this->allow_split_payment = false;
+        }
     }
 
     public function clearPaymentMethods(): void
     {
         $this->selected_payment_methods = [];
+        $this->allow_split_payment = false;
     }
 
     public function render()
