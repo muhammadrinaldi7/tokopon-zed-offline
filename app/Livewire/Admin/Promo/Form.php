@@ -76,7 +76,7 @@ class Form extends Component
             $this->is_combinable = $promo->is_combinable;
             $this->quota = $promo->quota;
             $this->selected_branches = $promo->branches->pluck('id')->toArray();
-            $this->selected_payment_methods = $promo->paymentMethods->pluck('id')->toArray();
+            $this->selected_payment_methods = $promo->paymentMethods->pluck('id')->map(fn($id) => (string) $id)->toArray();
 
             $this->min_transaction_amount = $promo->min_transaction_amount !== null ? (int) $promo->min_transaction_amount : null;
             $this->min_qty = $promo->min_qty;
@@ -364,20 +364,92 @@ class Form extends Component
         return $this->redirectRoute('admin.promos.index', navigate: true);
     }
 
+    public function togglePaymentGroup(array $ids): void
+    {
+        $ids = array_map('strval', $ids);
+        $current = array_map('strval', $this->selected_payment_methods);
+
+        $allSelected = count($ids) > 0 && count(array_diff($ids, $current)) === 0;
+
+        if ($allSelected) {
+            $this->selected_payment_methods = array_values(array_diff($current, $ids));
+        } else {
+            $this->selected_payment_methods = array_values(array_unique(array_merge($current, $ids)));
+        }
+    }
+
+    public function clearPaymentMethods(): void
+    {
+        $this->selected_payment_methods = [];
+    }
+
     public function render()
     {
+        $buId = \Illuminate\Support\Facades\Auth::user()->getActiveBusinessUnitId();
+
         $branchesQuery = \App\Models\Branch::query();
         if (\Illuminate\Support\Facades\Auth::check() && \Illuminate\Support\Facades\Auth::user()->business_unit_id) {
             $branchesQuery->where('business_unit_id', \Illuminate\Support\Facades\Auth::user()->business_unit_id);
         }
 
-        return view('livewire.admin.promo.form', [
-            'brands' => Brand::where('business_unit_id', \Illuminate\Support\Facades\Auth::user()->getActiveBusinessUnitId())->orderBy('name')->get(),
-            'branches' => $branchesQuery->orderBy('name')->get(),
-            'paymentMethods' => \App\Models\PaymentMethod::where(function ($q) {
-                $buId = \Illuminate\Support\Facades\Auth::user()->getActiveBusinessUnitId();
+        $selectedPmIds = array_values(array_filter(array_map('intval', $this->selected_payment_methods)));
+
+        $paymentMethods = \App\Models\PaymentMethod::where(function ($q) use ($buId) {
                 $q->where('business_unit_id', $buId)->orWhereNull('business_unit_id');
-            })->orderBy('name')->get(),
+            })
+            ->where(function ($q) use ($selectedPmIds) {
+                $q->where('is_active', true);
+                if (!empty($selectedPmIds)) {
+                    $q->orWhereIn('id', $selectedPmIds);
+                }
+            })
+            ->orderByRaw("CASE WHEN category = 'TUNAI' THEN 0 ELSE 1 END")
+            ->orderBy('bank_name')
+            ->orderBy('name')
+            ->get();
+
+        $groupedPaymentMethods = $paymentMethods
+            ->groupBy(function ($pm) {
+                if (strtoupper((string) $pm->category) === 'TUNAI') {
+                    return '__TUNAI__';
+                }
+                $bank = trim((string) $pm->bank_name);
+                return $bank !== '' ? strtoupper($bank) : '__LAINNYA__';
+            })
+            ->map(function ($items, $groupKey) {
+                if ($groupKey === '__TUNAI__') {
+                    $label = 'Tunai / Barter';
+                    $isCash = true;
+                } elseif ($groupKey === '__LAINNYA__') {
+                    $label = 'Non-Tunai Lainnya';
+                    $isCash = false;
+                } else {
+                    $label = trim((string) $items->first()->bank_name);
+                    $isCash = false;
+                }
+
+                $nameCounts = $items->map(fn($item) => strtolower(trim((string) $item->name)))->countBy();
+
+                return [
+                    'key' => $groupKey,
+                    'label' => $label,
+                    'is_cash' => $isCash,
+                    'ids' => $items->pluck('id')->map(fn($id) => (string) $id)->values()->toArray(),
+                    'items' => $items->map(function ($item) use ($nameCounts) {
+                        $normalizedName = strtolower(trim((string) $item->name));
+                        return [
+                            'model' => $item,
+                            'has_duplicate_name' => ($nameCounts[$normalizedName] ?? 0) > 1,
+                        ];
+                    })->values(),
+                ];
+            })
+            ->values();
+
+        return view('livewire.admin.promo.form', [
+            'brands' => Brand::where('business_unit_id', $buId)->orderBy('name')->get(),
+            'branches' => $branchesQuery->orderBy('name')->get(),
+            'groupedPaymentMethods' => $groupedPaymentMethods,
         ]);
     }
 }

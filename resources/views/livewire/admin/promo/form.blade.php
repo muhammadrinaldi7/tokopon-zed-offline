@@ -130,19 +130,87 @@
                 </div>
 
                 <div class="md:col-span-2 mt-4">
-                    <label class="block text-sm font-bold text-gray-700 mb-2">Dukungan Metode Pembayaran
-                        (Opsional)</label>
-                    <div class="flex flex-wrap gap-2">
-                        @foreach ($paymentMethods as $pm)
-                            <label
-                                class="inline-flex items-center cursor-pointer bg-white border border-gray-200 px-3 py-1.5 rounded-lg text-sm shadow-sm hover:bg-gray-50">
-                                <input type="checkbox" wire:model="selected_payment_methods"
-                                    value="{{ $pm->id }}"
-                                    class="rounded text-indigo-600 focus:ring-indigo-500 mr-2">
-                                <span class="font-medium text-gray-700">{{ $pm->name }}</span>
-                            </label>
+                    @php
+                        $selectedPmStr = array_map('strval', $selected_payment_methods);
+                    @endphp
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                        <label class="block text-sm font-bold text-gray-700">
+                            Dukungan Metode Pembayaran (Opsional)
+                        </label>
+                        @if (count($selectedPmStr) > 0)
+                            <div class="flex items-center gap-2">
+                                <span
+                                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                    {{ count($selectedPmStr) }} metode dipilih
+                                </span>
+                                <button type="button" wire:click="clearPaymentMethods"
+                                    class="text-xs font-semibold text-red-600 hover:text-red-700 hover:underline">
+                                    Reset Semua
+                                </button>
+                            </div>
+                        @endif
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        @foreach ($groupedPaymentMethods as $group)
+                            @php
+                                $groupSelectedCount = count(array_intersect($group['ids'], $selectedPmStr));
+                                $groupAllSelected = count($group['ids']) > 0 && $groupSelectedCount === count($group['ids']);
+                            @endphp
+                            <div class="bg-gray-50/70 border border-gray-200 rounded-xl p-3.5">
+                                <div class="flex items-center justify-between gap-2 mb-2.5 pb-2 border-b border-gray-200/80">
+                                    <div class="flex items-center gap-2">
+                                        <span
+                                            class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold {{ $group['is_cash'] ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-100 text-indigo-800' }}">
+                                            {{ $group['label'] }}
+                                        </span>
+                                        <span class="text-[11px] text-gray-500">
+                                            {{ $groupSelectedCount }}/{{ count($group['ids']) }}
+                                        </span>
+                                    </div>
+                                    <button type="button"
+                                        wire:click="togglePaymentGroup({{ json_encode($group['ids']) }})"
+                                        class="text-xs font-semibold {{ $groupAllSelected ? 'text-red-600 hover:text-red-700' : 'text-indigo-600 hover:text-indigo-700' }} hover:underline">
+                                        {{ $groupAllSelected ? 'Batal Semua' : 'Pilih Semua' }}
+                                    </button>
+                                </div>
+
+                                <div class="flex flex-wrap gap-2">
+                                    @foreach ($group['items'] as $entry)
+                                        @php
+                                            $pm = $entry['model'];
+                                            $isChecked = in_array((string) $pm->id, $selectedPmStr, true);
+                                            $tooltipParts = array_filter([
+                                                $pm->bank_name ? 'Bank: ' . $pm->bank_name : null,
+                                                $pm->account_number ? 'Rek: ' . $pm->account_number : null,
+                                                $pm->account_owner ? 'a.n ' . $pm->account_owner : null,
+                                                $pm->accurate_bank_no ? 'GL: ' . $pm->accurate_bank_no : null,
+                                            ]);
+                                        @endphp
+                                        <label title="{{ implode(' | ', $tooltipParts) }}"
+                                            class="inline-flex items-center cursor-pointer border px-3 py-1.5 rounded-lg text-sm shadow-sm transition-colors {{ $isChecked ? 'bg-indigo-50 border-indigo-400 text-indigo-800' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50' }}">
+                                            <input type="checkbox" wire:model.live="selected_payment_methods"
+                                                value="{{ $pm->id }}"
+                                                class="rounded text-indigo-600 focus:ring-indigo-500 mr-2">
+                                            <span class="font-medium">{{ $pm->name }}</span>
+                                            @if ($entry['has_duplicate_name'] && ($pm->account_number || $pm->accurate_bank_no))
+                                                <span class="ml-1.5 text-[11px] font-mono text-gray-500">
+                                                    ({{ $pm->account_number ?: $pm->accurate_bank_no }})
+                                                </span>
+                                            @endif
+                                            @if (!$pm->is_active)
+                                                <span
+                                                    class="ml-1.5 px-1.5 py-0.5 text-[10px] font-bold rounded bg-gray-200 text-gray-600">
+                                                    Nonaktif
+                                                </span>
+                                            @endif
+                                        </label>
+                                    @endforeach
+                                </div>
+                            </div>
                         @endforeach
                     </div>
+
                     <p class="text-xs text-gray-500 mt-2">Kosongkan jika promo berlaku untuk semua metode pembayaran.
                         Jika dipilih, promo HANYA berlaku jika kasir memilih salah satu dari metode pembayaran di atas
                         pada saat Checkout.</p>

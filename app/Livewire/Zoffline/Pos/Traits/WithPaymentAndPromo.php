@@ -555,7 +555,7 @@ trait WithPaymentAndPromo
                 
                 if (!$hasValidPm) {
                     $invalidPromos[] = $promo->id;
-                    $pmNames = $promo->paymentMethods->pluck('name')->implode(', ');
+                    $pmNames = $promo->paymentMethods->map(fn($pm) => $pm->full_label)->implode(', ');
                     $this->dispatch('toast', title: 'Promo Dilepas', message: "Promo {$promo->name} dilepas karena hanya berlaku untuk pembayaran menggunakan: {$pmNames}.", type: 'warning');
                 }
             }

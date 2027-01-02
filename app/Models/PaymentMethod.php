@@ -43,4 +43,16 @@ class PaymentMethod extends Model
     {
         return $query->where('is_active', true)->where('is_visible_mobile', true);
     }
+
+    public function getFullLabelAttribute(): string
+    {
+        $name = trim((string) $this->name);
+        $bank = trim((string) $this->bank_name);
+
+        if (strtoupper((string) $this->category) === 'NON-TUNAI' && $bank !== '' && !str_contains(strtolower($name), strtolower($bank))) {
+            return "{$name} ({$bank})";
+        }
+
+        return $name;
+    }
 }

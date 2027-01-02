@@ -263,7 +263,7 @@ trait WithCheckoutAndReceipt
                         $unsupportedUsedIds = array_diff($usedPaymentMethodIds, $requiredPmIds);
                         $hasValidPm = count($unsupportedUsedIds) === 0;
                         if (!$hasValidPm) {
-                            $pmNames = $promo->paymentMethods->pluck('name')->implode(', ');
+                            $pmNames = $promo->paymentMethods->map(fn($pm) => $pm->full_label)->implode(', ');
                             $this->dispatch('toast', title: 'Promo Tidak Berlaku', message: "Promo {$promo->name} hanya berlaku untuk pembayaran menggunakan: {$pmNames}.", type: 'error');
                             return;
                         }
